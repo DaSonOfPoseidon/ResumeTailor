@@ -1,0 +1,29 @@
+{
+  "name": "resumetailor",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build -w packages/shared && npm run build -w apps/api",
+    "db:migrate": "npm run db:migrate -w apps/api",
+    "db:validate": "npm run db:validate -w apps/api --"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "~5.9.2",
+    "typescript-eslint": "^8.76.0"
+  }
+}
