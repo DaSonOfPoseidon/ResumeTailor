@@ -11,3 +11,7 @@ new class.
   reach the same rows. Postgres row triggers don't fire on `TRUNCATE`, including one that cascades through a foreign
   key. For every protected table, test UPDATE, DELETE and TRUNCATE, both as `rt_app` and as the owner. Found by the gate
   in the foundation branch (`apps/api/src/db/immutability.ts`).
+- **A copied setting that goes stale.** A row stores a copy of a setting when it is first created, and later code checks
+  the copy, so changing the setting has no effect. Check against the setting in use and keep the copy as a record only.
+  Found by the gate in the model layer branch (`reserve` in `apps/api/src/llm/budget.ts` checked the limit stored when
+  the month began).

@@ -208,7 +208,8 @@ The label is assigned conservatively:
     `max_output_tokens`, at the model's prices. It succeeds only if the spending so far plus everything
     reserved plus this estimate stays within the limit:
     `UPDATE model_budget SET reserved = reserved + :est WHERE id = :id AND spent + reserved + :est <= limit
-    RETURNING …`.
+    RETURNING …`. The limit is the one in the revision being used, so a changed budget applies from the next
+    call on.
   - If no row is updated, the call doesn't happen and the job goes to `awaiting_user`.
   - When the call finishes, the reservation becomes the actual cost. When it fails before sending, the
     reservation is released.

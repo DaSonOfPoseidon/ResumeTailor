@@ -55,7 +55,9 @@ export function currentPeriod(now: Date): string {
 }
 
 // Reserves `estimate` against the model's budget for the month of `now`, in one conditional UPDATE, so
-// calls running in parallel cannot overspend. Returns null when it would pass the limit.
+// calls running in parallel cannot overspend. Returns null when it would pass the limit. `limitMicros`
+// comes from the revision in use, so a changed budget applies from the next call on; the row only
+// records the limit of its last reservation.
 export async function reserve(
   db: BudgetDb,
   modelConfigId: string,
@@ -70,12 +72,12 @@ export async function reserve(
     .onConflictDoNothing({ target: [modelBudget.modelConfigId, modelBudget.period] });
   const [row] = await db
     .update(modelBudget)
-    .set({ reservedMicros: sql`${modelBudget.reservedMicros} + ${estimate}` })
+    .set({ limitMicros, reservedMicros: sql`${modelBudget.reservedMicros} + ${estimate}` })
     .where(
       and(
         eq(modelBudget.modelConfigId, modelConfigId),
         eq(modelBudget.period, period),
-        sql`${modelBudget.spentMicros} + ${modelBudget.reservedMicros} + ${estimate} <= ${modelBudget.limitMicros}`,
+        sql`${modelBudget.spentMicros} + ${modelBudget.reservedMicros} + ${estimate} <= ${limitMicros}`,
       ),
     )
     .returning({ id: modelBudget.id });
@@ -159,7 +161,7 @@ export async function preflight(
           eq(modelBudget.period, currentPeriod(now)),
         ),
       );
-    const left = row === undefined ? 0n : row.limitMicros - row.spentMicros - row.reservedMicros;
+    const left = rev.monthlyBudgetMicros - (row?.spentMicros ?? 0n) - (row?.reservedMicros ?? 0n);
     throw new AwaitingUserError({
       kind: 'budget_exceeded',
       modelConfigId: rev.modelConfigId,

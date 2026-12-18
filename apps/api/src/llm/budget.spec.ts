@@ -146,6 +146,21 @@ describe('reserve, settle and release', () => {
     expect(await reserve(db, configId, 1000n, 700n, now)).not.toBeNull();
   });
 
+  it('a raised limit applies to the rest of the month', async () => {
+    const { configId } = await seedModel(db, uniqueTask().name);
+    expect(await reserve(db, configId, 100n, 100n, now)).not.toBeNull();
+    expect(await reserve(db, configId, 100n, 100n, now)).toBeNull();
+    expect(await reserve(db, configId, 300n, 100n, now)).not.toBeNull();
+    expect(await onlyBudget(configId)).toMatchObject({ limitMicros: 300n, reservedMicros: 200n });
+  });
+
+  it('a lowered limit applies to the rest of the month', async () => {
+    const { configId } = await seedModel(db, uniqueTask().name);
+    expect(await reserve(db, configId, 300n, 100n, now)).not.toBeNull();
+    expect(await reserve(db, configId, 150n, 100n, now)).toBeNull();
+    expect((await onlyBudget(configId)).reservedMicros).toBe(100n);
+  });
+
   it('a reservation made in December settles against December even when settled in January', async () => {
     const { configId } = await seedModel(db, uniqueTask().name);
     const december = await reserve(db, configId, 1000n, 250n, new Date('2026-12-31T23:59:59Z'));
@@ -227,6 +242,12 @@ describe('preflight', () => {
       remainingMicros: 500,
     });
     expect((await onlyBudget(configId)).reservedMicros).toBe(2000n);
+
+    // a newer revision with a lower budget reports what is left of that budget
+    const lowered = { ...revision, monthlyBudgetMicros: 2200n };
+    await expect(preflight(db, lowered, 'd')).rejects.toMatchObject({
+      reason: { kind: 'budget_exceeded', remainingMicros: 200 },
+    });
   });
 
   it('a free model with no monthly budget runs without reserving anything', async () => {
