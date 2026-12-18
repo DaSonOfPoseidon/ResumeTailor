@@ -5,7 +5,8 @@ import type { ClientBase } from 'pg';
 // before the rewrite and
 //   ALTER TABLE <table> ENABLE TRIGGER rt_immutable;
 // after it, both inside the same migration file. The trigger stops UPDATE and DELETE even for the
-// table owner (rt_migrate); rt_app is also denied the privileges.
+// table owner (rt_migrate); rt_app is also denied the privileges. TRUNCATE fires no row triggers, so a
+// second trigger, rt_immutable_truncate, refuses it.
 
 // Tables that are append-only (spec §12). Tables that do not exist yet (later phases) are skipped
 // and picked up by the next run, once they exist.
@@ -22,8 +23,9 @@ export const IMMUTABLE_TABLES = [
   'stored_file',
 ] as const;
 
-// Tables whose trigger raises only for rows a version owns (stored_file.version_owned, added in
-// Phase 2). rt_app keeps UPDATE and DELETE on them, because other rows stay mutable.
+// Tables whose row trigger raises only for rows a version owns (stored_file.version_owned, added in
+// Phase 2). rt_app keeps UPDATE and DELETE on them, because other rows stay mutable. TRUNCATE is
+// always refused, because it can't spare the owned rows.
 const GUARDED_TABLES: readonly string[] = ['stored_file'];
 
 const PGBOSS_SCHEMA = 'pgboss';
@@ -130,6 +132,11 @@ export async function applyRolesAndImmutability(client: ClientBase): Promise<voi
       await client.query(
         `CREATE TRIGGER rt_immutable BEFORE UPDATE OR DELETE ON ${quote(table)}
          FOR EACH ROW EXECUTE FUNCTION ${fn}()`,
+      );
+      await client.query(`DROP TRIGGER IF EXISTS rt_immutable_truncate ON ${quote(table)}`);
+      await client.query(
+        `CREATE TRIGGER rt_immutable_truncate BEFORE TRUNCATE ON ${quote(table)}
+         FOR EACH STATEMENT EXECUTE FUNCTION rt_forbid_mutation()`,
       );
     }
     await client.query('COMMIT');

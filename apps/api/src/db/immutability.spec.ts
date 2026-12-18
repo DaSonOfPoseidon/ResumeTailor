@@ -77,6 +77,21 @@ describe.each(existingImmutable)('%s', (table) => {
       new RegExp(`${table} is append-only`),
     );
   });
+
+  it('refuses TRUNCATE for rt_app by permission and for the owner by trigger', async () => {
+    await owner.query(INSERT_ROW[table]);
+    await expect(app.query(`TRUNCATE ${table} CASCADE`)).rejects.toThrow(/permission denied/);
+    await expect(owner.query(`TRUNCATE ${table} CASCADE`)).rejects.toThrow(
+      new RegExp(`${table} is append-only`),
+    );
+  });
+});
+
+it('refuses a TRUNCATE that reaches an immutable table through a foreign key', async () => {
+  await owner.query(INSERT_ROW.model_config_revision);
+  await expect(owner.query('TRUNCATE model_provider CASCADE')).rejects.toThrow(
+    /model_config_revision is append-only/,
+  );
 });
 
 it('gives a table that is added to the list later the trigger on the next apply', async () => {
@@ -118,5 +133,9 @@ describe('stored_file guard', () => {
     );
     await expect(owner.query('UPDATE stored_file SET id = 20 WHERE id = 2')).resolves.toBeDefined();
     await expect(app.query('DELETE FROM stored_file WHERE id = 20')).resolves.toBeDefined();
+  });
+
+  it('blocks TRUNCATE, which would take the owned rows with it', async () => {
+    await expect(owner.query('TRUNCATE stored_file')).rejects.toThrow(/stored_file is append-only/);
   });
 });

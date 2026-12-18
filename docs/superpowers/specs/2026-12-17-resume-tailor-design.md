@@ -456,7 +456,8 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
     `model_config_revision`, `template_version`, `scoring_version`, `prompt_version`, and the
     `stored_file` rows that belong to a version.
   - A `BEFORE UPDATE OR DELETE` trigger on each of those tables raises an exception, so even the owner
-    role can't change a row by mistake. The trigger functions are owned by `rt_migrate`.
+    role can't change a row by mistake. The trigger functions are owned by `rt_migrate`. A second,
+    statement-level trigger refuses `TRUNCATE`, which fires no row triggers.
   - The only planned exception: a migration that deliberately rewrites rows must disable the trigger
     explicitly within its own transaction.
 - **A second copy of the decryption key (disaster recovery):** off-site backups are only useful if the key

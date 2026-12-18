@@ -7,3 +7,7 @@ new class.
   that the repo doesn't have at that commit. Check that every one of them exists on the branch, or that a doc says when
   it arrives. Found by the gate in the review setup branch (`CLAUDE.md`'s check command, before `package.json` existed)
   and in the foundation branch (the `apps/web` workspace and the API's `start` script, before their code existed).
+- **A database guard that misses a write path.** A trigger or revoked privilege covers some statements but not all that
+  reach the same rows. Postgres row triggers don't fire on `TRUNCATE`, including one that cascades through a foreign
+  key. For every protected table, test UPDATE, DELETE and TRUNCATE, both as `rt_app` and as the owner. Found by the gate
+  in the foundation branch (`apps/api/src/db/immutability.ts`).
