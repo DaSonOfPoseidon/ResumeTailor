@@ -21,6 +21,8 @@ or anything CI already checks (formatting, lints, tests).
 
 ### Project invariants
 
+Some of these name code that lands in later pull requests. Apply each one from the pull request that adds its code.
+
 - **No unsupported claims.** Nothing reaches a finalized document unless approved, current revisions of active facts
   support it. A note or a click alone never clears a truth-check flag. Any edit to a unit wipes its validation and
   approval.
