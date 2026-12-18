@@ -1,0 +1,497 @@
+import type { AiCallError, ContactInfo, PreviewMessages } from '@resumetailor/shared';
+import { Logger } from '@nestjs/common';
+import { and, eq, sql } from 'drizzle-orm';
+import {
+  APICallError,
+  generateText,
+  JSONParseError,
+  NoObjectGeneratedError,
+  Output,
+  type LanguageModel,
+  type ModelMessage,
+} from 'ai';
+import { z } from 'zod';
+import type { Env } from '../config/env.js';
+import type { Db } from '../db/client.js';
+import { aiCall } from '../db/schema/llm.js';
+import { costMicros, preflight, release, settle } from './budget.js';
+import { cacheKey, getCached, putCached } from './cache.js';
+import { resolveChain, resolveSingle, type ChainEntry } from './chain.js';
+import {
+  AwaitingUserError,
+  classifyError,
+  MalformedOutputError,
+  PermanentTaskError,
+} from './errors.js';
+import { parsePromptedJson } from './output.js';
+import {
+  createLanguageModel,
+  type ModelConfigRevisionRow,
+  type ModelProviderRow,
+} from './providers.js';
+import { assertLocalityAtCall, type ResolveHost } from './locality.js';
+import { createRedactor, restoreContacts, type ContactMap } from './redact.js';
+import type { TaskDef } from './tasks.js';
+
+export type RunTaskDeps = {
+  db: Db;
+  env: Env;
+  // Builds the model for a provider and revision; tests replace it with a mock model
+  createModel?: (
+    provider: ModelProviderRow,
+    rev: ModelConfigRevisionRow,
+    env: Env,
+  ) => LanguageModel;
+  // How a local provider's host is resolved for the check before each call; tests replace it
+  resolveHost?: ResolveHost;
+};
+
+export type RunTaskOptions = {
+  // the job_step this call belongs to; its ai_call rows are marked if the worker dies
+  stepId?: string;
+  signal?: AbortSignal;
+  // skip the cache lookup; the fresh result still overwrites the entry
+  bypassCache?: boolean;
+  // the one external model config the user approved for this step; a local primary may fall back to
+  // an external model only if it is this one
+  approvedExternalModelConfigId?: string | null;
+  // the applicant's contact details. Whatever they match, and any email, phone number or URL found in
+  // the text, is swapped for a placeholder before an external model sees it, and put back in the output.
+  redaction?: ContactInfo | null;
+  // run on exactly this model config, with no fallbacks, instead of the task's assigned chain (Settings'
+  // "Test connection")
+  modelConfigId?: string;
+};
+
+export type RunTaskResult<O extends z.ZodTypeAny> = {
+  output: z.infer<O>;
+  cached: boolean;
+  aiCallIds: string[];
+};
+
+type ModelTarget = Pick<ChainEntry, 'provider' | 'revision'>;
+
+type Usage = { inputTokens: number | undefined; outputTokens: number | undefined };
+
+function describeFailure(error: unknown): string {
+  if (error instanceof z.ZodError) {
+    return z.prettifyError(error);
+  }
+  if (NoObjectGeneratedError.isInstance(error) && error.cause !== undefined) {
+    return describeFailure(error.cause);
+  }
+  if (JSONParseError.isInstance(error)) {
+    return `the reply was not valid JSON (${error.cause instanceof Error ? error.cause.message : error.message})`;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+function failureUsage(error: unknown): Usage {
+  return NoObjectGeneratedError.isInstance(error)
+    ? { inputTokens: error.usage?.inputTokens, outputTokens: error.usage?.outputTokens }
+    : { inputTokens: undefined, outputTokens: undefined };
+}
+
+// The raw text of a reply that failed validation, to show the model what it said
+function failureText(error: unknown, promptedText: string | undefined): string | undefined {
+  if (NoObjectGeneratedError.isInstance(error)) {
+    return error.text;
+  }
+  return promptedText;
+}
+
+// Everything sent to the model, for the size and cost estimates
+function promptText(system: string, messages: ModelMessage[]): string {
+  return [
+    system,
+    ...messages.map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))),
+  ].join('\n');
+}
+
+// Runs one model call and returns the validated output. Throws on any failure.
+async function callModel<O extends z.ZodTypeAny>(
+  model: LanguageModel,
+  target: ModelTarget,
+  task: TaskDef<never, O>,
+  system: string,
+  messages: ModelMessage[],
+  signal: AbortSignal | undefined,
+  reply: { text?: string },
+): Promise<{ output: z.infer<O>; usage: Usage }> {
+  const { provider, revision } = target;
+  const abortSignal = AbortSignal.any([
+    ...(signal ? [signal] : []),
+    AbortSignal.timeout(revision.timeoutMs),
+  ]);
+  const common = {
+    model,
+    // pg-boss retries the job, so the SDK must not retry on its own
+    maxRetries: 0,
+    abortSignal,
+    maxOutputTokens: revision.maxOutputTokens,
+    ...revision.settings,
+    // a model without system-prompt support gets it in the first user message
+    ...(revision.supportsSystemPrompt ? { system } : {}),
+    messages,
+  };
+
+  if (revision.structuredOutputMode === 'prompted') {
+    const result = await generateText(common);
+    reply.text = result.text;
+    const output = task.schema.parse(parsePromptedJson(result.text)) as z.infer<O>;
+    return { output, usage: result.usage };
+  }
+
+  const result = await generateText({
+    ...common,
+    output: Output.object({ schema: task.schema }),
+    // Anthropic can enforce a schema natively or through a forced "json" tool
+    ...(provider.kind === 'anthropic' && revision.structuredOutputMode === 'tool_call'
+      ? { providerOptions: { anthropic: { structuredOutputMode: 'jsonTool' } } }
+      : {}),
+  });
+  return { output: result.output as z.infer<O>, usage: result.usage };
+}
+
+const logger = new Logger('runTask');
+
+// `contacts` maps the placeholders in the text back to the original values; it is empty for a local model
+type Prepared = { system: string; prompt: string; contacts: ContactMap };
+
+// What is sent to a model for the first attempt: the system text and the prompt, shaped by the
+// revision's structured-output mode and system-prompt support. For an external model the contact
+// details are swapped for placeholders here, so the text that is sent and the text shown for approval
+// or in the preview are the same redacted text. A local model gets the text as it is.
+function prepare<I, O extends z.ZodTypeAny>(
+  task: TaskDef<I, O>,
+  input: I,
+  target: ModelTarget,
+  redaction: ContactInfo | null,
+): Prepared {
+  const { revision } = target;
+  let prompt = task.buildPrompt(input);
+  if (revision.structuredOutputMode === 'prompted') {
+    prompt += `\n\nReply with only a JSON object that matches this JSON Schema:\n${JSON.stringify(z.toJSONSchema(task.schema))}`;
+  }
+  const text = revision.supportsSystemPrompt
+    ? { system: task.system, prompt }
+    : { system: '', prompt: `${task.system}\n\n${prompt}` };
+  if (target.provider.locality !== 'external') {
+    return { ...text, contacts: {} };
+  }
+  const redactor = createRedactor(redaction);
+  return {
+    system: redactor.redact(text.system),
+    prompt: redactor.redact(text.prompt),
+    contacts: redactor.map,
+  };
+}
+
+// What runTask would send to the task's primary model, without sending it
+export async function previewTask<I, O extends z.ZodTypeAny>(
+  deps: Pick<RunTaskDeps, 'db'>,
+  task: TaskDef<I, O>,
+  input: I,
+  opts: Pick<RunTaskOptions, 'redaction'> = {},
+): Promise<{ modelConfigId: string; locality: 'local' | 'external'; messages: PreviewMessages }> {
+  const [primary] = await resolveChain(deps.db, task.name);
+  const { system, prompt } = prepare(task, input, primary!, opts.redaction ?? null);
+  return {
+    modelConfigId: primary!.config.id,
+    locality: primary!.provider.locality,
+    messages: { system, prompt },
+  };
+}
+
+type AiCallHandle = { id: string; budgetId: string | null; reserved: bigint; startedAt: number };
+
+// Closes an attempt and turns its reservation into spending in one transaction, so a crash never
+// leaves a settled budget next to a call that still says "started". Unknown usage is charged at the
+// reservation; `unbilled` (the provider answered with an HTTP error) costs nothing and releases the
+// reservation. The update only takes a call that is still "started": a call that was already closed
+// (or marked possibly_billed by a recovery) changes nothing and settles nothing, so a reservation is
+// never settled twice. Returns whether this call closed it.
+export async function finishAiCall(
+  db: Db,
+  revision: Pick<ModelConfigRevisionRow, 'inputPriceMicrosPerMtok' | 'outputPriceMicrosPerMtok'>,
+  call: AiCallHandle,
+  result: {
+    outcome: 'succeeded' | 'malformed' | 'failed';
+    usage: Usage;
+    error?: AiCallError | undefined;
+    unbilled?: boolean | undefined;
+  },
+): Promise<boolean> {
+  const { outcome, usage, error, unbilled = false } = result;
+  const cost = unbilled
+    ? 0n
+    : usage.inputTokens === undefined || usage.outputTokens === undefined
+      ? null
+      : costMicros(revision, usage.inputTokens, usage.outputTokens);
+  return db.transaction(async (tx) => {
+    const closed = await tx
+      .update(aiCall)
+      .set({
+        outcome,
+        inputTokens: usage.inputTokens ?? null,
+        outputTokens: usage.outputTokens ?? null,
+        costMicros: cost,
+        latencyMs: Date.now() - call.startedAt,
+        error: error ?? null,
+        finishedAt: sql`now()`,
+      })
+      .where(and(eq(aiCall.id, call.id), eq(aiCall.outcome, 'started')))
+      .returning({ id: aiCall.id });
+    if (closed.length === 0) {
+      return false;
+    }
+    if (call.budgetId !== null) {
+      await settle(tx, call.budgetId, call.reserved, cost ?? call.reserved);
+    }
+    return true;
+  });
+}
+
+// The outcome of running one chain entry: the result, or a failure that the next entry may answer
+type EntryOutcome<O extends z.ZodTypeAny> =
+  { ok: true; result: RunTaskResult<O> } | { ok: false; error: unknown };
+
+// Runs the attempts of one chain entry. Returns a failure (instead of throwing) when the entry is
+// transiently down or kept returning malformed output, which is where the chain moves on. Anything
+// else (a permanent error, a user decision, a database error) is thrown.
+async function runEntry<I, O extends z.ZodTypeAny>(
+  deps: RunTaskDeps,
+  entry: ChainEntry,
+  task: TaskDef<I, O>,
+  input: I,
+  prepared: Prepared,
+  opts: RunTaskOptions,
+  // every attempt's ai_call id across the chain; this entry appends its own
+  aiCallIds: string[],
+): Promise<EntryOutcome<O>> {
+  const { db, env } = deps;
+  const { provider, revision } = entry;
+  // A local provider's host is checked again before anything is sent, reserved or logged
+  try {
+    await assertLocalityAtCall(provider, deps.resolveHost);
+  } catch (error) {
+    // a failed DNS lookup (it has an error code) may be a passing outage: the job retry tries again
+    if (typeof (error as { code?: unknown }).code === 'string') {
+      throw error;
+    }
+    throw new PermanentTaskError(error instanceof Error ? error.message : String(error), error);
+  }
+  const baseRow = {
+    jobStepId: opts.stepId ?? null,
+    taskName: task.name,
+    modelConfigRevisionId: revision.id,
+  };
+  const key = taskCacheKey(task, input, entry, opts.redaction);
+
+  const model = (deps.createModel ?? createLanguageModel)(provider, revision, env);
+  const { system } = prepared;
+  const messages: ModelMessage[] = [{ role: 'user', content: prepared.prompt }];
+
+  let lastFailure = '';
+  const attempts = revision.malformedRetries + 1;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    // throws AwaitingUserError when the prompt is too big, the call too dear or the budget spent; on
+    // success the worst-case cost is reserved until this attempt settles or is released
+    const held = await preflight(db, revision, promptText(system, messages));
+    const reserved = held.budgetId === null ? 0n : held.estimate;
+    let callId: string;
+    try {
+      const [started] = await db
+        .insert(aiCall)
+        .values({
+          ...baseRow,
+          attempt,
+          outcome: 'started',
+          budgetId: held.budgetId,
+          reservedMicros: reserved,
+        })
+        .returning({ id: aiCall.id });
+      callId = started!.id;
+    } catch (error) {
+      // nothing was sent: give the reservation back
+      if (held.budgetId !== null) {
+        await release(db, held.budgetId, reserved);
+      }
+      throw error;
+    }
+    aiCallIds.push(callId);
+    const startedAt = Date.now();
+    const prompted: { text?: string } = {};
+
+    const call = { id: callId, budgetId: held.budgetId, reserved, startedAt };
+    const finish = (
+      outcome: 'succeeded' | 'malformed' | 'failed',
+      usage: Usage,
+      error?: AiCallError,
+      unbilled = false,
+    ) => finishAiCall(db, revision, call, { outcome, usage, error, unbilled });
+
+    let result: { output: z.infer<O>; usage: Usage };
+    try {
+      result = await callModel(model, entry, task, system, messages, opts.signal, prompted);
+    } catch (error) {
+      const kind = classifyError(error, opts.signal);
+      const message = describeFailure(error);
+      if (kind === 'malformed') {
+        await finish('malformed', failureUsage(error), { message });
+        lastFailure = message;
+        const text = failureText(error, prompted.text);
+        if (text) {
+          messages.push({ role: 'assistant', content: text });
+        }
+        messages.push({
+          role: 'user',
+          content: `Your previous reply was not valid: ${message}\nReply again with only the corrected JSON.`,
+        });
+        continue;
+      }
+      const statusCode = (error as { statusCode?: unknown }).statusCode;
+      await finish(
+        'failed',
+        failureUsage(error),
+        { message, ...(typeof statusCode === 'number' && { statusCode }) },
+        // an error response carries no generation, and providers don't bill it
+        APICallError.isInstance(error) && error.statusCode !== undefined,
+      );
+      if (kind === 'permanent') {
+        throw new PermanentTaskError(
+          opts.signal?.aborted ? 'The call was cancelled' : message,
+          error,
+        );
+      }
+      return { ok: false, error };
+    }
+
+    // The model answered. Nothing below is a model failure: the call is closed first, and a database
+    // error from here on propagates as it is (transient) instead of being logged as a failed call.
+    await finish('succeeded', result.usage);
+    // the model saw placeholders; the validated output gets the real values back
+    const output = restoreContacts(result.output, prepared.contacts);
+    await putCached(db, { key, taskName: task.name, modelConfigRevisionId: revision.id, output });
+    return { ok: true, result: { output, cached: false, aiCallIds } };
+  }
+  return {
+    ok: false,
+    error: new MalformedOutputError(
+      `The model for "${task.name}" returned invalid output ${attempts} times: ${lastFailure}`,
+    ),
+  };
+}
+
+// The restored output of an external call holds the applicant's contact details, so those details are
+// part of its key: other details must not be served that output
+function taskCacheKey<I, O extends z.ZodTypeAny>(
+  task: TaskDef<I, O>,
+  input: I,
+  { provider, revision }: ModelTarget,
+  redaction: ContactInfo | null | undefined,
+): string {
+  return cacheKey({
+    task: task.name,
+    promptVersion: task.promptVersion,
+    schemaVersion: task.schemaVersion,
+    input: provider.locality === 'external' && redaction ? { input, redaction } : input,
+    modelConfigRevisionId: revision.id,
+    settings: revision.settings,
+  });
+}
+
+// The only entry point to a model. Resolves the task's chain (its primary model, then its fallbacks),
+// answers from the cache when it can, logs every attempt in ai_call, validates the output against the
+// task's schema, and retries malformed output with the validation error fed back.
+//
+// The chain moves to the next model only when the current one is transiently down or keeps returning
+// malformed output; a permanent error stops the run. Local to local and external to external moves are
+// automatic and logged. A local primary never reaches an external model on its own: that move needs
+// `opts.approvedExternalModelConfigId` to be that exact model config, otherwise it throws an
+// AwaitingUserError that carries the prompt that would be sent, before anything is sent or reserved.
+// When the last model fails, its error is rethrown for the job's retry.
+export async function runTask<I, O extends z.ZodTypeAny>(
+  deps: RunTaskDeps,
+  task: TaskDef<I, O>,
+  input: I,
+  opts: RunTaskOptions = {},
+): Promise<RunTaskResult<O>> {
+  const { db } = deps;
+  const chain =
+    opts.modelConfigId === undefined
+      ? await resolveChain(db, task.name)
+      : await resolveSingle(db, opts.modelConfigId);
+  const primary = chain[0]!;
+
+  if (opts.bypassCache !== true) {
+    const hit = task.schema.safeParse(
+      await getCached(db, taskCacheKey(task, input, primary, opts.redaction)),
+    );
+    if (hit.success) {
+      const [row] = await db
+        .insert(aiCall)
+        .values({
+          jobStepId: opts.stepId ?? null,
+          taskName: task.name,
+          modelConfigRevisionId: primary.revision.id,
+          attempt: 1,
+          outcome: 'cached',
+          finishedAt: new Date(),
+        })
+        .returning({ id: aiCall.id });
+      return { output: hit.data, cached: true, aiCallIds: [row!.id] };
+    }
+  }
+
+  const aiCallIds: string[] = [];
+  let previous: ChainEntry | undefined;
+  let failure: unknown;
+  for (const entry of chain) {
+    const prepared = prepare(task, input, entry, opts.redaction ?? null);
+    if (previous !== undefined) {
+      if (
+        primary.provider.locality === 'local' &&
+        entry.provider.locality === 'external' &&
+        opts.approvedExternalModelConfigId !== entry.config.id
+      ) {
+        throw new AwaitingUserError({
+          kind: 'external_fallback_approval',
+          fromModelConfigId: previous.config.id,
+          toModelConfigId: entry.config.id,
+          preview: { system: prepared.system, prompt: prepared.prompt },
+        });
+      }
+      logger.warn(
+        `Task "${task.name}" falls back from model config ${previous.config.id} to ${entry.config.id}`,
+      );
+    }
+    const outcome = await runEntry(deps, entry, task, input, prepared, opts, aiCallIds);
+    if (outcome.ok) {
+      return outcome.result;
+    }
+    failure = outcome.error;
+    previous = entry;
+  }
+  throw failure;
+}
+
+// The workflow engine calls this when it picks up a step whose worker died: a call that was sent but
+// never finished may have been billed. Its reservation is settled at the reserved amount, on the
+// budget row it reserved on.
+export async function markPossiblyBilled(db: Db, stepId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    // only the rows this statement moves out of "started" are settled, so a second recovery of the same
+    // step cannot settle a call twice
+    const marked = await tx
+      .update(aiCall)
+      .set({ outcome: 'possibly_billed', finishedAt: sql`now()` })
+      .where(and(eq(aiCall.jobStepId, stepId), eq(aiCall.outcome, 'started')))
+      .returning({ budgetId: aiCall.budgetId, reservedMicros: aiCall.reservedMicros });
+    for (const row of marked) {
+      if (row.budgetId !== null) {
+        await settle(tx, row.budgetId, row.reservedMicros, row.reservedMicros);
+      }
+    }
+  });
+}

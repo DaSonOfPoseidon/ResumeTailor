@@ -1,0 +1,621 @@
+import { randomUUID } from 'node:crypto';
+import { Test } from '@nestjs/testing';
+import { asc, eq } from 'drizzle-orm';
+import { Pool } from 'pg';
+import type { PgBoss } from 'pg-boss';
+import { ENV } from '../config/env.js';
+import { createDb, type Db } from '../db/client.js';
+import { jobStep, workflowRun } from '../db/schema/workflow.js';
+import { AwaitingUserError, PermanentTaskError } from '../llm/errors.js';
+import { startTestDb, type TestDb } from '../../test/support/pg.js';
+import { createBoss, QUEUES } from './boss.js';
+import { JobsModule, JobsRuntime } from './jobs.module.js';
+import { registerWorkflow, type StepContext } from './step-registry.js';
+import { WorkflowService, type WorkflowServiceOptions } from './workflow.service.js';
+
+let testDb: TestDb;
+let admin: Pool;
+
+type Engine = { boss: PgBoss; db: Db; service: WorkflowService; stop(): Promise<void> };
+const engines: Engine[] = [];
+
+// Short heartbeats and supervision keep the recovery tests under a few seconds each
+const FAST: WorkflowServiceOptions = {
+  heartbeatSeconds: 10,
+  heartbeatRefreshSeconds: 1,
+  pollingIntervalSeconds: 0.5,
+};
+
+async function startEngine(options: WorkflowServiceOptions = FAST): Promise<Engine> {
+  const boss = createBoss(testDb.urls.rt_app, {
+    superviseIntervalSeconds: 1,
+    monitorIntervalSeconds: 1,
+  });
+  boss.on('error', () => undefined);
+  const { db, pool } = createDb(testDb.urls.rt_app);
+  const service = new WorkflowService(boss, db, options);
+  await boss.start();
+  await service.start();
+  const engine: Engine = {
+    boss,
+    db,
+    service,
+    async stop() {
+      await boss.stop({ graceful: false });
+      await pool.end();
+    },
+  };
+  engines.push(engine);
+  return engine;
+}
+
+beforeAll(async () => {
+  testDb = await startTestDb();
+  await testDb.migrate();
+  admin = new Pool({ connectionString: testDb.urls.superuser });
+}, 240_000);
+
+// Each test gets its own workers: a worker left over from an earlier test would pick up its jobs
+afterEach(async () => {
+  await Promise.allSettled(engines.splice(0).map((engine) => engine.stop()));
+});
+
+afterAll(async () => {
+  await admin?.end();
+  await testDb?.stop();
+});
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+async function waitFor<T>(
+  probe: () => Promise<T | undefined | false> | T | undefined | false,
+  what: string,
+  timeoutMs = 30_000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await probe();
+    if (value) {
+      return value;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`Timed out waiting for ${what}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+async function runOf(db: Db, runId: string) {
+  const [run] = await db.select().from(workflowRun).where(eq(workflowRun.id, runId));
+  return run;
+}
+
+async function stepsOf(db: Db, runId: string) {
+  return db
+    .select()
+    .from(jobStep)
+    .where(eq(jobStep.workflowRunId, runId))
+    .orderBy(asc(jobStep.idx));
+}
+
+async function waitForRun(db: Db, runId: string, status: string) {
+  return waitFor(async () => {
+    const run = await runOf(db, runId);
+    return run?.status === status ? run : undefined;
+  }, `run ${runId} to be ${status}`);
+}
+
+// One attempt row per pg-boss job, so retry_count shows how often a job was picked up again
+async function bossJobs(runId: string) {
+  const { rows } = await admin.query<{ state: string; retry_count: number }>(
+    `SELECT state, retry_count FROM pgboss.job WHERE name = $1 AND data->>'runId' = $2`,
+    [QUEUES.workflowAdvance, runId],
+  );
+  return rows;
+}
+
+let counter = 0;
+const kind = () => `test.three.${(counter += 1)}`;
+
+type Handler = (ctx: StepContext) => Promise<unknown>;
+
+function register(handlers: { a?: Handler; b?: Handler; c?: Handler } = {}): string {
+  const name = kind();
+  const answer =
+    (step: string): Handler =>
+    async () =>
+      `out-${step}`;
+  registerWorkflow(name, [
+    { name: 'a', handler: handlers.a ?? answer('a') },
+    { name: 'b', handler: handlers.b ?? answer('b') },
+    { name: 'c', handler: handlers.c ?? answer('c') },
+  ]);
+  return name;
+}
+
+describe('WorkflowService', { timeout: 60_000 }, () => {
+  it('runs steps in order and saves each output once', async () => {
+    const order: string[] = [];
+    const seen: Record<string, unknown>[] = [];
+    const record =
+      (step: string): Handler =>
+      async (ctx) => {
+        order.push(step);
+        seen.push(ctx.previous);
+        return { step };
+      };
+    const name = register({ a: record('a'), b: record('b'), c: record('c') });
+    const { service, db } = await startEngine();
+
+    const runId = await service.startRun(name, null);
+    const run = await waitForRun(db, runId, 'succeeded');
+
+    expect(run.kind).toBe(name);
+    expect(order).toEqual(['a', 'b', 'c']);
+    expect(seen[2]).toEqual({ a: { step: 'a' }, b: { step: 'b' } });
+    const steps = await stepsOf(db, runId);
+    expect(steps.map((step) => [step.name, step.status, step.output])).toEqual([
+      ['a', 'done', { step: 'a' }],
+      ['b', 'done', { step: 'b' }],
+      ['c', 'done', { step: 'c' }],
+    ]);
+    expect(steps.every((step) => step.bossJobId && step.startedAt && step.finishedAt)).toBe(true);
+  });
+
+  it('does not re-run a done step after a crash and a restart', async () => {
+    const calls = { a: 0, b: 0 };
+    const entered = deferred<void>();
+    const crash = deferred<void>();
+    const name = register({
+      a: async () => {
+        calls.a += 1;
+        return 'out-a';
+      },
+      b: async () => {
+        calls.b += 1;
+        if (calls.b === 1) {
+          entered.resolve();
+          await crash.promise;
+          throw new Error('crash');
+        }
+        return 'out-b';
+      },
+    });
+    const first = await startEngine();
+    const runId = await first.service.startRun(name, null);
+    await entered.promise;
+
+    // the first worker goes down gracefully while step b throws: pg-boss keeps the job for a retry
+    const stopping = first.boss.stop({ graceful: true, timeout: 20_000 });
+    crash.resolve();
+    await stopping.catch(() => undefined);
+
+    const second = await startEngine();
+    await waitForRun(second.db, runId, 'succeeded');
+
+    expect(calls).toEqual({ a: 1, b: 2 });
+    const steps = await stepsOf(second.db, runId);
+    expect(steps.map((step) => step.output)).toEqual(['out-a', 'out-b', 'out-c']);
+  }, 60_000);
+
+  it('does not run a step again for a duplicate advance of a finished step', async () => {
+    const calls = { a: 0, b: 0 };
+    const release = deferred<void>();
+    const entered = deferred<void>();
+    const name = register({
+      a: async () => {
+        calls.a += 1;
+        return 'out-a';
+      },
+      b: async () => {
+        calls.b += 1;
+        entered.resolve();
+        await release.promise;
+        return 'out-b';
+      },
+    });
+    const { service, boss, db } = await startEngine();
+    const runId = await service.startRun(name, null);
+    await entered.promise;
+
+    // what pg-boss does when a worker died after saving step a but before completing its job
+    await boss.send(QUEUES.workflowAdvance, { runId, idx: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    release.resolve();
+    await waitForRun(db, runId, 'succeeded');
+
+    expect(calls).toEqual({ a: 1, b: 1 });
+  }, 60_000);
+
+  it('recovers a job whose worker died (heartbeat) and saves exactly one result', async () => {
+    const markPossiblyBilled = vi.fn(async () => undefined);
+    const calls = { b: 0 };
+    const hung = deferred<void>();
+    const name = register({
+      b: async () => {
+        calls.b += 1;
+        if (calls.b === 1) {
+          // a dead worker never answers: ignore the abort signal and never return
+          hung.resolve();
+          await new Promise(() => undefined);
+        }
+        return 'out-b';
+      },
+    });
+    const first = await startEngine({ ...FAST, markPossiblyBilled });
+    const runId = await first.service.startRun(name, null);
+    await hung.promise;
+    await first.boss.stop({ graceful: false });
+
+    const second = await startEngine({ ...FAST, markPossiblyBilled });
+    await waitForRun(second.db, runId, 'succeeded');
+
+    expect(calls.b).toBe(2);
+    const steps = await stepsOf(second.db, runId);
+    expect(steps.map((step) => step.output)).toEqual(['out-a', 'out-b', 'out-c']);
+    expect(markPossiblyBilled).toHaveBeenCalledTimes(1);
+    expect(markPossiblyBilled).toHaveBeenCalledWith(steps[1]?.id);
+    const jobs = await bossJobs(runId);
+    expect(jobs.some((job) => job.retry_count >= 1)).toBe(true);
+  }, 90_000);
+
+  it('retries a job whose claim was lost without a cancel, and does not fail the run', async () => {
+    const calls = { b: 0 };
+    const entered = deferred<void>();
+    const name = register({
+      b: async (ctx) => {
+        calls.b += 1;
+        if (calls.b === 1) {
+          entered.resolve();
+          // what run-task throws when the signal fires mid-call
+          await new Promise<never>((_resolve, reject) =>
+            ctx.signal.addEventListener('abort', () =>
+              reject(new PermanentTaskError('The call was cancelled')),
+            ),
+          );
+        }
+        return 'out-b';
+      },
+    });
+    const { service, boss, db } = await startEngine({ ...FAST, retryLimit: 2, retryDelay: 1 });
+    const runId = await service.startRun(name, null);
+    await entered.promise;
+
+    // the job stops being this worker's (a shutdown, an expiry or a lost heartbeat): its signal fires
+    const [, stepB] = await stepsOf(db, runId);
+    await boss.fail(QUEUES.workflowAdvance, stepB!.bossJobId!);
+
+    await waitForRun(db, runId, 'succeeded');
+    expect(calls.b).toBe(2);
+    const steps = await stepsOf(db, runId);
+    expect(steps.map((step) => [step.status, step.output])).toEqual([
+      ['done', 'out-a'],
+      ['done', 'out-b'],
+      ['done', 'out-c'],
+    ]);
+  }, 90_000);
+
+  it('does not take over a step that another live job is running', async () => {
+    const markPossiblyBilled = vi.fn(async () => undefined);
+    const calls = { b: 0 };
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const name = register({
+      b: async () => {
+        calls.b += 1;
+        entered.resolve();
+        await release.promise;
+        return 'out-b';
+      },
+    });
+    const first = await startEngine({ ...FAST, markPossiblyBilled });
+    await startEngine({ ...FAST, markPossiblyBilled });
+    const runId = await first.service.startRun(name, null);
+    await entered.promise;
+
+    // a second advance job for the step that is running right now, picked up by the idle worker
+    await first.boss.send(QUEUES.workflowAdvance, { runId, idx: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    expect(calls.b).toBe(1);
+    expect(markPossiblyBilled).not.toHaveBeenCalled();
+
+    release.resolve();
+    await waitForRun(first.db, runId, 'succeeded');
+    expect(calls.b).toBe(1);
+  }, 60_000);
+
+  it('drain waits for a running handler to save its step, up to its limit', async () => {
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const name = register({
+      b: async () => {
+        entered.resolve();
+        await release.promise;
+        return 'out-b';
+      },
+    });
+    const { service, db } = await startEngine();
+    const runId = await service.startRun(name, null);
+    await entered.promise;
+
+    // the limit passes while the handler is still running: drain gives up
+    const started = Date.now();
+    await service.drain(300);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(250);
+    expect((await stepsOf(db, runId))[1]?.status).toBe('running');
+
+    let drained = false;
+    const draining = service.drain(20_000).then(() => {
+      drained = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(drained).toBe(false);
+    release.resolve();
+    await draining;
+    // the handler's own write is in by the time drain returns
+    expect((await stepsOf(db, runId))[1]).toMatchObject({ status: 'done', output: 'out-b' });
+  }, 60_000);
+
+  it('saves nothing when another attempt already saved the step', async () => {
+    const release = deferred<void>();
+    const entered = deferred<void>();
+    const name = register({
+      b: async (ctx) => {
+        entered.resolve();
+        await release.promise;
+        return `late-${ctx.stepId}`;
+      },
+    });
+    const { service, db } = await startEngine();
+    const runId = await service.startRun(name, null);
+    await entered.promise;
+
+    // another attempt saved the step's result first
+    const [stepB] = (await stepsOf(db, runId)).slice(1);
+    await db
+      .update(jobStep)
+      .set({ status: 'done', output: 'first-result' })
+      .where(eq(jobStep.id, stepB!.id));
+    release.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+
+    const [, savedB] = await stepsOf(db, runId);
+    expect(savedB?.output).toBe('first-result');
+  }, 60_000);
+
+  it('cancelRun aborts the in-flight handler via ctx.signal', async () => {
+    const entered = deferred<AbortSignal>();
+    const aborted = deferred<void>();
+    const name = register({
+      b: async (ctx) => {
+        ctx.signal.addEventListener('abort', () => aborted.resolve());
+        entered.resolve(ctx.signal);
+        await aborted.promise;
+        throw new Error('aborted');
+      },
+    });
+    const { service, db } = await startEngine();
+    const runId = await service.startRun(name, null);
+    const signal = await entered.promise;
+    expect(signal.aborted).toBe(false);
+
+    await service.cancelRun(runId);
+    await aborted.promise;
+    expect(signal.aborted).toBe(true);
+
+    const run = await runOf(db, runId);
+    expect(run?.status).toBe('cancelled');
+    const steps = await stepsOf(db, runId);
+    expect(steps.map((step) => step.status)).toEqual(['done', 'cancelled', 'cancelled']);
+    // the aborted handler's error must not retry or fail the run
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect((await runOf(db, runId))?.status).toBe('cancelled');
+    expect((await stepsOf(db, runId)).map((step) => step.status)).toEqual([
+      'done',
+      'cancelled',
+      'cancelled',
+    ]);
+  }, 60_000);
+
+  it('cancelRun on a queued run stops the first step from ever running', async () => {
+    const a = vi.fn(async () => 'out-a');
+    const name = register({ a });
+    // no worker runs yet, so the advance job stays queued
+    const boss = createBoss(testDb.urls.rt_app);
+    boss.on('error', () => undefined);
+    const { db, pool } = createDb(testDb.urls.rt_app);
+    const idle = new WorkflowService(boss, db, FAST);
+    await boss.start();
+    const runId = await idle.startRun(name, null);
+    await idle.cancelRun(runId);
+    await boss.stop({ graceful: false });
+    await pool.end();
+
+    const { db: db2 } = await startEngine();
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+
+    expect(a).not.toHaveBeenCalled();
+    expect((await runOf(db2, runId))?.status).toBe('cancelled');
+  }, 60_000);
+
+  it('AwaitingUserError parks the run without pg-boss retries', async () => {
+    const calls = { b: 0 };
+    const reason = { kind: 'permanent_error', message: 'needs you' } as const;
+    const name = register({
+      b: async () => {
+        calls.b += 1;
+        throw new AwaitingUserError(reason);
+      },
+    });
+    const { service, db } = await startEngine();
+    const runId = await service.startRun(name, null);
+
+    const run = await waitForRun(db, runId, 'awaiting_user');
+    expect(run.awaiting).toEqual(reason);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(calls.b).toBe(1);
+    const steps = await stepsOf(db, runId);
+    expect(steps.map((step) => step.status)).toEqual(['done', 'awaiting_user', 'pending']);
+    const jobs = await bossJobs(runId);
+    expect(jobs.every((job) => job.retry_count === 0)).toBe(true);
+  }, 60_000);
+
+  it('resumeRun continues from the parked step', async () => {
+    const approved = randomUUID();
+    const seen: (string | null)[] = [];
+    const a = vi.fn(async () => 'out-a');
+    const name = register({
+      a,
+      b: async (ctx) => {
+        seen.push(ctx.approvedExternalModelConfigId);
+        if (!ctx.approvedExternalModelConfigId) {
+          throw new AwaitingUserError({ kind: 'permanent_error', message: 'approve me' });
+        }
+        return 'out-b';
+      },
+    });
+    const { service, db } = await startEngine();
+    const runId = await service.startRun(name, null);
+    await waitForRun(db, runId, 'awaiting_user');
+
+    await service.resumeRun(runId, { approveExternalModelConfigId: approved });
+    await waitForRun(db, runId, 'succeeded');
+
+    expect(seen).toEqual([null, approved]);
+    expect(a).toHaveBeenCalledTimes(1);
+    const run = await runOf(db, runId);
+    expect(run?.awaiting).toBeNull();
+    const steps = await stepsOf(db, runId);
+    expect(steps.map((step) => step.output)).toEqual(['out-a', 'out-b', 'out-c']);
+  }, 60_000);
+
+  it('resumeRun does nothing unless the run is awaiting the user', async () => {
+    const name = register();
+    const { service, db } = await startEngine();
+    const runId = await service.startRun(name, null);
+    await waitForRun(db, runId, 'succeeded');
+
+    await service.resumeRun(runId, { approveExternalModelConfigId: randomUUID() });
+
+    expect((await runOf(db, runId))?.status).toBe('succeeded');
+    const steps = await stepsOf(db, runId);
+    expect(steps.every((step) => step.approvedExternalModelConfigId === null)).toBe(true);
+  });
+
+  it('PermanentTaskError fails the step and the run without retries', async () => {
+    const calls = { b: 0 };
+    const name = register({
+      b: async () => {
+        calls.b += 1;
+        throw new PermanentTaskError('bad key');
+      },
+    });
+    const { service, db } = await startEngine();
+    const runId = await service.startRun(name, null);
+
+    await waitForRun(db, runId, 'failed');
+    const steps = await stepsOf(db, runId);
+    expect(steps.map((step) => step.status)).toEqual(['done', 'failed', 'pending']);
+    expect(steps[1]?.error).toEqual({ message: 'bad key', kind: 'permanent' });
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(calls.b).toBe(1);
+  }, 60_000);
+
+  it('marks the step and run failed once pg-boss has used up its retries', async () => {
+    const calls = { b: 0 };
+    const name = register({
+      b: async () => {
+        calls.b += 1;
+        throw new Error('model unreachable');
+      },
+    });
+    // one retry, soon: the queue's production spacing (retryDelay 5 with backoff) would take minutes
+    const { service, db } = await startEngine({ ...FAST, retryLimit: 1, retryDelay: 1 });
+    const runId = await service.startRun(name, null);
+
+    await waitForRun(db, runId, 'failed');
+    // the first attempt plus its one retry
+    expect(calls.b).toBe(2);
+    const steps = await stepsOf(db, runId);
+    expect(steps.map((step) => step.status)).toEqual(['done', 'failed', 'pending']);
+    expect(steps[1]?.error).toMatchObject({ kind: 'transient' });
+    expect(steps[1]?.error?.message).toContain('model unreachable');
+  }, 90_000);
+
+  it('startRun rolls back the job if the transaction fails', async () => {
+    const name = register();
+    const { service, boss } = await startEngine();
+    const realSend = boss.send.bind(boss) as (...args: unknown[]) => Promise<string | null>;
+    let jobId: string | null = null;
+    const spy = vi.spyOn(boss, 'send').mockImplementationOnce(async (...args: unknown[]) => {
+      jobId = await realSend(...args);
+      throw new Error('boom after send');
+    });
+
+    await expect(service.startRun(name, null)).rejects.toThrow('boom after send');
+    spy.mockRestore();
+
+    expect(jobId).toBeTruthy();
+    const job = await admin.query(`SELECT 1 FROM pgboss.job WHERE id = $1`, [jobId]);
+    expect(job.rowCount).toBe(0);
+    const run = await admin.query(`SELECT 1 FROM workflow_run WHERE kind = $1`, [name]);
+    expect(run.rowCount).toBe(0);
+  });
+
+  it('startRun rejects an unregistered workflow without writing anything', async () => {
+    const { service, db } = await startEngine();
+    const before = (await db.select({ id: workflowRun.id }).from(workflowRun)).length;
+
+    await expect(service.startRun('not.registered', null)).rejects.toThrow(/not registered/);
+
+    expect((await db.select({ id: workflowRun.id }).from(workflowRun)).length).toBe(before);
+  });
+});
+
+describe('JobsRuntime shutdown', () => {
+  it('stops pg-boss, then waits for running handlers, then closes the pool', async () => {
+    const order: string[] = [];
+    const boss = { stop: async () => void order.push('boss.stop') } as unknown as PgBoss;
+    const pg = { pool: { end: async () => void order.push('pool.end') } } as never;
+    const workflows = {
+      drain: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        order.push('drain');
+      },
+    } as unknown as WorkflowService;
+
+    await new JobsRuntime(boss, pg, workflows).onApplicationShutdown();
+
+    expect(order).toEqual(['boss.stop', 'drain', 'pool.end']);
+  });
+});
+
+describe('JobsModule', () => {
+  it('starts the worker with the app and runs a workflow', async () => {
+    const name = register();
+    const moduleRef = await Test.createTestingModule({ imports: [JobsModule] })
+      .overrideProvider(ENV)
+      .useValue({ DATABASE_URL: testDb.urls.rt_app })
+      .compile();
+    const app = moduleRef.createNestApplication();
+    await app.init();
+    try {
+      const service = app.get(WorkflowService);
+      const runId = await service.startRun(name, null);
+      const { db, pool } = createDb(testDb.urls.rt_app);
+      try {
+        await waitForRun(db, runId, 'succeeded');
+      } finally {
+        await pool.end();
+      }
+    } finally {
+      await app.close();
+    }
+  }, 60_000);
+});

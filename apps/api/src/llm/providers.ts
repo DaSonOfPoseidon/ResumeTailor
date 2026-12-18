@@ -1,0 +1,80 @@
+import { createAnthropic } from '@ai-sdk/anthropic';
+import { createGoogle } from '@ai-sdk/google';
+import { createOpenAI } from '@ai-sdk/openai';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { createOpenRouter } from '@openrouter/ai-sdk-provider';
+import type { LanguageModel } from 'ai';
+import { createOllama } from 'ollama-ai-provider-v2';
+import type { Env } from '../config/env.js';
+import type { modelConfigRevision, modelProvider } from '../db/schema/models.js';
+import { readProviderKey } from './api-key.js';
+import { MissingApiKeyError, PermanentTaskError } from './errors.js';
+
+export type ModelProviderRow = typeof modelProvider.$inferSelect;
+export type ModelConfigRevisionRow = typeof modelConfigRevision.$inferSelect;
+
+// The Ollama client wants the API root, which ends in /api; settings store the host URL
+function ollamaBaseUrl(baseUrl: string): string {
+  const trimmed = baseUrl.replace(/\/+$/, '');
+  return trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
+}
+
+// The key is read from the environment variable the provider row names, never from a default
+// variable the SDK would pick up on its own. A provider may have no key variable (a local server),
+// unless `needsKey`; but one that names a variable must find it set: no key is never sent silently.
+function readApiKey(provider: ModelProviderRow, env: Env, needsKey: boolean): string | undefined {
+  const name = provider.apiKeyEnv;
+  if (name === null) {
+    if (needsKey) {
+      throw new MissingApiKeyError(`Provider "${provider.name}" has no API key variable set`);
+    }
+    return undefined;
+  }
+  let key: string | undefined;
+  try {
+    key = readProviderKey(name, env);
+  } catch (error) {
+    throw new MissingApiKeyError(error instanceof Error ? error.message : String(error));
+  }
+  if (key === undefined) {
+    throw new MissingApiKeyError(
+      `The environment variable ${name} for provider "${provider.name}" is not set`,
+    );
+  }
+  return key;
+}
+
+// The only place a provider package is turned into a model
+export function createLanguageModel(
+  provider: ModelProviderRow,
+  rev: ModelConfigRevisionRow,
+  env: Env,
+): LanguageModel {
+  const baseURL = provider.baseUrl ?? undefined;
+  switch (provider.kind) {
+    case 'anthropic':
+      return createAnthropic({ apiKey: readApiKey(provider, env, true), baseURL })(rev.modelId);
+    case 'openai':
+      return createOpenAI({ apiKey: readApiKey(provider, env, true), baseURL })(rev.modelId);
+    case 'google':
+      return createGoogle({ apiKey: readApiKey(provider, env, true), baseURL })(rev.modelId);
+    case 'openrouter':
+      return createOpenRouter({ apiKey: readApiKey(provider, env, true), baseURL }).chat(
+        rev.modelId,
+      );
+    case 'ollama':
+      return createOllama({
+        baseURL: baseURL === undefined ? undefined : ollamaBaseUrl(baseURL),
+      })(rev.modelId);
+    case 'openai_compatible':
+      if (baseURL === undefined) {
+        throw new PermanentTaskError(`Provider "${provider.name}" needs a base URL`);
+      }
+      return createOpenAICompatible({
+        name: provider.name,
+        baseURL,
+        apiKey: readApiKey(provider, env, false),
+        supportsStructuredOutputs: rev.structuredOutputMode === 'native_schema',
+      })(rev.modelId);
+  }
+}

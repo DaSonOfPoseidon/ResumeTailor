@@ -1,0 +1,162 @@
+import type { Env } from '../config/env.js';
+import { PermanentTaskError } from './errors.js';
+import {
+  createLanguageModel,
+  type ModelConfigRevisionRow,
+  type ModelProviderRow,
+} from './providers.js';
+
+const env = {
+  ANTHROPIC_API_KEY: 'k-anthropic',
+  OPENAI_API_KEY: 'k-openai',
+  GOOGLE_GENERATIVE_AI_API_KEY: 'k-google',
+  OPENROUTER_API_KEY: 'k-openrouter',
+} as Env;
+
+const provider = (overrides: Partial<ModelProviderRow>): ModelProviderRow => ({
+  id: 'p',
+  name: 'my-provider',
+  kind: 'openai_compatible',
+  baseUrl: null,
+  apiKeyEnv: null,
+  locality: 'external',
+  createdAt: new Date(),
+  ...overrides,
+});
+
+const revision = (mode: ModelConfigRevisionRow['structuredOutputMode']) =>
+  ({ modelId: 'the-model', structuredOutputMode: mode }) as ModelConfigRevisionRow;
+
+// The provider packages build the model without any network traffic
+describe('createLanguageModel', () => {
+  it.each([
+    ['anthropic', 'ANTHROPIC_API_KEY', 'anthropic'],
+    ['openai', 'OPENAI_API_KEY', 'openai'],
+    ['google', 'GOOGLE_GENERATIVE_AI_API_KEY', 'google'],
+    ['openrouter', 'OPENROUTER_API_KEY', 'openrouter'],
+  ] as const)(
+    'builds a %s model from the key variable the provider names',
+    (kind, apiKeyEnv, name) => {
+      const model = createLanguageModel(
+        provider({ kind, apiKeyEnv }),
+        revision('native_schema'),
+        env,
+      );
+      expect(model).toMatchObject({ modelId: 'the-model', specificationVersion: 'v4' });
+      expect((model as unknown as { config: { provider: string } }).config.provider).toContain(
+        name,
+      );
+    },
+  );
+
+  it('builds an ollama model and points it at the /api root of the host URL', () => {
+    const model = createLanguageModel(
+      provider({
+        kind: 'ollama',
+        locality: 'local',
+        baseUrl: 'http://host.docker.internal:11434/',
+      }),
+      revision('prompted'),
+      env,
+    ) as unknown as { config: { url: (options: { path: string }) => string } };
+    expect(model.config.url({ path: '/chat' })).toBe('http://host.docker.internal:11434/api/chat');
+  });
+
+  it('keeps an ollama URL that already ends in /api', () => {
+    const model = createLanguageModel(
+      provider({ kind: 'ollama', baseUrl: 'http://localhost:11434/api' }),
+      revision('prompted'),
+      env,
+    ) as unknown as { config: { url: (options: { path: string }) => string } };
+    expect(model.config.url({ path: '/chat' })).toBe('http://localhost:11434/api/chat');
+  });
+
+  it('sets supportsStructuredOutputs on an OpenAI-compatible model only for native_schema', () => {
+    const build = (mode: ModelConfigRevisionRow['structuredOutputMode']) =>
+      createLanguageModel(
+        provider({ baseUrl: 'http://localhost:8080/v1', locality: 'local' }),
+        revision(mode),
+        env,
+      ) as unknown as { supportsStructuredOutputs: boolean };
+    expect(build('native_schema').supportsStructuredOutputs).toBe(true);
+    expect(build('tool_call').supportsStructuredOutputs).toBe(false);
+    expect(build('prompted').supportsStructuredOutputs).toBe(false);
+  });
+
+  it('refuses a hosted provider whose key variable is missing or unnamed', () => {
+    expect(() =>
+      createLanguageModel(
+        provider({ kind: 'anthropic', apiKeyEnv: 'NOT_SET' }),
+        revision('native_schema'),
+        env,
+      ),
+    ).toThrow(PermanentTaskError);
+    expect(() =>
+      createLanguageModel(provider({ kind: 'openai' }), revision('native_schema'), env),
+    ).toThrow(/no API key variable/);
+  });
+
+  it('reads a custom RT_PROVIDER_KEY_ variable from the process environment', () => {
+    process.env['RT_PROVIDER_KEY_VLLM'] = 'k-vllm';
+    try {
+      expect(() =>
+        createLanguageModel(
+          provider({
+            baseUrl: 'http://localhost:8080/v1',
+            locality: 'local',
+            apiKeyEnv: 'RT_PROVIDER_KEY_VLLM',
+          }),
+          revision('native_schema'),
+          env,
+        ),
+      ).not.toThrow();
+    } finally {
+      delete process.env['RT_PROVIDER_KEY_VLLM'];
+    }
+  });
+
+  it('fails loudly when a named custom key variable is unset or empty, instead of sending no key', () => {
+    const local = provider({
+      baseUrl: 'http://localhost:8080/v1',
+      locality: 'local',
+      apiKeyEnv: 'RT_PROVIDER_KEY_VLLM',
+    });
+    delete process.env['RT_PROVIDER_KEY_VLLM'];
+    expect(() => createLanguageModel(local, revision('native_schema'), env)).toThrow(
+      /RT_PROVIDER_KEY_VLLM.*not set/,
+    );
+    process.env['RT_PROVIDER_KEY_VLLM'] = '';
+    try {
+      expect(() => createLanguageModel(local, revision('native_schema'), env)).toThrow(
+        PermanentTaskError,
+      );
+    } finally {
+      delete process.env['RT_PROVIDER_KEY_VLLM'];
+    }
+  });
+
+  it('refuses a key variable name outside the allowed set, so DATABASE_URL can never be sent as a key', () => {
+    process.env['DATABASE_URL_COPY'] = 'x';
+    try {
+      expect(() =>
+        createLanguageModel(
+          provider({
+            baseUrl: 'http://localhost:8080/v1',
+            locality: 'local',
+            apiKeyEnv: 'DATABASE_URL_COPY',
+          }),
+          revision('native_schema'),
+          env,
+        ),
+      ).toThrow(/not an allowed key variable/);
+    } finally {
+      delete process.env['DATABASE_URL_COPY'];
+    }
+  });
+
+  it('refuses an OpenAI-compatible provider without a base URL', () => {
+    expect(() =>
+      createLanguageModel(provider({ kind: 'openai_compatible' }), revision('native_schema'), env),
+    ).toThrow(/base URL/);
+  });
+});
