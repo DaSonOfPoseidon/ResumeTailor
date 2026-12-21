@@ -16,8 +16,8 @@ new class.
   Found by the gate in the model layer branch (`reserve` in `apps/api/src/llm/budget.ts` checked the limit stored when
   the month began).
 - **A detail matched only the way it is stored.** Redaction looks for the stored form of a contact detail, but resumes
-  write it differently: "DOE, JANE", a name without its accents, a national phone number with its leading 0. For every
-  known value, test the forms people and PDFs use. Found by the gate in the model layer branch
+  write it differently: "DOE, JANE", a name without its accents or with a curly apostrophe, a national phone number with
+  its leading 0. Match on a folded copy of the text, and test the forms people and PDFs use. Found by the gate in the model layer branch
   (`apps/api/src/llm/redact.ts`).
 - **A failed call charged wrongly.** Whether a failed model call costs money depends on how far it got: never connected or
   refused with an HTTP error (nothing), answered but unusable (its real tokens), cut off or unknown (the reservation).
@@ -29,9 +29,16 @@ new class.
 - **One slot for something there can be several of.** A second approval overwrote the first, so the user was asked for the
   two in turn forever. When a loop can ask for more than one, store them all. Found by the gate in the model layer branch
   (`job_step`'s approved external model).
-- **An option a library drops without an error.** The OpenAI-compatible provider ignored the output schema and only warned.
+- **An option a library drops without an error.** The OpenAI-compatible provider ignored the output schema and only warned,
+  and the Ollama one sent the token limits where Ollama doesn't read them.
   Check in the library's source, or by looking at the request, that what is passed is really sent. Found by the gate in
   the model layer branch (`apps/api/src/llm/providers.ts`).
 - **Cleanup only on the retry path.** Work left open by a dead worker was closed when the step was picked up again, but not
   when it was given up on, cancelled, or belonged to no step. List every way the work can end and clean up in each.
   Found by the gate in the model layer branch (`apps/api/src/jobs/workflow.service.ts`).
+- **A search loop that may not move on.** A loop continues from where the last match ended, and an odd match (here, a phone
+  number in full-width digits) ends where it began, so it never finishes. Make every pass advance by at least one. Found
+  by the gate in the model layer branch (`findPhones` in `apps/api/src/llm/redact.ts`).
+- **Locks taken in two orders.** Two transactions update the same two rows in opposite orders and deadlock when they
+  meet. In `apps/api/src/jobs/workflow.service.ts`, lock the run before its steps. Found by the gate in the model layer
+  branch.

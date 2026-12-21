@@ -623,6 +623,62 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     }
   }, 60_000);
 
+  // a cancel locks the run and then its steps; the other order here could deadlock with it
+  it.each([
+    ['its result is saved', 'succeeded', async () => 'out'],
+    [
+      'it is parked',
+      'awaiting_user',
+      async () => {
+        throw new AwaitingUserError({ kind: 'permanent_error', message: 'x' });
+      },
+    ],
+    [
+      'it fails',
+      'failed',
+      async () => {
+        throw new PermanentTaskError('x');
+      },
+    ],
+  ])('a step waits for its run before it locks itself when %s', async (_name, status, end) => {
+    const entered = deferred<void>();
+    const go = deferred<void>();
+    const kind = `workflow.locks.${randomUUID()}`;
+    registerWorkflow(kind, [
+      {
+        name: 'only',
+        handler: async () => {
+          entered.resolve();
+          await go.promise;
+          return end();
+        },
+      },
+    ]);
+    const { service, db } = await startEngine();
+    const runId = await service.startRun(kind, null);
+    await entered.promise;
+    const other = await admin.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query('SELECT 1 FROM workflow_run WHERE id = $1 FOR UPDATE', [runId]);
+      go.resolve();
+      await waitFor(async () => {
+        const { rows } = await admin.query(
+          "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%workflow_run%'",
+        );
+        return rows.length > 0;
+      }, 'the step to wait for the run');
+      // fails at once if the waiting transaction holds the step
+      await other.query('SELECT 1 FROM job_step WHERE workflow_run_id = $1 FOR UPDATE NOWAIT', [
+        runId,
+      ]);
+      await other.query('COMMIT');
+    } finally {
+      other.release(true);
+    }
+    await waitForRun(db, runId, status);
+  });
+
   it('startRun rolls back the job if the transaction fails', async () => {
     const name = register();
     const { service, boss } = await startEngine();

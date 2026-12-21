@@ -376,6 +376,16 @@ export class WorkflowService {
     });
   }
 
+  // Every transaction here locks the run before its steps: one that took them the other way round could
+  // deadlock with a cancel
+  private async lockRun(tx: Tx, runId: string): Promise<void> {
+    await tx
+      .select({ id: workflowRun.id })
+      .from(workflowRun)
+      .where(eq(workflowRun.id, runId))
+      .for('update');
+  }
+
   // Saves the output and moves on, in one transaction. The `status = 'running'` guard means that if
   // another attempt (or a cancel) already settled the step, nothing is saved and nothing is enqueued.
   private async complete(
@@ -385,6 +395,7 @@ export class WorkflowService {
     output: unknown,
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
+      await this.lockRun(tx, runId);
       const saved = await tx
         .update(jobStep)
         .set({ status: 'done', output, error: null, finishedAt: sql`now()` })
@@ -411,6 +422,7 @@ export class WorkflowService {
 
   private async park(runId: string, stepId: string, reason: AwaitingUserReason): Promise<void> {
     await this.db.transaction(async (tx) => {
+      await this.lockRun(tx, runId);
       const parked = await tx
         .update(jobStep)
         .set({ status: 'awaiting_user' })
@@ -433,6 +445,7 @@ export class WorkflowService {
     kind: 'transient' | 'permanent',
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
+      await this.lockRun(tx, runId);
       const failed = await tx
         .update(jobStep)
         .set({ status: 'failed', error: { message, kind }, finishedAt: sql`now()` })

@@ -343,6 +343,26 @@ describe('runTask fallback chain', () => {
     expect(second.doGenerateCalls).toHaveLength(1);
   });
 
+  it("a fallback's saved result is used again while the primary is still down", async () => {
+    const task = uniqueTask();
+    const fallback = working();
+    const { seeded, deps } = await seedChain(task.name, [
+      { locality: 'local', model: failing(503) },
+      { locality: 'external', model: fallback },
+    ]);
+    const approved = { approvedExternalModelConfigIds: [seeded[1]!.configId] };
+    await runTask(deps, task, { echo: 'hi' }, approved);
+
+    const again = await runTask(deps, task, { echo: 'hi' }, approved);
+
+    expect(again).toMatchObject({ output: { ok: true, echo: 'hi' }, cached: true });
+    expect(fallback.doGenerateCalls).toHaveLength(1);
+    // the user still decides whether a step may use an external model's result
+    await expect(runTask(deps, task, { echo: 'hi' })).rejects.toBeInstanceOf(AwaitingUserError);
+    await runTask(deps, task, { echo: 'hi' }, { ...approved, bypassCache: true });
+    expect(fallback.doGenerateCalls).toHaveLength(2);
+  });
+
   it('a local host that no longer resolves moves on to the local fallback', async () => {
     const task = uniqueTask();
     const primary = working();

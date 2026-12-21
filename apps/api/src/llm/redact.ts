@@ -8,7 +8,9 @@ type Kind = 'NAME' | 'NAME_PART' | 'EMAIL' | 'PHONE' | 'ADDRESS' | 'URL';
 
 // One piece of text to replace: where it is, what it is, and which value it stands for. Two spans with
 // the same `key` get the same placeholder.
-type Span = { start: number; end: number; kind: Kind; key: string; value: string };
+type Span = { start: number; end: number; kind: Kind; key: string };
+// One of the user's own values, and the patterns that find it in a folded text
+type Known = { kind: Kind; key: string; value: string; patterns: RegExp[] };
 
 const DEFAULT_COUNTRY = 'US';
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
@@ -49,31 +51,105 @@ const PLACEHOLDER = /\[\[CONTACT_[A-Z]+(?:_[A-Z]+)*(?:_\d+)?\]\]/gi;
 // shortest name part that marks a URL as the applicant's: shorter ones ("Li") appear in too many hosts
 const MIN_URL_NAME_PART = 3;
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
-const ALNUM = /[\p{L}\p{N}]/u;
-// a letter may end in a combining accent
-const LETTER_END = /[\p{L}\p{N}\p{M}]/u;
+const ALNUM = /[\p{L}\p{Nd}]/u;
+
+// Characters that Unicode doesn't take apart into a plain one, but that people and PDFs use for one another
+const PLAIN = new Map<string, string>([
+  ...[...'\u2018\u2019\u201b\u02bc\u02b9\u2032\u00b4\u0060'].map((c) => [c, "'"] as const),
+  ...[...'\u2010\u2011\u2012\u2013\u2014\u2015\u2212'].map((c) => [c, '-'] as const),
+  ...Object.entries({ ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ð: 'd', Ð: 'D', ı: 'i' }),
+  ...Object.entries({ æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', ß: 'ss', þ: 'th', Þ: 'TH' }),
+  // the digits of the two Arabic sets, which the phone library reads too
+  ...[...'0123456789'].flatMap((digit, i) => [
+    [String.fromCharCode(0x660 + i), digit] as const,
+    [String.fromCharCode(0x6f0 + i), digit] as const,
+  ]),
+]);
+
+function foldChar(char: string): string {
+  if (char <= '\u007f' && char !== '`') {
+    return char;
+  }
+  // a superscript is a footnote mark, not a digit of the number before it
+  if (/\p{No}/u.test(char)) {
+    return char;
+  }
+  return (PLAIN.get(char) ?? char.normalize('NFKD')).replace(/[\p{M}\p{Cf}]/gu, '');
+}
+
+// A text with accents, ligatures, full-width characters and typographic quotes and dashes made plain, and
+// invisible characters (soft hyphens) left out. Every search runs on this, so a value is found however it
+// is typed. `span` turns a range of `text` into the range of the original it came from.
+type Folded = { text: string; span(start: number, end: number): { start: number; end: number } };
+
+function foldText(original: string): Folded {
+  let text = '';
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let at = 0;
+  for (const char of original) {
+    const end = at + char.length;
+    const plain = foldChar(char);
+    if (plain === '' && ends.length > 0 && /\p{M}/u.test(char)) {
+      // an accent written as its own character belongs to the letter before it
+      ends[ends.length - 1] = end;
+    }
+    for (let i = 0; i < plain.length; i += 1) {
+      starts.push(at);
+      ends.push(end);
+    }
+    text += plain;
+    at = end;
+  }
+  return { text, span: (start, end) => ({ start: starts[start]!, end: ends[end - 1]! }) };
+}
+
+const fold = (value: string): string => foldText(value).text;
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Matches the value literally, with any run of whitespace standing for any other, case-insensitively
-// unless asked otherwise. An edge that is a letter or digit must not touch another one ("Doe" is not
-// found inside "Doerr").
+// Matches the value literally (both sides folded), with any run of whitespace standing for any other,
+// case-insensitively unless asked otherwise. An edge that is a letter or digit must not touch another one
+// ("Doe" is not found inside "Doerr").
 function literal(value: string, ignoreCase = true): RegExp {
-  const parts = value.trim().split(/\s+/).map(escapeRegex);
-  const source = parts.join('\\s+');
-  const first = value.trim().at(0) ?? '';
-  const last = value.trim().at(-1) ?? '';
-  const before = ALNUM.test(first) ? '(?<![\\p{L}\\p{N}])' : '';
-  const after = LETTER_END.test(last) ? '(?![\\p{L}\\p{N}\\p{M}])' : '';
-  return new RegExp(`${before}${source}${after}`, ignoreCase ? 'giu' : 'gu');
+  const plain = fold(value).trim();
+  return new RegExp(
+    guarded(plain, plain.split(/\s+/).map(escapeRegex).join('\\s+')),
+    ignoreCase ? 'giu' : 'gu',
+  );
 }
 
-function matches(text: string, pattern: RegExp, make: (m: RegExpExecArray) => Span | null): Span[] {
+function guarded(plain: string, source: string): string {
+  const before = ALNUM.test(plain.at(0) ?? '') ? '(?<![\\p{L}\\p{Nd}])' : '';
+  const after = ALNUM.test(plain.at(-1) ?? '') ? '(?![\\p{L}\\p{Nd}])' : '';
+  return `${before}${source}${after}`;
+}
+
+// Matches an address line whatever separates its words: a comma, a line break, a dash. Punctuation around
+// it is optional. A line of one word is matched literally, since "4" on its own is no address.
+function addressRegex(line: string): RegExp {
+  const plain = fold(line).trim();
+  const words = plain.match(/[\p{L}\p{Nd}]+/gu) ?? [];
+  if (words.length < 2) {
+    return literal(line);
+  }
+  const lead = /^[^\p{L}\p{Nd}]*/u.exec(plain)![0];
+  const trail = /[^\p{L}\p{Nd}]*$/u.exec(plain)![0];
+  const optional = (edge: string) => (edge === '' ? '' : `(?:${escapeRegex(edge)})?`);
+  const body = guarded(words.join(' '), words.join('[^\\p{L}\\p{Nd}]{1,20}'));
+  return new RegExp(`${optional(lead)}${body}${optional(trail)}`, 'giu');
+}
+
+function matches(
+  text: string,
+  pattern: RegExp,
+  make: (found: { start: number; end: number; text: string }) => Span | null,
+): Span[] {
   const spans: Span[] = [];
   for (const m of text.matchAll(pattern)) {
-    const span = make(m as RegExpExecArray);
+    const span = make({ start: m.index, end: m.index + m[0].length, text: m[0] });
     if (span !== null) {
       spans.push(span);
     }
@@ -92,8 +168,8 @@ function urlCore(url: string): string {
     .toLowerCase();
 }
 
-// Whether a URL belongs to the applicant: it is on a profile site, or its host or path holds a part of
-// the applicant's name (or the whole name written as one word, or joined by a dot, dash or underscore)
+// Whether a URL belongs to the applicant: it is on a profile site, or its host or path holds one of the
+// name's tokens
 function isPersonalUrl(url: string, nameTokens: string[]): boolean {
   const lower = url.toLowerCase();
   const host = lower
@@ -107,20 +183,47 @@ function isPersonalUrl(url: string, nameTokens: string[]): boolean {
   );
 }
 
-// A part of a name as people write it: as stored, in capitals or capitalised ("DOE, JANE" in a resume
-// header), with or without its accents, and with accents as separate characters (some PDFs). Never in
-// lower case, unless it is stored that way, so that "will" in a posting is not taken for the name "Will".
+// "Mueller" for "Müller", as people write it where the keyboard has no umlauts
+function transliterate(value: string): string {
+  const pairs: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', å: 'aa', ø: 'oe' };
+  return value.normalize('NFC').replace(/[äöüåø]/gi, (letter) => {
+    const pair = pairs[letter.toLowerCase()]!;
+    return letter === letter.toLowerCase() ? pair : pair[0]!.toUpperCase() + pair.slice(1);
+  });
+}
+
+// A part of a name as people write it, folded: as stored, in capitals or capitalised ("DOE, JANE" in a
+// resume header). Never in lower case, unless it is stored that way, so that "will" in a posting is not
+// taken for the name "Will".
 function nameForms(part: string): string[] {
-  const composed = part.normalize('NFC');
-  const plain = part.normalize('NFD').replace(/\p{M}/gu, '');
   const capitalised = (value: string) =>
     value.toLowerCase().replace(/(?<!\p{L})\p{L}/gu, (letter) => letter.toUpperCase());
-  const forms = [composed, plain].flatMap((value) => [
-    value,
-    value.toUpperCase(),
-    capitalised(value),
-  ]);
-  return [...new Set([part, ...forms, ...forms.map((form) => form.normalize('NFD'))])];
+  return [
+    ...new Set(
+      [fold(part), fold(transliterate(part))].flatMap((value) => [
+        value,
+        value.toUpperCase(),
+        capitalised(value),
+      ]),
+    ),
+  ];
+}
+
+// What marks a URL as the applicant's: a part of the name, or the whole name written as one word or joined
+// by a dot, dash or underscore ("li-wu"), without accents or apostrophes
+function urlNameTokens(nameParts: string[]): string[] {
+  const spellings = [fold, (part: string) => fold(transliterate(part))].map((spell) =>
+    nameParts.map((part) => spell(part).toLowerCase()),
+  );
+  const bare = spellings.map((words) => words.map((word) => word.replace(/[^\p{L}\p{Nd}]/gu, '')));
+  return [
+    ...new Set(
+      [...spellings, ...bare].flatMap((words) => [
+        ...words.filter((word) => word.length >= MIN_URL_NAME_PART),
+        ...(words.length > 1 ? ['', '.', '-', '_'].map((joiner) => words.join(joiner)) : []),
+      ]),
+    ),
+  ];
 }
 
 // The digits of a known phone: the number inside its country, the country's calling code, and the prefix
@@ -151,7 +254,7 @@ function phoneKey(value: string): string {
 // calling code ("+44", "0044", "+44 (0)"), its trunk prefix, or neither. The finder also takes a number
 // without a calling code for a US one, so this is what finds the national form of any other country's.
 function digitRegex({ digits, callingCode, trunk }: PhoneParts): RegExp {
-  const gap = '[\\s().\\-\\u2013]*';
+  const gap = '[\\s()./\\-\\u00b7]*';
   const spaced = (value: string) => [...value].join(gap);
   const trunkPrefix = trunk === '' ? '' : `\\(?${spaced(trunk)}${gap}`;
   const prefixes = [
@@ -174,7 +277,7 @@ function normalizeSpaces(value: string): string {
 // The phone numbers in the text, with the library's matches corrected where they are too long: it reads
 // a comma or semicolon followed by digits as an extension, so "415-867-5309, 415-867-5309" comes back
 // as one number with the second one swallowed. A match is cut where its number ends, unless the text
-// there says "ext" or "x", and the search carries on from the cut.
+// there says "ext" or "x", and the search carries on from the cut. Takes a folded text.
 function findPhones(text: string): Span[] {
   const spans: Span[] = [];
   let from = 0;
@@ -198,7 +301,7 @@ function findPhones(text: string): Span[] {
           break;
         }
       }
-      if (!/^\s*(?:ext|x|#)/i.test(matched.slice(cut))) {
+      if (cut > 0 && !/^\s*(?:ext|x|#)/i.test(matched.slice(cut))) {
         end = start + cut;
       }
     }
@@ -207,9 +310,9 @@ function findPhones(text: string): Span[] {
       end,
       kind: 'PHONE',
       key: found.number.number,
-      value: text.slice(start, end),
     });
-    from = end;
+    // always moves on, whatever the library returned
+    from = Math.max(end, start + 1);
   }
   return spans;
 }
@@ -217,7 +320,9 @@ function findPhones(text: string): Span[] {
 // Swaps contact details for placeholders. One redactor keeps its numbering across several texts (the
 // system text and the prompt of one call), so the same value has the same placeholder in all of them.
 export function createRedactor(info: ContactInfo | null) {
-  const known: { kind: Kind; key: string; value: string; spans: (text: string) => Span[] }[] = [];
+  const known: Known[] = [];
+  const add = (kind: Kind, key: string, value: string, patterns: RegExp[]) =>
+    known.push({ kind, key, value, patterns });
 
   const name = info?.name?.trim();
   const nameParts = [
@@ -229,121 +334,40 @@ export function createRedactor(info: ContactInfo | null) {
         .filter((part) => part.length >= 2),
     ),
   ];
-  const nameTokens: string[] = [];
+  const nameTokens = urlNameTokens(nameParts);
   if (name) {
-    // the whole name (any case), then each part on its own placeholder, in the forms names are written in.
-    // Each form has its own placeholder, so the text comes back as it was written.
-    known.push({
-      kind: 'NAME',
-      key: 'name',
-      value: name,
-      spans: (text) =>
-        matches(text, literal(name), (m) => ({
-          start: m.index,
-          end: m.index + m[0].length,
-          kind: 'NAME',
-          key: 'name',
-          value: name,
-        })),
-    });
+    // the whole name (any case), then each part on its own placeholder, in the forms names are written in
+    add('NAME', 'name', name, [literal(name)]);
     for (const part of nameParts) {
-      known.push({
-        kind: 'NAME_PART',
-        key: part,
-        value: part,
-        spans: (text) =>
-          nameForms(part).flatMap((form) =>
-            matches(text, literal(form, false), (m) => ({
-              start: m.index,
-              end: m.index + m[0].length,
-              kind: 'NAME_PART',
-              key: form,
-              value: form,
-            })),
-          ),
-      });
+      add(
+        'NAME_PART',
+        part,
+        part,
+        nameForms(part).map((form) => literal(form, false)),
+      );
     }
-    const words = name.toLowerCase().split(/\s+/);
-    nameTokens.push(
-      ...words.filter((word) => word.length >= MIN_URL_NAME_PART),
-      ...(words.length > 1 ? ['', '.', '-', '_'].map((joiner) => words.join(joiner)) : []),
-    );
   }
   for (const email of info?.emails ?? []) {
     if (email.trim()) {
-      const key = email.trim().toLowerCase();
-      known.push({
-        kind: 'EMAIL',
-        key,
-        value: email.trim(),
-        spans: (text) =>
-          matches(text, literal(email), (m) => ({
-            start: m.index,
-            end: m.index + m[0].length,
-            kind: 'EMAIL',
-            key,
-            value: email.trim(),
-          })),
-      });
+      add('EMAIL', email.trim().toLowerCase(), email.trim(), [literal(email)]);
     }
   }
   for (const phone of info?.phones ?? []) {
-    const parts = phoneParts(phone);
+    const parts = phoneParts(fold(phone));
     if (parts.digits.length >= 7) {
-      const key = phoneKey(phone);
-      known.push({
-        kind: 'PHONE',
-        key,
-        value: phone.trim(),
-        spans: (text) =>
-          matches(text, digitRegex(parts), (m) => ({
-            start: m.index,
-            end: m.index + m[0].length,
-            kind: 'PHONE',
-            key,
-            value: phone.trim(),
-          })),
-      });
+      add('PHONE', phoneKey(fold(phone)), phone.trim(), [digitRegex(parts)]);
     }
   }
   for (const line of info?.addressLines ?? []) {
     if (line.trim()) {
-      const key = normalizeSpaces(line);
-      known.push({
-        kind: 'ADDRESS',
-        key,
-        value: line.trim(),
-        spans: (text) =>
-          matches(text, literal(line), (m) => ({
-            start: m.index,
-            end: m.index + m[0].length,
-            kind: 'ADDRESS',
-            key,
-            value: line.trim(),
-          })),
-      });
+      add('ADDRESS', normalizeSpaces(line), line.trim(), [addressRegex(line)]);
     }
   }
   for (const url of info?.urls ?? []) {
-    const core = urlCore(url);
+    const core = urlCore(fold(url));
     if (core) {
-      known.push({
-        kind: 'URL',
-        key: core,
-        value: url.trim(),
-        spans: (text) =>
-          matches(
-            text,
-            new RegExp(`(?:https?://)?(?:www\\.)?${escapeRegex(core)}/*`, 'gi'),
-            (m) => ({
-              start: m.index,
-              end: m.index + m[0].length,
-              kind: 'URL',
-              key: core,
-              value: url.trim(),
-            }),
-          ),
-      });
+      const pattern = new RegExp(`(?:https?://)?(?:www\\.)?${escapeRegex(core)}/*`, 'gi');
+      add('URL', core, url.trim(), [pattern]);
     }
   }
 
@@ -379,19 +403,21 @@ export function createRedactor(info: ContactInfo | null) {
     canonical.set(placeholderFor(item.kind, item.key), item.value);
   }
 
+  // Everything to replace in a folded text, with positions in that text
   function detect(text: string): Span[] {
     return [
-      ...matches(text, EMAIL, (m) => ({
-        start: m.index,
-        end: m.index + m[0].length,
+      ...known.flatMap(({ kind, key, patterns }) =>
+        patterns.flatMap((pattern) => matches(text, pattern, (found) => ({ ...found, kind, key }))),
+      ),
+      ...matches(text, EMAIL, (found) => ({
+        ...found,
         kind: 'EMAIL',
-        key: m[0].toLowerCase(),
-        value: m[0],
+        key: found.text.toLowerCase(),
       })),
-      ...matches(text, URL_CANDIDATE, (m) => {
-        const value = m[0].replace(TRAILING_PUNCTUATION, '');
-        return isPersonalUrl(value, nameTokens)
-          ? { start: m.index, end: m.index + value.length, kind: 'URL', key: urlCore(value), value }
+      ...matches(text, URL_CANDIDATE, (found) => {
+        const url = found.text.replace(TRAILING_PUNCTUATION, '');
+        return isPersonalUrl(url, nameTokens)
+          ? { start: found.start, end: found.start + url.length, kind: 'URL', key: urlCore(url) }
           : null;
       }),
       ...findPhones(text),
@@ -399,18 +425,22 @@ export function createRedactor(info: ContactInfo | null) {
   }
 
   function redact(text: string): string {
+    const folded = foldText(text);
     // the earliest span wins, and of two that start together the longer; an overlapped one is dropped
-    const spans = [...known.flatMap((item) => item.spans(text)), ...detect(text)].sort(
-      (a, b) => a.start - b.start || b.end - b.start - (a.end - a.start),
-    );
+    const spans = detect(folded.text)
+      .map((span) => ({ ...span, ...folded.span(span.start, span.end) }))
+      .sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
     let out = '';
     let at = 0;
     for (const span of spans) {
       if (span.start < at) {
         continue;
       }
-      const placeholder = placeholderFor(span.kind, span.key);
-      map[placeholder] ??= canonical.get(placeholder) ?? span.value;
+      const written = text.slice(span.start, span.end);
+      // each spelling of a name part has its own placeholder, so the text comes back as it was written
+      const key = span.kind === 'NAME_PART' ? written : span.key;
+      const placeholder = placeholderFor(span.kind, key);
+      map[placeholder] ??= canonical.get(placeholder) ?? written;
       out += text.slice(at, span.start) + placeholder;
       at = span.end;
     }
@@ -420,12 +450,15 @@ export function createRedactor(info: ContactInfo | null) {
   return { redact, map };
 }
 
-// Replaces the contact details in one text with placeholders: the values in `info` (case-insensitively;
-// name parts as stored, capitalised or in capitals, with or without accents), any email, any phone number the phone library finds (US numbers without a
-// country code, and international ones), and URLs that are the applicant's: those in `info`, those on
-// profile sites such as LinkedIn and GitHub, and those whose host or path holds a part of the name.
-// Other URLs (the company's site, an application link) are left as they are. The same value always gets
-// the same placeholder. `map` holds only the placeholders that appear in the returned text.
+// Replaces the contact details in one text with placeholders:
+// - the values in `info`, however they are typed: any case, accents, quotes or dashes. A single part of the
+//   name counts as stored, capitalised or in capitals;
+// - any email, and any phone number the phone library finds (US numbers without a country code, and
+//   international ones);
+// - URLs that are the applicant's: those in `info`, those on profile sites such as LinkedIn and GitHub, and
+//   those whose host or path holds a part of the name. Other URLs (the company's site, an application link)
+//   are left as they are.
+// The same value always gets the same placeholder. `map` holds only the placeholders in the returned text.
 export function redactContacts(
   text: string,
   info: ContactInfo | null,

@@ -57,6 +57,24 @@ export function needsSchemaInPrompt(
   );
 }
 
+// The Ollama package sends the token limit and the generation settings where Ollama doesn't read them, and
+// never says how long the context is, so Ollama would cut a long prompt to its small default without a
+// word. These options are the ones Ollama does read.
+export function ollamaOptions(
+  rev: Pick<ModelConfigRevisionRow, 'contextTokens' | 'maxOutputTokens' | 'settings'>,
+) {
+  const { temperature, topP, seed } = rev.settings;
+  return {
+    options: {
+      num_ctx: rev.contextTokens,
+      num_predict: rev.maxOutputTokens,
+      ...(temperature !== undefined && { temperature }),
+      ...(topP !== undefined && { top_p: topP }),
+      ...(seed !== undefined && { seed }),
+    },
+  };
+}
+
 // The only place a provider package is turned into a model
 export function createLanguageModel(
   provider: ModelProviderRow,

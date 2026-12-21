@@ -27,6 +27,7 @@ import { parsePromptedJson } from './output.js';
 import {
   createLanguageModel,
   needsSchemaInPrompt,
+  ollamaOptions,
   type ModelConfigRevisionRow,
   type ModelProviderRow,
 } from './providers.js';
@@ -143,6 +144,7 @@ async function callModel<O extends z.ZodTypeAny>(
     // a model without system-prompt support gets it in the first user message
     ...(revision.supportsSystemPrompt ? { system } : {}),
     messages,
+    ...(provider.kind === 'ollama' && { providerOptions: { ollama: ollamaOptions(revision) } }),
   };
 
   if (revision.structuredOutputMode === 'prompted') {
@@ -418,7 +420,7 @@ function taskCacheKey<I, O extends z.ZodTypeAny>(
 }
 
 // The only entry point to a model. Resolves the task's chain (its primary model, then its fallbacks),
-// answers from the cache when it can, logs every attempt in ai_call, validates the output against the
+// answers from each model's cached result when it can, logs every attempt in ai_call, validates the output against the
 // task's schema, and retries malformed output with the validation error fed back.
 //
 // The chain moves to the next model only when the current one is transiently down or keeps returning
@@ -439,26 +441,6 @@ export async function runTask<I, O extends z.ZodTypeAny>(
       ? await resolveChain(db, task.name)
       : await resolveSingle(db, opts.modelConfigId);
   const primary = chain[0]!;
-
-  if (opts.bypassCache !== true) {
-    const hit = task.schema.safeParse(
-      await getCached(db, taskCacheKey(task, input, primary, opts.redaction)),
-    );
-    if (hit.success) {
-      const [row] = await db
-        .insert(aiCall)
-        .values({
-          jobStepId: opts.stepId ?? null,
-          taskName: task.name,
-          modelConfigRevisionId: primary.revision.id,
-          attempt: 1,
-          outcome: 'cached',
-          finishedAt: new Date(),
-        })
-        .returning({ id: aiCall.id });
-      return { output: hit.data, cached: true, aiCallIds: [row!.id] };
-    }
-  }
 
   const aiCallIds: string[] = [];
   let previous: ChainEntry | undefined;
@@ -481,6 +463,26 @@ export async function runTask<I, O extends z.ZodTypeAny>(
       logger.warn(
         `Task "${task.name}" falls back from model config ${previous.config.id} to ${entry.config.id}`,
       );
+    }
+    if (opts.bypassCache !== true) {
+      const hit = task.schema.safeParse(
+        await getCached(db, taskCacheKey(task, input, entry, opts.redaction)),
+      );
+      if (hit.success) {
+        const [row] = await db
+          .insert(aiCall)
+          .values({
+            jobStepId: opts.stepId ?? null,
+            taskName: task.name,
+            modelConfigRevisionId: entry.revision.id,
+            attempt: 1,
+            outcome: 'cached',
+            finishedAt: new Date(),
+          })
+          .returning({ id: aiCall.id });
+        aiCallIds.push(row!.id);
+        return { output: hit.data, cached: true, aiCallIds };
+      }
     }
     const outcome = await runEntry(deps, entry, task, input, prepared, opts, aiCallIds);
     if (outcome.ok) {

@@ -253,6 +253,62 @@ describe('redactContacts', () => {
     }
   });
 
+  it.each([
+    ["Mary O'Neil", 'Mary O\u2019Neil'],
+    ['Mary O\u2019Neil', "O'NEIL, MARY"],
+    ['Ann Smith-Jones', 'Ann Smith\u2011Jones'],
+    ['Ann Smith\u2013Jones', 'SMITH-JONES, ANN'],
+    ['Jose Nunez', 'N\u00fa\u00f1ez, Jos\u00e9'],
+    ['J\u00fcrgen M\u00fcller', 'Mueller, Juergen'],
+    ['\u0141ukasz S\u00f8rby', 'Sorby, Lukasz'],
+    // a ligature, a soft hyphen and a no-break space, as PDFs have them
+    ['Griffin Doe', 'Gri\ufb03n\u00a0Doe'],
+    ['Jane Doerr', 'Do\u00aderr, Jane'],
+  ])('the name %s written as "%s" is redacted', (name, written) => {
+    const { text } = redactContacts(`By ${written}.`, { name });
+
+    expect(text.replace(/\[\[CONTACT_NAME(?:_PART_\d)?\]\]/g, '#')).toMatch(/^By (?:#|#, #)\.$/);
+  });
+
+  it.each([
+    '1600 AMPHITHEATRE PARKWAY,\nMountain View CA 94043',
+    '1600 Amphitheatre Parkway - Mountain View, CA, 94043',
+  ])('an address line is found whatever separates its words: "%s"', (written) => {
+    expect(leaks(redactContacts(`Home: ${written}.`, info).text)).toEqual([]);
+  });
+
+  it('puts text outside the contact details back exactly as it was', () => {
+    const text =
+      'Caf\u00e9 \ufb01rst\u2013class \u201cr\u00f4le\u201d \u00bd \u2026 na\u0131\u0308ve\u00ad ';
+
+    expect(redactContacts(text, info).text).toBe(text);
+    const around = redactContacts(`${text}Jane\u2019s${text}`, info);
+    expect(around.text).toBe(`${text}[[CONTACT_NAME_PART_1]]\u2019s${text}`);
+  });
+
+  it('finds phone numbers in full-width digits, also with an extension, and finishes', () => {
+    const wide = (value: string) =>
+      value.replace(/\d/g, (digit) => String.fromCharCode(0xff10 + Number(digit)));
+
+    expect(redactContacts(`Call ${wide('415-867-5309')} ext. 12 now`, null).text).toBe(
+      'Call [[CONTACT_PHONE_1]] now',
+    );
+    expect(
+      redactContacts(`Call ${wide('030 901820')} now`, { phones: ['+49 30 901820'] }).text,
+    ).toBe('Call [[CONTACT_PHONE_1]] now');
+  });
+
+  it.each([
+    ['Jos\u00e9 N\u00fa\u00f1ez', 'https://josenunez.dev'],
+    ['Jos\u00e9 N\u00fa\u00f1ez', 'nunez.example/cv'],
+    ['Jane Doe, PhD', 'https://doe-portfolio.dev'],
+    ["Mary O'Neil", 'https://oneil.dev'],
+    ['J\u00fcrgen M\u00fcller', 'mueller.example'],
+    ['Li Wu', 'https://li-wu.dev'],
+  ])('for the name %s, the URL %s is personal', (name, url) => {
+    expect(redactContacts(`See ${url} please`, { name }).text).toBe('See [[CONTACT_URL_1]] please');
+  });
+
   it('ignores punctuation around a name part', () => {
     expect(redactContacts('DOE, Jane', { name: 'Jane Doe, PhD' }).text).not.toMatch(/jane|doe/i);
   });
@@ -264,6 +320,9 @@ describe('redactContacts', () => {
     ['+44 20 7946 0958', '+44 (0)20 7946 0958'],
     ['+44 20 7946 0958', '442079460958'],
     ['+49 30 901820', '030 901820'],
+    ['+49 30 901820', '030/901820'],
+    ['+49 30 901820', '030 / 90 18 20'],
+    ['+49 30 901820', '030\u2011901820'],
     ['+33 1 42 68 53 00', '01 42 68 53 00'],
   ])('the known phone %s written as "%s" is redacted', (phone, written) => {
     const { text } = redactContacts(`Call ${written} today`, { phones: [phone] });

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { asc, eq } from 'drizzle-orm';
@@ -728,5 +730,56 @@ describe('the output schema', () => {
     await runTask(deps(model), task, { echo: 'hi' });
 
     expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).not.toContain('JSON Schema');
+  });
+});
+
+describe('an ollama model', () => {
+  it('gets its limits and settings where Ollama reads them', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      req.on('end', () => {
+        bodies.push(JSON.parse(body) as Record<string, unknown>);
+        res.setHeader('content-type', 'application/json');
+        res.end(
+          JSON.stringify({
+            model: 'test-model',
+            created_at: '2026-01-01T00:00:00Z',
+            message: { role: 'assistant', content: VALID },
+            done: true,
+            done_reason: 'stop',
+            prompt_eval_count: 10,
+            eval_count: 5,
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const task = uniqueTask();
+      await seedModel(db, task.name, {
+        provider: { kind: 'ollama', baseUrl: `http://127.0.0.1:${port}` },
+        revision: {
+          contextTokens: 32_000,
+          maxOutputTokens: 1_234,
+          settings: { temperature: 0.2, topP: 0.9, seed: 7 },
+        },
+      });
+
+      const result = await runTask({ db, env }, task, { echo: 'hi' });
+
+      expect(result.output).toEqual({ ok: true, echo: 'hi' });
+      expect(bodies[0]?.options).toEqual({
+        num_ctx: 32_000,
+        num_predict: 1_234,
+        temperature: 0.2,
+        top_p: 0.9,
+        seed: 7,
+      });
+    } finally {
+      server.close();
+    }
   });
 });
