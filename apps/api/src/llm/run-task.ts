@@ -38,6 +38,7 @@ import {
   type ModelProviderRow,
 } from './providers.js';
 import { assertLocalityAtCall, type ResolveHost } from './locality.js';
+import { Slots } from './slots.js';
 import { createRedactor, restoreContacts, type ContactMap } from './redact.js';
 import type { TaskDef } from './tasks.js';
 
@@ -209,6 +210,9 @@ async function callModel<O extends z.ZodTypeAny>(
 }
 
 const logger = new Logger('runTask');
+
+// holds each model config to its `maxConcurrency`
+const slots = new Slots();
 
 // `contacts` maps the placeholders in the text back to the original values; it is empty for a local model
 type Prepared = { system: string; prompt: string; contacts: ContactMap };
@@ -535,7 +539,19 @@ export async function runTask<I, O extends z.ZodTypeAny>(
         return { output: hit.data, cached: true, aiCallIds };
       }
     }
-    const outcome = await runEntry(deps, entry, task, input, prepared, opts, aiCallIds);
+    // Waiting comes before anything is checked, reserved or logged, so a queued call holds no budget
+    let leave: () => void;
+    try {
+      leave = await slots.acquire(entry.config.id, entry.revision.maxConcurrency, opts.signal);
+    } catch (error) {
+      throw new PermanentTaskError('The call was cancelled', error);
+    }
+    let outcome: EntryOutcome<O>;
+    try {
+      outcome = await runEntry(deps, entry, task, input, prepared, opts, aiCallIds);
+    } finally {
+      leave();
+    }
     if (outcome.ok) {
       return outcome.result;
     }

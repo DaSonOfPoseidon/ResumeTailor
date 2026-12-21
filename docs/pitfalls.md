@@ -75,3 +75,8 @@ new class.
 - **Money held by nothing.** An amount is reserved in one transaction and the row that explains it is written in the next;
   a crash in between leaves a hold no recovery can find. Write both in one transaction. Found by Codex on PR #3
   (`apps/api/src/llm/run-task.ts`).
+- **Checked one lookup, connected with another.** A hostname is resolved and checked, then the HTTP client resolves it
+  again and may get a different address. Do the check inside the lookup that the connection uses. Found by Codex on PR #3
+  (`apps/api/src/llm/locality.ts`).
+- **A setting nothing reads.** A limit is validated, stored and shown, but no code enforces it. For every setting, test
+  what it changes. Found by Codex on PR #3 (`maxConcurrency`, now in `apps/api/src/llm/slots.ts`).
