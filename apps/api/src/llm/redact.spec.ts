@@ -397,6 +397,7 @@ describe('redactContacts', () => {
     ['\u304b\u3068', '\u304c\u3068 \u304b\u3069'],
     ['\u0930\u092e', '\u0930\u093e\u092e\u0940 \u0930\u094b\u092e'],
     ['\u0418\u0432\u0430\u043d', '\u0419\u0432\u0430\u043d'],
+    ['\u0930\u093e\u092e', '\u0930\u093e\u092e\u093e'],
   ])('the name %s is not found in other words: %s', (name, written) => {
     expect(redactContacts(written, { name }).text).toBe(written);
   });
@@ -408,6 +409,7 @@ describe('redactContacts', () => {
     ['\u0410\u043b\u0451\u043d\u0430', '\u0410\u043b\u0435\u043d\u0430'],
     ['Jos\u00e9 N\u00fa\u00f1ez', 'Jose Nunez'],
     ['\uae40 \ubbfc\uc900', '\uae40\ubbfc\uc900'],
+    ['\u738b\u5c0f\u660e', '\u738b \u5c0f \u660e'],
   ])('the name %s is found as %s and comes back as it was written', (name, form) => {
     const written = `(${form}) and ${name}`;
 
@@ -415,6 +417,17 @@ describe('redactContacts', () => {
 
     expect(text).toMatch(/^\(\[\[CONTACT_[A-Z_]+\d*\]\]\) and \[\[CONTACT_NAME\]\]$/);
     expect(restoreContacts(text, map)).toBe(written);
+  });
+
+  it.each([
+    ['\u6771\u4eac\u90fd \u6e2f\u533a 1-2-3', '\u6771\u4eac\u90fd\u6e2f\u533a1-2-3'],
+    ['\u6771\u4eac\u90fd\u6e2f\u533a1-2-3', '\u6771\u4eac\u90fd \u6e2f\u533a 1-2-3'],
+    ['\u6771\u4eac\u90fd\u6e2f\u533a', '\u6771 \u4eac \u90fd \u6e2f\u533a'],
+    ['\uc11c\uc6b8\uc2dc \uac15\ub0a8\uad6c', '\uc11c\uc6b8\uc2dc\uac15\ub0a8\uad6c'],
+  ])('the address %s is found when it is spaced another way: %s', (line, form) => {
+    const { text } = redactContacts(`(${form})`, { addressLines: [line] });
+
+    expect(text).toBe('([[CONTACT_ADDRESS_1]])');
   });
 
   it('a known URL is not found inside a longer one', () => {
@@ -452,6 +465,8 @@ describe('redactContacts', () => {
     ['a URL full of punctuation', `https://a.example/${'!'.repeat(200_000)}x`],
     ['a URL full of slashes', `https://a.example/${'/'.repeat(200_000)}x`],
     ['many dots', 'a.'.repeat(100_000)],
+    ['a spaced-out script', '\u738b '.repeat(60_000)],
+    ['spaces after a character', `\u738b${' '.repeat(100_000)}`.repeat(2)],
     ['many slashes and dots', '/a.'.repeat(60_000)],
     ['a list of phone numbers', '415-867-5309, '.repeat(3_000)],
     ['separate phone numbers', 'call 415-867-5309 now\n'.repeat(3_000)],

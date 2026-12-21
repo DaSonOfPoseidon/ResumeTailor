@@ -11,7 +11,7 @@ import {
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { jobStep, workflowRun } from '../db/schema/workflow.js';
-import { storableText } from '../db/storable.js';
+import { storableJson, storableText } from '../db/storable.js';
 import { AwaitingUserError, PermanentTaskError } from '../llm/errors.js';
 import { markPossiblyBilled } from '../llm/run-task.js';
 import { QUEUES } from './boss.js';
@@ -312,7 +312,7 @@ export class WorkflowService {
       }
       return;
     }
-    await this.complete(runId, step.id, idx, output === undefined ? null : output);
+    await this.complete(runId, step.id, idx, output === undefined ? null : storableJson(output));
   }
 
   // The run and its next undone step, if this job is the one that may run it

@@ -149,25 +149,38 @@ function escapeRegex(value: string): string {
 // "Doerr"), except in scripts that don't separate words.
 function literal(value: string): RegExp {
   const plain = fold(value).trim();
-  return new RegExp(guarded(plain, joinWords(plain.split(/\s+/))), 'giu');
+  return new RegExp(guarded(plain, flexible(plain)), 'giu');
 }
 
-// The words with any whitespace between them, or none where the script needs none
-function joinWords(words: string[]): string {
-  return words
-    .map((word, i) => {
-      const optional =
-        i > 0 && UNSPACED.test(words[i - 1]!.at(-1) ?? '') && UNSPACED.test(word.at(0) ?? '');
-      return `${i === 0 ? '' : optional ? '\\s*' : '\\s+'}${escapeRegex(word)}`;
-    })
-    .join('');
+// The text with any whitespace standing for any other. Next to a character of a script that separates no
+// words there may be some or none, whatever the text itself has: a PDF often spaces such characters out.
+function flexible(plain: string): string {
+  let source = '';
+  let previous = '';
+  let spaced = false;
+  for (const char of plain) {
+    if (/\s/.test(char)) {
+      spaced = true;
+      continue;
+    }
+    if (previous !== '' && (UNSPACED.test(previous) || UNSPACED.test(char))) {
+      source += '\\s*';
+    } else if (spaced) {
+      source += '\\s+';
+    }
+    source += escapeRegex(char);
+    previous = char;
+    spaced = false;
+  }
+  return source;
 }
 
 function guarded(plain: string, source: string): string {
   const bounded = (edge: string) => ALNUM.test(edge) && !UNSPACED.test(edge);
   const before = bounded(plain.at(0) ?? '') ? '(?<![\\p{L}\\p{Nd}])' : '';
   const after = bounded(plain.at(-1) ?? '') ? '(?![\\p{L}\\p{Nd}])' : '';
-  return `${before}${source}${after}`;
+  // a mark after it makes the last letter another one, in the scripts that keep their marks
+  return `${before}${source}(?!\\p{M})${after}`;
 }
 
 // Matches an address line whatever separates its words: a comma, a line break, a dash. Punctuation around
@@ -181,7 +194,11 @@ function addressRegex(line: string): RegExp {
   const lead = /^[^\p{L}\p{Nd}]*/u.exec(plain)![0];
   const trail = /[^\p{L}\p{Nd}]*$/u.exec(plain)![0];
   const optional = (edge: string) => (edge === '' ? '' : `(?:${escapeRegex(edge)})?`);
-  const body = guarded(words.join(' '), words.join('[^\\p{L}\\p{Nd}]{1,20}'));
+  const source = words.slice(1).reduce((all, word, i) => {
+    const touching = UNSPACED.test([...words[i]!].at(-1)!) || UNSPACED.test([...word][0]!);
+    return `${all}[^\\p{L}\\p{Nd}]{${touching ? 0 : 1},20}${flexible(word)}`;
+  }, flexible(words[0]!));
+  const body = guarded(words.join(' '), source);
   return new RegExp(`${optional(lead)}${body}${optional(trail)}`, 'giu');
 }
 

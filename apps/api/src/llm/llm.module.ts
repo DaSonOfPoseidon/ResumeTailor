@@ -1,4 +1,4 @@
-import { Inject, Injectable, Module, type OnApplicationBootstrap } from '@nestjs/common';
+import { Inject, Injectable, Module, type OnModuleInit } from '@nestjs/common';
 import type { z } from 'zod';
 import { ENV, loadEnv, type Env } from '../config/env.js';
 import type { Db } from '../db/client.js';
@@ -27,12 +27,13 @@ export class LlmService {
   }
 }
 
-// A prompt that changed without a version bump stops the app from starting
+// A prompt that changed without a version bump stops the app from starting. It is checked on module init,
+// which Nest finishes for all modules before the bootstrap that starts the workflow workers.
 @Injectable()
-export class PromptVersionSync implements OnApplicationBootstrap {
+export class PromptVersionSync implements OnModuleInit {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  async onApplicationBootstrap(): Promise<void> {
+  async onModuleInit(): Promise<void> {
     await syncPromptVersions(this.db, TASKS);
   }
 }

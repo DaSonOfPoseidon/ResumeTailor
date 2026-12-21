@@ -144,6 +144,16 @@ function register(handlers: { a?: Handler; b?: Handler; c?: Handler } = {}): str
 }
 
 describe('WorkflowService', { timeout: 60_000 }, () => {
+  it('saves an output with characters that Postgres refuses, replaced', async () => {
+    const name = register({ b: async () => ({ 'k\0': ['a\0b', { c: 'd\ud800' }], n: 1 }) });
+    const { service, db } = await startEngine();
+    const runId = await service.startRun(name, null);
+
+    await waitForRun(db, runId, 'succeeded');
+    const steps = await stepsOf(db, runId);
+    expect(steps[1]?.output).toEqual({ 'k\ufffd': ['a\ufffdb', { c: 'd\ufffd' }], n: 1 });
+  }, 60_000);
+
   it('runs steps in order and saves each output once', async () => {
     const order: string[] = [];
     const seen: Record<string, unknown>[] = [];
