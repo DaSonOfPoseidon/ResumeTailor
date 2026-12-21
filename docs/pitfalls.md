@@ -75,3 +75,9 @@ new class.
 - **Money held by nothing.** An amount is reserved in one transaction and the row that explains it is written in the next;
   a crash in between leaves a hold no recovery can find. Write both in one transaction. Found by Codex on PR #3
   (`apps/api/src/llm/run-task.ts`).
+- **A secret inside a field that isn't one.** Keys are refused in their own field but accepted in a URL
+  (`https://user:key@host`, `?api_key=`), and then stored and returned. Accept only the parts of a URL the feature needs.
+  Found by the gate on the settings API (`packages/shared/src/settings.ts`).
+- **A schema wider than its column.** A number above 32 bits, a NUL or an unpaired surrogate passes validation and fails in
+  Postgres as a 500. Give every stored field the limits of its column. Found by the gate on the settings API
+  (`packages/shared/src/settings.ts`).
