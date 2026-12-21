@@ -37,6 +37,8 @@ describe('CreateProviderRequest', () => {
     'https://key@models.example/v1',
     'https://models.example/v1?api_key=abc',
     'https://models.example/v1#abc',
+    'https://models.example/v1?',
+    'https://models.example/v1#',
     'https://models.example/v1\0',
   ])('refuses the base URL %j, which can hold a secret or can not be stored', (baseUrl) => {
     const result = CreateProviderRequest.safeParse({ ...base, baseUrl });

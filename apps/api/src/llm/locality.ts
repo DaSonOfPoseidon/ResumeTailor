@@ -1,6 +1,8 @@
 import { lookup } from 'node:dns/promises';
+import type { LookupFunction } from 'node:net';
 import ipaddr from 'ipaddr.js';
 import type { Locality, ProviderKind } from '@resumetailor/shared';
+import { PublicAddressError } from './errors.js';
 
 type LocalityTarget = { kind?: ProviderKind; locality: Locality; baseUrl: string | null };
 export type ResolveHost = (host: string) => Promise<string[]>;
@@ -37,8 +39,45 @@ function isPublic(address: string): boolean {
   return parsed.range() === 'unicast';
 }
 
+// The addresses of a host, all of them private (a single public answer among private ones is enough to
+// refuse it)
+async function privateAddresses(host: string, resolve: ResolveHost): Promise<string[]> {
+  const addresses = ipaddr.isValid(host) ? [host] : await resolve(host);
+  if (addresses.length === 0) {
+    throw new Error(`The host "${host}" did not resolve to any address`);
+  }
+  const publicAddress = addresses.find(isPublic);
+  if (publicAddress !== undefined) {
+    throw new PublicAddressError(host, publicAddress);
+  }
+  return addresses;
+}
+
+// The lookup that connections to local providers use. They are made to the very addresses that were checked:
+// a second lookup by the HTTP client could get another answer. An IP literal is never looked up; it can't
+// change, so `assertLocalityAtCall` covers it.
+export const lookupPrivate: LookupFunction = (host, options, callback) => {
+  privateAddresses(host, resolveWithDns).then(
+    (addresses) => {
+      const found = addresses
+        .map((address) => ({ address, family: ipaddr.parse(address).kind() === 'ipv6' ? 6 : 4 }))
+        .filter(
+          ({ family }) => !options.family || family === Number(String(options.family).at(-1)),
+        );
+      if (found.length === 0) {
+        callback(new Error(`The host "${host}" has no address of the family asked for`), '');
+      } else if (options.all) {
+        callback(null, found);
+      } else {
+        callback(null, found[0]!.address, found[0]!.family);
+      }
+    },
+    (error: NodeJS.ErrnoException) => callback(error, ''),
+  );
+};
+
 // A provider marked `local` must really be on this machine or network: its base URL host may not
-// resolve to a public address (a single public answer among private ones is enough to refuse it).
+// resolve to a public address.
 export async function assertLocality(
   provider: LocalityTarget,
   resolve: ResolveHost = resolveWithDns,
@@ -55,16 +94,7 @@ export async function assertLocality(
   }
   // URL.hostname keeps the brackets of an IPv6 literal
   const host = new URL(provider.baseUrl).hostname.replace(/^\[|\]$/g, '');
-  const addresses = ipaddr.isValid(host) ? [host] : await resolve(host);
-  if (addresses.length === 0) {
-    throw new Error(`The host "${host}" did not resolve to any address`);
-  }
-  const publicAddress = addresses.find(isPublic);
-  if (publicAddress !== undefined) {
-    throw new Error(
-      `A local provider cannot use "${host}": it resolves to the public address ${publicAddress}`,
-    );
-  }
+  await privateAddresses(host, resolve);
 }
 
 // How long a passed check stays good for the calls made at run time
@@ -74,7 +104,7 @@ const passedAt = new Map<string, number>();
 // The check a call makes just before it sends anything: a host that was private when the provider
 // was saved may resolve elsewhere now (DNS rebinding, or an edited hosts file). A pass is remembered
 // for a minute per provider kind and base URL, so a burst of calls does one lookup. A failure is never
-// remembered.
+// remembered. What a connection is then made to is checked again by `lookupPrivate`.
 export async function assertLocalityAtCall(
   provider: LocalityTarget,
   resolve: ResolveHost = resolveWithDns,

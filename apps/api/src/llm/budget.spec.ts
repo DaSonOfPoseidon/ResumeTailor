@@ -329,7 +329,7 @@ describe('runTask and the budget', () => {
     const task = uniqueTask();
     // an estimate is exactly 1000 micros whatever the input, and the budget holds three of them
     const { configId } = await seedModel(db, task.name, {
-      revision: { ...FLAT_PRICES, monthlyBudgetMicros: 3500n },
+      revision: { ...FLAT_PRICES, monthlyBudgetMicros: 3500n, maxConcurrency: 10 },
     });
     // held open so no call settles (and frees budget) before every call has tried to reserve
     let open!: () => void;

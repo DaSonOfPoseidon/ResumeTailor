@@ -10,6 +10,23 @@ import {
   type ModelProviderRow,
 } from './providers.js';
 
+// the names the tests below use; any other name is looked up as usual
+const dns = vi.hoisted(() => ({ names: new Map<string, string[]>(), lookups: 0 }));
+vi.mock('node:dns/promises', async (original) => {
+  const real = await original<typeof import('node:dns/promises')>();
+  return {
+    ...real,
+    lookup: async (host: string, options: { all: true }) => {
+      const addresses = dns.names.get(host);
+      if (addresses === undefined) {
+        return real.lookup(host, options);
+      }
+      dns.lookups += 1;
+      return addresses.map((address) => ({ address, family: address.includes(':') ? 6 : 4 }));
+    },
+  };
+});
+
 const env = {
   ANTHROPIC_API_KEY: 'k-anthropic',
   OPENAI_API_KEY: 'k-openai',
@@ -263,4 +280,54 @@ describe('a provider that answers with a redirect', () => {
       elsewhere.close();
     }
   });
+});
+
+describe('the address a local provider is reached at', () => {
+  const localModel = (host: string, port: number) =>
+    createLanguageModel(
+      provider({ locality: 'local', baseUrl: `http://${host}:${port}/v1` }),
+      revision('prompted'),
+      env,
+    );
+
+  it('is one that was checked: the name is looked up once, by the check itself', async () => {
+    let requests = 0;
+    const server = createServer((_req, res) => {
+      requests += 1;
+      res.writeHead(400).end('{}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    dns.names.set('model.test', ['127.0.0.1']);
+    dns.lookups = 0;
+    try {
+      const { port } = server.address() as AddressInfo;
+      await generateText({
+        model: localModel('model.test', port),
+        prompt: 'hi',
+        maxRetries: 0,
+      }).catch(() => undefined);
+
+      expect(requests).toBe(1);
+      expect(dns.lookups).toBe(1);
+    } finally {
+      server.close();
+    }
+  });
+
+  it.each([[['93.184.216.34']], [['127.0.0.1', '93.184.216.34']]])(
+    'is refused when the name now leads to %j, and costs nothing',
+    async (addresses) => {
+      dns.names.set('rebound.test', addresses);
+
+      const error = await generateText({
+        model: localModel('rebound.test', 8000),
+        prompt: 'hi',
+        maxRetries: 0,
+      }).catch((e: unknown) => e);
+
+      expect((error as Error).message).toMatch(/public address 93\.184\.216\.34/);
+      expect(classifyError(error)).toBe('permanent');
+      expect(isUnbilled(error)).toBe(true);
+    },
+  );
 });

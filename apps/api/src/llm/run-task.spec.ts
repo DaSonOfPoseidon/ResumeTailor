@@ -625,9 +625,15 @@ describe('what a failed call costs', () => {
     const task = uniqueTask();
     const { configId } = await seedModel(db, task.name);
     const model = new MockLanguageModelV4({ doGenerate: textReply(VALID) });
+    const controller = new AbortController();
+    // the cancel comes once the call has its turn, just before its cost is reserved
+    const createModel = () => {
+      controller.abort();
+      return model;
+    };
 
     await expect(
-      runTask(deps(model), task, { echo: 'hi' }, { signal: AbortSignal.abort() }),
+      runTask({ db, env, createModel }, task, { echo: 'hi' }, { signal: controller.signal }),
     ).rejects.toThrow(PermanentTaskError);
 
     expect(model.doGenerateCalls).toHaveLength(0);
@@ -822,5 +828,71 @@ describe('a model that became free', () => {
     });
 
     await expect(preflight(db, revision, 'hello')).resolves.toMatchObject({ estimate: 0n });
+  });
+});
+
+describe('maxConcurrency', () => {
+  // A model that counts the calls it is answering at once
+  function countingModel() {
+    const seen = { now: 0, most: 0, total: 0 };
+    const reply = textReply(VALID);
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        seen.now += 1;
+        seen.total += 1;
+        seen.most = Math.max(seen.most, seen.now);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        seen.now -= 1;
+        return reply;
+      },
+    });
+    return { model, seen };
+  }
+
+  it.each([1, 2])('at most %i calls to one model run at the same time', async (maxConcurrency) => {
+    const task = uniqueTask();
+    await seedModel(db, task.name, { revision: { maxConcurrency } });
+    const { model, seen } = countingModel();
+
+    await Promise.all(
+      ['a', 'b', 'c', 'd'].map((echo) =>
+        runTask(deps(model), task, { echo }, { bypassCache: true }),
+      ),
+    );
+
+    expect(seen).toMatchObject({ total: 4, most: maxConcurrency });
+  });
+
+  it('a failed call frees its slot', async () => {
+    const task = uniqueTask();
+    await seedModel(db, task.name, { revision: { maxConcurrency: 1 } });
+    const broken = new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw new Error('broken');
+      },
+    });
+    await expect(runTask(deps(broken), task, { echo: 'hi' })).rejects.toThrow('broken');
+
+    const { model } = countingModel();
+    await expect(runTask(deps(model), task, { echo: 'hi' })).resolves.toMatchObject({
+      cached: false,
+    });
+  });
+
+  it('a call cancelled while it waits is never sent or logged', async () => {
+    const task = uniqueTask();
+    await seedModel(db, task.name, { revision: { maxConcurrency: 1 } });
+    const { model, seen } = countingModel();
+    const controller = new AbortController();
+    const first = runTask(deps(model), task, { echo: 'a' });
+    await vi.waitFor(() => expect(seen.now).toBe(1));
+
+    const waiting = runTask(deps(model), task, { echo: 'b' }, { signal: controller.signal });
+    controller.abort();
+
+    await expect(waiting).rejects.toBeInstanceOf(PermanentTaskError);
+    await first;
+    expect(seen.total).toBe(1);
+    expect(await db.select().from(aiCall).where(eq(aiCall.taskName, task.name))).toHaveLength(1);
   });
 });

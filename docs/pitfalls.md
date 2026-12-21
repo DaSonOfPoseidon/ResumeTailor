@@ -81,3 +81,8 @@ new class.
 - **A schema wider than its column.** A number above 32 bits, a NUL or an unpaired surrogate passes validation and fails in
   Postgres as a 500. Give every stored field the limits of its column. Found by the gate on the settings API
   (`packages/shared/src/settings.ts`).
+- **Checked one lookup, connected with another.** A hostname is resolved and checked, then the HTTP client resolves it
+  again and may get a different address. Do the check inside the lookup that the connection uses. Found by Codex on PR #3
+  (`apps/api/src/llm/locality.ts`).
+- **A setting nothing reads.** A limit is validated, stored and shown, but no code enforces it. For every setting, test
+  what it changes. Found by Codex on PR #3 (`maxConcurrency`, now in `apps/api/src/llm/slots.ts`).

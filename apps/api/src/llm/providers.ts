@@ -9,22 +9,42 @@ import { Agent, fetch as undiciFetch } from 'undici';
 import type { Env } from '../config/env.js';
 import type { modelConfigRevision, modelProvider } from '../db/schema/models.js';
 import { readProviderKey } from './api-key.js';
-import { MissingApiKeyError, PermanentTaskError, RedirectRefusedError } from './errors.js';
+import {
+  MissingApiKeyError,
+  PermanentTaskError,
+  PublicAddressError,
+  RedirectRefusedError,
+} from './errors.js';
+import { lookupPrivate } from './locality.js';
 
 export type ModelProviderRow = typeof modelProvider.$inferSelect;
 export type ModelConfigRevisionRow = typeof modelConfigRevision.$inferSelect;
 
 // Node's fetch gives up when the first byte of an answer takes 300 s, and a non-streaming call sends none
 // until the model is done. Here only the revision's `timeoutMs` ends a call (the abort signal in run-task.ts).
-const dispatcher = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
-const providerFetch = (async (input: string, init?: object) => {
-  const response = await undiciFetch(input, { ...init, dispatcher, redirect: 'manual' });
-  if (response.status >= 300 && response.status < 400) {
-    await response.body?.cancel();
-    throw new RedirectRefusedError(response.status);
-  }
-  return response;
-}) as unknown as typeof globalThis.fetch;
+const patient = { headersTimeout: 0, bodyTimeout: 0 };
+
+function fetchThrough(dispatcher: Agent): typeof globalThis.fetch {
+  return (async (input: string, init?: object) => {
+    const response = await undiciFetch(input, { ...init, dispatcher, redirect: 'manual' }).catch(
+      (error: unknown) => {
+        // out of its "fetch failed" wrapper, which would pass for a network problem
+        const cause = error instanceof Error ? error.cause : undefined;
+        throw cause instanceof PublicAddressError ? cause : error;
+      },
+    );
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel();
+      throw new RedirectRefusedError(response.status);
+    }
+    return response;
+  }) as unknown as typeof globalThis.fetch;
+}
+
+const providerFetch = {
+  external: fetchThrough(new Agent(patient)),
+  local: fetchThrough(new Agent({ ...patient, connect: { lookup: lookupPrivate } })),
+};
 
 // The Ollama client wants the API root, which ends in /api; settings store the host URL
 function ollamaBaseUrl(baseUrl: string): string {
@@ -95,7 +115,7 @@ export function createLanguageModel(
   env: Env,
 ): LanguageModel {
   const baseURL = provider.baseUrl ?? undefined;
-  const fetch = providerFetch;
+  const fetch = providerFetch[provider.locality];
   switch (provider.kind) {
     case 'anthropic':
       return createAnthropic({ apiKey: readApiKey(provider, env, true), baseURL, fetch })(

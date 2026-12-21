@@ -45,8 +45,9 @@ const isBareUrl = (value: string) => {
   if (!URL.canParse(value)) {
     return true; // z.url reports it
   }
-  const { username, password, search, hash } = new URL(value);
-  return username === '' && password === '' && search === '' && hash === '' && isPlainText(value);
+  const { username, password } = new URL(value);
+  // by the characters: URL.search and URL.hash are empty for a bare `?` or `#` too
+  return username === '' && password === '' && !/[?#]/.test(value) && isPlainText(value);
 };
 
 const optionalUrl = z

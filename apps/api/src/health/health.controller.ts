@@ -1,8 +1,16 @@
-import { Controller, Get, Inject, Logger, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Inject,
+  Logger,
+  type OnApplicationShutdown,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { desc, inArray } from 'drizzle-orm';
-import type { Db } from '../db/client.js';
+import { ENV, type Env } from '../config/env.js';
+import { createDb } from '../db/client.js';
 import { backupRun } from '../db/schema/backup.js';
-import { DB, JobsRuntime } from '../jobs/jobs.module.js';
+import { JobsRuntime } from '../jobs/jobs.module.js';
 import { Public } from '../security/public.decorator.js';
 
 const HOUR_MS = 3_600_000;
@@ -18,15 +26,28 @@ type Status = { status: 'ok' };
 // Health endpoints need no Access token: they return no data beyond the status
 @Public()
 @Controller('health')
-export class HealthController {
+export class HealthController implements OnApplicationShutdown {
   private readonly logger = new Logger(HealthController.name);
-  // the check that is running, shared by all requests: a stuck database must not use up the pool's connections
-  private pending: Promise<string | null> | undefined;
+
+  // A connection of its own, so a stuck database can't use up those of the app. Both sides give up in time:
+  // the server on a query that waits, and the client on a connection that went dead, which it then replaces.
+  private readonly pg: ReturnType<typeof createDb>;
 
   constructor(
-    @Inject(DB) private readonly db: Db,
+    @Inject(ENV) env: Env,
     private readonly runtime: JobsRuntime,
-  ) {}
+  ) {
+    this.pg = createDb(env.DATABASE_URL, {
+      max: 1,
+      connectionTimeoutMillis: QUERY_TIMEOUT_MS,
+      statement_timeout: QUERY_TIMEOUT_MS,
+      query_timeout: QUERY_TIMEOUT_MS,
+    });
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.pg.pool.end();
+  }
 
   // The Docker healthcheck: the process is up. It never touches the database.
   @Get('live')
@@ -49,28 +70,16 @@ export class HealthController {
     if (this.runtime.started !== true) {
       return 'job runtime (pg-boss) is not started';
     }
-    this.pending ??= this.backupProblem(new Date()).finally(() => {
-      this.pending = undefined;
-    });
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<string>((resolve) => {
-      timer = setTimeout(
-        () => resolve(`the database gave no answer in ${QUERY_TIMEOUT_MS} ms`),
-        QUERY_TIMEOUT_MS,
-      );
-    });
     try {
-      return await Promise.race([this.pending, timeout]);
+      return await this.backupProblem(new Date());
     } catch (error) {
       return `database query failed: ${error instanceof Error ? error.message : 'unknown error'}`;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
   private async backupProblem(now: Date): Promise<string | null> {
     // the most recent row of each (kind, status), for the two kinds that gate the health
-    const rows = await this.db
+    const rows = await this.pg.db
       .selectDistinctOn([backupRun.kind, backupRun.status], {
         kind: backupRun.kind,
         status: backupRun.status,
