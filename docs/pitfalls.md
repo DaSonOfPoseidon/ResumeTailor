@@ -66,3 +66,12 @@ new class.
 - **A deadline shorter than the work it covers.** A job expires while the longest work it may legitimately do is still
   running, and is run and paid for again. Bound every part of the work in its schema, and test the deadline against the
   product of those bounds. Look for limits nobody set, too: Node's `fetch` waits only 300 s for an answer. Found by the gate in the model layer branch (`apps/api/src/jobs/boss.ts`).
+- **A check on the first address only.** The configured URL is checked (local, allowed), and then the HTTP client follows a
+  redirect to one that isn't, with the request's body. Refuse redirects wherever the address matters. Found by Codex on
+  PR #3 (`apps/api/src/llm/providers.ts`).
+- **A lost worker that still writes.** A job is given to a second worker, but the first is slow, not dead, and its late
+  result passes a `status = 'running'` guard that the second one satisfies. Number the claims and guard every write with
+  the number. Found by Codex on PR #3 (`apps/api/src/jobs/workflow.service.ts`).
+- **Money held by nothing.** An amount is reserved in one transaction and the row that explains it is written in the next;
+  a crash in between leaves a hold no recovery can find. Write both in one transaction. Found by Codex on PR #3
+  (`apps/api/src/llm/run-task.ts`).

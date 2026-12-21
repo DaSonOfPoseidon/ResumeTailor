@@ -9,7 +9,7 @@ import { Agent, fetch as undiciFetch } from 'undici';
 import type { Env } from '../config/env.js';
 import type { modelConfigRevision, modelProvider } from '../db/schema/models.js';
 import { readProviderKey } from './api-key.js';
-import { MissingApiKeyError, PermanentTaskError } from './errors.js';
+import { MissingApiKeyError, PermanentTaskError, RedirectRefusedError } from './errors.js';
 
 export type ModelProviderRow = typeof modelProvider.$inferSelect;
 export type ModelConfigRevisionRow = typeof modelConfigRevision.$inferSelect;
@@ -17,8 +17,14 @@ export type ModelConfigRevisionRow = typeof modelConfigRevision.$inferSelect;
 // Node's fetch gives up when the first byte of an answer takes 300 s, and a non-streaming call sends none
 // until the model is done. Here only the revision's `timeoutMs` ends a call (the abort signal in run-task.ts).
 const dispatcher = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
-const patientFetch = ((input: string, init?: object) =>
-  undiciFetch(input, { ...init, dispatcher })) as unknown as typeof globalThis.fetch;
+const providerFetch = (async (input: string, init?: object) => {
+  const response = await undiciFetch(input, { ...init, dispatcher, redirect: 'manual' });
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel();
+    throw new RedirectRefusedError(response.status);
+  }
+  return response;
+}) as unknown as typeof globalThis.fetch;
 
 // The Ollama client wants the API root, which ends in /api; settings store the host URL
 function ollamaBaseUrl(baseUrl: string): string {
@@ -89,7 +95,7 @@ export function createLanguageModel(
   env: Env,
 ): LanguageModel {
   const baseURL = provider.baseUrl ?? undefined;
-  const fetch = patientFetch;
+  const fetch = providerFetch;
   switch (provider.kind) {
     case 'anthropic':
       return createAnthropic({ apiKey: readApiKey(provider, env, true), baseURL, fetch })(

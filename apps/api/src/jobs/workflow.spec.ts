@@ -315,6 +315,51 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     ]);
   }, 90_000);
 
+  it.each([
+    ['returns', async () => 'late'],
+    [
+      'asks for the user',
+      async () => {
+        throw new AwaitingUserError({ kind: 'permanent_error', message: 'late' });
+      },
+    ],
+  ])(
+    'a superseded worker that still %s changes nothing',
+    async (_name, late) => {
+      const calls = { b: 0 };
+      const entered = [deferred<void>(), deferred<void>()];
+      const release = [deferred<void>(), deferred<void>()];
+      const name = register({
+        b: async () => {
+          const call = calls.b;
+          calls.b += 1;
+          entered[call]!.resolve();
+          // the first one ignores its abort signal
+          await release[call]!.promise;
+          return call === 0 ? late() : 'out-b';
+        },
+      });
+      const options = { ...FAST, retryLimit: 2, retryDelay: 1 };
+      const { service, boss, db } = await startEngine(options);
+      await startEngine(options);
+      const runId = await service.startRun(name, null);
+      await entered[0]!.promise;
+      const [, stepB] = await stepsOf(db, runId);
+      await boss.fail(QUEUES.workflowAdvance, stepB!.bossJobId!);
+      await entered[1]!.promise;
+
+      release[0]!.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+
+      expect((await runOf(db, runId))?.status).toBe('running');
+      expect((await stepsOf(db, runId))[1]).toMatchObject({ status: 'running', output: null });
+      release[1]!.resolve();
+      await waitForRun(db, runId, 'succeeded');
+      expect((await stepsOf(db, runId))[1]?.output).toBe('out-b');
+    },
+    60_000,
+  );
+
   it('does not take over a step that another live job is running', async () => {
     const markPossiblyBilled = vi.fn(async () => undefined);
     const calls = { b: 0 };

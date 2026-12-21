@@ -15,7 +15,6 @@ import {
   estimateCostMicros,
   estimateTokens,
   preflight,
-  release,
   reserve,
   settle,
 } from './budget.js';
@@ -178,13 +177,57 @@ describe('reserve, settle and release', () => {
     expect(rows.get('2027-01')).toMatchObject({ reservedMicros: 100n, spentMicros: 0n });
   });
 
-  it('release returns the reservation without spending it', async () => {
+  it('settling at nothing returns the reservation without spending it', async () => {
     const { configId } = await seedModel(db, uniqueTask().name);
     const held = await reserve(db, configId, 1000n, 600n, now);
 
-    await release(db, held!.budgetId, 600n);
+    await settle(db, held!.budgetId, 600n, 0n);
 
     expect(await onlyBudget(configId)).toMatchObject({ reservedMicros: 0n, spentMicros: 0n });
+  });
+});
+
+describe('a crash before the call is logged', () => {
+  it('leaves no reservation: it becomes visible only together with the ai_call row', async () => {
+    const task = uniqueTask();
+    const { configId } = await seedModel(db, task.name, {
+      revision: {
+        inputPriceMicrosPerMtok: 1_000_000n,
+        outputPriceMicrosPerMtok: 1_000_000n,
+        maxCostPerCallMicros: 1_000_000n,
+        monthlyBudgetMicros: 10_000_000n,
+      },
+    });
+    const admin = new Pool({ connectionString: testDb.urls.superuser });
+    const blocker = await admin.connect();
+    try {
+      // holds the insert back, at the point where a crash would come
+      await blocker.query('BEGIN; LOCK TABLE ai_call IN ACCESS EXCLUSIVE MODE');
+      const running = runTask(
+        deps(new MockLanguageModelV4({ doGenerate: textReply(VALID) })),
+        task,
+        {
+          echo: 'hi',
+        },
+      );
+      await vi.waitFor(
+        async () => {
+          const { rows } = await admin.query(
+            `SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE 'insert into "ai_call"%'`,
+          );
+          expect(rows).toHaveLength(1);
+        },
+        { timeout: 10_000 },
+      );
+
+      expect((await budgetRows(configId)).every((row) => row.reservedMicros === 0n)).toBe(true);
+
+      await blocker.query('ROLLBACK');
+      await running;
+    } finally {
+      blocker.release(true);
+      await admin.end();
+    }
   });
 });
 
@@ -374,27 +417,34 @@ describe('runTask and the budget', () => {
     });
     const model = new MockLanguageModelV4({ doGenerate: textReply(VALID) });
     // writing the ai_call row fails after the budget was reserved
-    const failing = new Proxy(db, {
-      get(target, prop) {
-        if (prop === 'insert') {
-          return (table: unknown) => {
-            if (table === aiCall) {
+    const withFailingInsert = <T extends object>(real: T): T =>
+      new Proxy(real, {
+        get(target, prop) {
+          const value: unknown = Reflect.get(target, prop);
+          if (typeof value !== 'function') {
+            return value;
+          }
+          if (prop === 'transaction') {
+            return (run: (tx: object) => unknown) =>
+              value.call(target, (tx: object) => run(withFailingInsert(tx)));
+          }
+          return (...args: unknown[]) => {
+            if (prop === 'insert' && args[0] === aiCall) {
               throw new Error('ai_call insert failed');
             }
-            return target.insert(table as typeof aiCall);
+            return value.apply(target, args);
           };
-        }
-        const value: unknown = Reflect.get(target, prop);
-        return typeof value === 'function' ? value.bind(target) : value;
-      },
-    });
+        },
+      });
+    const failing = withFailingInsert(db);
 
     await expect(
       runTask({ db: failing, env, createModel: () => model }, task, { echo: 'hi' }),
     ).rejects.toThrow('ai_call insert failed');
 
     expect(model.doGenerateCalls).toHaveLength(0);
-    expect(await onlyBudget(configId)).toMatchObject({ reservedMicros: 0n, spentMicros: 0n });
+    // the reservation was rolled back, and with it the month's row
+    expect(await budgetRows(configId)).toHaveLength(0);
   });
 
   it('malformed attempts are billed at their usage and the final one too; nothing stays reserved', async () => {

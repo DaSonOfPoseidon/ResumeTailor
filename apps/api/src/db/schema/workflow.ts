@@ -43,6 +43,8 @@ export const jobStep = pgTable(
     inputHash: text('input_hash'),
     output: zjsonb('output', z.unknown()),
     bossJobId: text('boss_job_id'),
+    // counts the claims. Only the worker that made the last one may save, park or fail the step.
+    attempt: integer('attempt').notNull().default(0),
     // the external models the user approved for this step, one click each
     approvedExternalModelConfigIds: uuid('approved_external_model_config_ids')
       .array()

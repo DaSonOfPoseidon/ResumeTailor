@@ -56,6 +56,10 @@ function failureMessage(output: unknown): string {
   return typeof text === 'string' ? text : 'the job failed';
 }
 
+// The step while it still belongs to this claim
+const heldBy = (stepId: string, attempt: number) =>
+  and(eq(jobStep.id, stepId), eq(jobStep.status, 'running'), eq(jobStep.attempt, attempt));
+
 // Durable multi-step runs. `workflow_run` and `job_step` hold the checkpoints; pg-boss runs one
 // `workflow.advance` job per step. A step's result is saved in the same transaction that marks it
 // done and enqueues the next job, so a retried or recovered job never saves a result twice.
@@ -268,7 +272,8 @@ export class WorkflowService {
     ) {
       return;
     }
-    if (!(await this.claim(runId, step.id, job.id, step.status, step.bossJobId))) {
+    const attempt = await this.claim(runId, step.id, job.id, step.status, step.bossJobId);
+    if (attempt === null) {
       return;
     }
     // the earlier attempt may have sent a model call it never closed. Nothing of this attempt has
@@ -290,7 +295,7 @@ export class WorkflowService {
       });
     } catch (error) {
       if (error instanceof AwaitingUserError) {
-        await this.park(runId, step.id, error.reason);
+        await this.park(runId, step.id, attempt, error.reason);
       } else if (job.signal.aborted) {
         // The job's claim ended: a shutdown, an expiry or a lost heartbeat (a user's cancel is the one
         // case that settles the step). Whatever the handler threw, including a "cancelled" error from the
@@ -301,7 +306,7 @@ export class WorkflowService {
           throw new Error('The job stopped before its step finished');
         }
       } else if (error instanceof PermanentTaskError) {
-        await this.fail(runId, step.id, error.message, 'permanent');
+        await this.fail(runId, step.id, error.message, 'permanent', attempt);
       } else if (!(await this.isCancelled(runId))) {
         // Anything else: pg-boss retries the job, and the dead letter worker fails the run after the last.
         // pg-boss stores what is thrown as jsonb, so it gets only the message: a provider's error can carry
@@ -314,7 +319,13 @@ export class WorkflowService {
       }
       return;
     }
-    await this.complete(runId, step.id, idx, output === undefined ? null : storableJson(output));
+    await this.complete(
+      runId,
+      step.id,
+      idx,
+      attempt,
+      output === undefined ? null : storableJson(output),
+    );
   }
 
   // The run and its next undone step, if this job is the one that may run it
@@ -346,14 +357,15 @@ export class WorkflowService {
   }
 
   // Takes the step for `bossJobId`: a pending step, or a running one still held by the job that was
-  // seen holding it (so two jobs recovering the same step cannot both win)
+  // seen holding it (so two jobs recovering the same step cannot both win). Returns the number of this
+  // claim, or null when the step was not taken.
   private async claim(
     runId: string,
     stepId: string,
     bossJobId: string,
     seenStatus: string,
     seenBossJobId: string | null,
-  ): Promise<boolean> {
+  ): Promise<number | null> {
     return this.db.transaction(async (tx) => {
       const run = await tx
         .update(workflowRun)
@@ -361,13 +373,14 @@ export class WorkflowService {
         .where(and(eq(workflowRun.id, runId), inArray(workflowRun.status, [...LIVE_RUN])))
         .returning({ id: workflowRun.id });
       if (run.length === 0) {
-        return false;
+        return null;
       }
-      const step = await tx
+      const [step] = await tx
         .update(jobStep)
         .set({
           status: 'running',
           bossJobId,
+          attempt: sql`${jobStep.attempt} + 1`,
           startedAt: sql`coalesce(${jobStep.startedAt}, now())`,
         })
         .where(
@@ -383,8 +396,8 @@ export class WorkflowService {
               : eq(jobStep.status, 'pending'),
           ),
         )
-        .returning({ id: jobStep.id });
-      return step.length > 0;
+        .returning({ attempt: jobStep.attempt });
+      return step?.attempt ?? null;
     });
   }
 
@@ -399,11 +412,13 @@ export class WorkflowService {
   }
 
   // Saves the output and moves on, in one transaction. The `status = 'running'` guard means that if
-  // another attempt (or a cancel) already settled the step, nothing is saved and nothing is enqueued.
+  // another attempt (or a cancel) already settled the step, nothing is saved and nothing is enqueued. The
+  // same goes for a worker that lost the step to a later attempt, which may still be running.
   private async complete(
     runId: string,
     stepId: string,
     idx: number,
+    attempt: number,
     output: unknown,
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
@@ -411,7 +426,7 @@ export class WorkflowService {
       const saved = await tx
         .update(jobStep)
         .set({ status: 'done', output, error: null, finishedAt: sql`now()` })
-        .where(and(eq(jobStep.id, stepId), eq(jobStep.status, 'running')))
+        .where(heldBy(stepId, attempt))
         .returning({ id: jobStep.id });
       if (saved.length === 0) {
         return;
@@ -432,13 +447,18 @@ export class WorkflowService {
     });
   }
 
-  private async park(runId: string, stepId: string, reason: AwaitingUserReason): Promise<void> {
+  private async park(
+    runId: string,
+    stepId: string,
+    attempt: number,
+    reason: AwaitingUserReason,
+  ): Promise<void> {
     await this.db.transaction(async (tx) => {
       await this.lockRun(tx, runId);
       const parked = await tx
         .update(jobStep)
         .set({ status: 'awaiting_user' })
-        .where(and(eq(jobStep.id, stepId), eq(jobStep.status, 'running')))
+        .where(heldBy(stepId, attempt))
         .returning({ id: jobStep.id });
       if (parked.length === 0) {
         return;
@@ -455,6 +475,8 @@ export class WorkflowService {
     stepId: string,
     message: string,
     kind: 'transient' | 'permanent',
+    // the claim that failed; without it, the job as a whole gave up
+    attempt?: number,
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
       await this.lockRun(tx, runId);
@@ -465,7 +487,11 @@ export class WorkflowService {
           error: { message: storableText(message), kind },
           finishedAt: sql`now()`,
         })
-        .where(and(eq(jobStep.id, stepId), inArray(jobStep.status, ['pending', 'running'])))
+        .where(
+          attempt === undefined
+            ? and(eq(jobStep.id, stepId), inArray(jobStep.status, ['pending', 'running']))
+            : heldBy(stepId, attempt),
+        )
         .returning({ id: jobStep.id });
       if (failed.length === 0) {
         return;

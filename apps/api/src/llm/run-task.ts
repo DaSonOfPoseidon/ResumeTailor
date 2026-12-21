@@ -19,7 +19,7 @@ import type { Env } from '../config/env.js';
 import { isStorable, storableText } from '../db/storable.js';
 import type { Db } from '../db/client.js';
 import { aiCall } from '../db/schema/llm.js';
-import { costMicros, preflight, release, settle, type Preflight } from './budget.js';
+import { costMicros, preflight, settle } from './budget.js';
 import { cacheKey, getCached, putCached } from './cache.js';
 import { resolveChain, resolveSingle, type ChainEntry } from './chain.js';
 import {
@@ -356,11 +356,26 @@ async function runEntry<I, O extends z.ZodTypeAny>(
   let lastFailure = '';
   let attempts = revision.malformedRetries + 1;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    // throws AwaitingUserError when the prompt is too big, the call too dear or the budget spent; on
-    // success the worst-case cost is reserved until this attempt settles or is released
-    let held: Preflight;
+    // Throws AwaitingUserError when the prompt is too big, the call too dear or the budget spent. The
+    // worst-case cost is reserved together with the row that says what it is for, so a crash never leaves a
+    // reservation that no recovery can find.
+    let call: AiCallHandle;
     try {
-      held = await preflight(db, revision, promptText(system, messages, sentSchema));
+      call = await db.transaction(async (tx) => {
+        const held = await preflight(tx, revision, promptText(system, messages, sentSchema));
+        const reserved = held.budgetId === null ? 0n : held.estimate;
+        const [started] = await tx
+          .insert(aiCall)
+          .values({
+            ...baseRow,
+            attempt,
+            outcome: 'started',
+            budgetId: held.budgetId,
+            reservedMicros: reserved,
+          })
+          .returning({ id: aiCall.id });
+        return { id: started!.id, budgetId: held.budgetId, reserved, startedAt: Date.now() };
+      });
     } catch (error) {
       // The bad reply made the retry too long or too dear. The task itself fits this model, so there is
       // nothing for the user to decide: it is out of retries, and the chain moves on.
@@ -374,34 +389,11 @@ async function runEntry<I, O extends z.ZodTypeAny>(
       }
       throw error;
     }
-    const reserved = held.budgetId === null ? 0n : held.estimate;
-    let callId: string;
-    try {
-      const [started] = await db
-        .insert(aiCall)
-        .values({
-          ...baseRow,
-          attempt,
-          outcome: 'started',
-          budgetId: held.budgetId,
-          reservedMicros: reserved,
-        })
-        .returning({ id: aiCall.id });
-      callId = started!.id;
-    } catch (error) {
-      // nothing was sent: give the reservation back
-      if (held.budgetId !== null) {
-        await release(db, held.budgetId, reserved);
-      }
-      throw error;
-    }
-    aiCallIds.push(callId);
-    const startedAt = Date.now();
+    aiCallIds.push(call.id);
     const reply: Reply = {};
     // a cancel that came before this point stops the call before anything is sent
     const cancelledBefore = opts.signal?.aborted === true;
 
-    const call = { id: callId, budgetId: held.budgetId, reserved, startedAt };
     const finish = (
       outcome: 'succeeded' | 'malformed' | 'failed',
       usage: Usage,

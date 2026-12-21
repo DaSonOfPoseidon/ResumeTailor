@@ -4,7 +4,8 @@ import { modelBudget } from '../db/schema/models.js';
 import { AwaitingUserError } from './errors.js';
 import type { ModelConfigRevisionRow } from './providers.js';
 
-// A database or a transaction: settle and release run inside the same transaction as the ai_call update
+// A database or a transaction: every change to a budget runs in the transaction that writes its
+// ai_call row
 export type BudgetDb = Pick<Db, 'select' | 'insert' | 'update'>;
 
 const MICROS_PER_USD = 1_000_000n;
@@ -101,11 +102,6 @@ export async function settle(
     .where(eq(modelBudget.id, budgetId));
 }
 
-// Gives a reservation back without spending it
-export async function release(db: BudgetDb, budgetId: string, reserved: bigint): Promise<void> {
-  await settle(db, budgetId, reserved, 0n);
-}
-
 export type Preflight = {
   estimate: bigint;
   inputTokens: number;
@@ -115,7 +111,8 @@ export type Preflight = {
 
 // The checks before a call. Throws AwaitingUserError when the prompt does not fit the model, one call
 // would cost too much, the model has a price but no monthly budget, or the budget cannot cover it. On
-// success the estimate is reserved (unless the model is free): the caller must settle or release it.
+// success the estimate is reserved (unless the model is free): the caller must settle it, at 0 when nothing
+// was billed.
 export async function preflight(
   db: BudgetDb,
   rev: ModelConfigRevisionRow,

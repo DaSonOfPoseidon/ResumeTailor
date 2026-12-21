@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { generateText } from 'ai';
 import { Agent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import type { Env } from '../config/env.js';
-import { PermanentTaskError } from './errors.js';
+import { classifyError, isUnbilled, PermanentTaskError } from './errors.js';
 import {
   createLanguageModel,
   type ModelConfigRevisionRow,
@@ -223,4 +223,44 @@ describe('a slow provider', () => {
     },
     15_000,
   );
+});
+
+describe('a provider that answers with a redirect', () => {
+  it.each([
+    ['ollama', 307],
+    ['openai_compatible', 308],
+    ['openai_compatible', 302],
+  ] as const)('%s, status %i: nothing is sent to the new address', async (kind, status) => {
+    const reached: string[] = [];
+    const elsewhere = createServer((req, res) => {
+      reached.push(req.url!);
+      res.end('{}');
+    });
+    await new Promise<void>((resolve) => elsewhere.listen(0, '127.0.0.1', resolve));
+    const local = createServer((_req, res) => {
+      const { port } = elsewhere.address() as AddressInfo;
+      res.writeHead(status, { location: `http://127.0.0.1:${port}/taken` }).end();
+    });
+    await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = local.address() as AddressInfo;
+      const model = createLanguageModel(
+        provider({ kind, locality: 'local', baseUrl: `http://127.0.0.1:${port}` }),
+        revision('prompted'),
+        env,
+      );
+
+      const error = await generateText({ model, prompt: 'hi', maxRetries: 0 }).catch(
+        (e: unknown) => e,
+      );
+
+      expect(reached).toEqual([]);
+      expect((error as Error).message).toMatch(/redirect/);
+      expect(classifyError(error)).toBe('permanent');
+      expect(isUnbilled(error)).toBe(true);
+    } finally {
+      local.close();
+      elsewhere.close();
+    }
+  });
 });
