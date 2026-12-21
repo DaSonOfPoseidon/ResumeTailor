@@ -86,3 +86,6 @@ new class.
   (`apps/api/src/llm/locality.ts`).
 - **A setting nothing reads.** A limit is validated, stored and shown, but no code enforces it. For every setting, test
   what it changes. Found by Codex on PR #3 (`maxConcurrency`, now in `apps/api/src/llm/slots.ts`).
+- **A fake nothing uses any more.** Code moves to another dependency, and the test that overrides the old one still passes
+  for a different reason. Assert that the fake, or the failure it stands for, was reached. Found by the gate on the
+  settings API (`apps/api/src/health/health.e2e.spec.ts`).

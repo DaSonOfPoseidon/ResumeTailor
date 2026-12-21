@@ -1,7 +1,7 @@
-import type { INestApplication } from '@nestjs/common';
+import { type INestApplication, Logger } from '@nestjs/common';
 import request from 'supertest';
 import { createTestApp, testEnv } from '../../test/support/app.js';
-import { DB, JobsRuntime } from '../jobs/jobs.module.js';
+import { JobsRuntime } from '../jobs/jobs.module.js';
 
 describe('health', () => {
   let app: INestApplication;
@@ -46,23 +46,20 @@ describe('health without a database', () => {
 
 describe('health with a failing database', () => {
   it('GET /api/health is 503 {status:"degraded"} and leaks no error detail', async () => {
-    const app = await createTestApp(testEnv(), undefined, {
-      configure: (builder) =>
-        builder
-          .overrideProvider(JobsRuntime)
-          .useValue({ started: true })
-          .overrideProvider(DB)
-          .useValue({
-            selectDistinctOn: () => {
-              throw new Error('connect ECONNREFUSED 10.0.0.5:5432');
-            },
-          }),
+    const url = new URL(testEnv().DATABASE_URL);
+    url.host = '127.0.0.1:1';
+    const app = await createTestApp(testEnv({ DATABASE_URL: url.href }), undefined, {
+      configure: (builder) => builder.overrideProvider(JobsRuntime).useValue({ started: true }),
     });
+    const logged = vi.spyOn(Logger.prototype, 'warn');
     try {
       const response = await request(app.getHttpServer()).get('/api/health').expect(503);
       expect(response.body).toEqual({ status: 'degraded' });
       expect(response.text).not.toContain('ECONNREFUSED');
+      // the query really was made, and failed
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining('database query failed'));
     } finally {
+      logged.mockRestore();
       await app.close();
     }
   });

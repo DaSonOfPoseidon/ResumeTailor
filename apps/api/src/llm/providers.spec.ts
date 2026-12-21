@@ -331,3 +331,24 @@ describe('the address a local provider is reached at', () => {
     },
   );
 });
+
+it('an https address whose server speaks plain http was never sent anything', async () => {
+  const server = createServer((_req, res) => res.end('{}'));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const model = createLanguageModel(
+      provider({ locality: 'local', baseUrl: `https://127.0.0.1:${port}/v1` }),
+      revision('prompted'),
+      env,
+    );
+
+    const error = await generateText({ model, prompt: 'hi', maxRetries: 0 }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(isUnbilled(error)).toBe(true);
+  } finally {
+    server.close();
+  }
+});

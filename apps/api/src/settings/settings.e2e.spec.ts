@@ -11,9 +11,11 @@ import { textReply } from '../../test/support/llm.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { createDb, type Db } from '../db/client.js';
 import { currentPeriod } from '../llm/budget.js';
+import { ModelBusyError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
 import { createLanguageModel } from '../llm/providers.js';
 import { runTask } from '../llm/run-task.js';
+import { describeTestFailure } from './settings.service.js';
 
 const XSRF = 'A'.repeat(43);
 // the provider whose models answer from a mock instead of the network
@@ -435,6 +437,50 @@ describe('test connection', () => {
     // a second test runs the model again: the cache is bypassed
     await post(`/api/settings/models/${model.id}/test`, {}).expect(200);
     expect(mockModel.doGenerateCalls).toHaveLength(2);
+  });
+
+  it('reports the time of the call itself, not the wait for its turn', async () => {
+    const provider = await makeMockProvider();
+    const model = await makeModel(provider.id, { maxConcurrency: 1 });
+    const reply = mockModel.doGenerate;
+    mockModel.doGenerate = async (options) => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      return reply(options);
+    };
+    try {
+      const results = await Promise.all(
+        [1, 2].map(() => post(`/api/settings/models/${model.id}/test`, {}).expect(200)),
+      );
+      for (const { body } of results) {
+        expect(body).toMatchObject({ ok: true });
+        expect(body.latencyMs).toBeGreaterThanOrEqual(690);
+        expect(body.latencyMs).toBeLessThan(1_300);
+      }
+    } finally {
+      mockModel.doGenerate = reply;
+    }
+  });
+
+  it('says what went wrong when every address of the host refused the connection', () => {
+    const refused = ['::1', '127.0.0.1'].map((host) =>
+      Object.assign(new Error(`connect ECONNREFUSED ${host}:11434`), { code: 'ECONNREFUSED' }),
+    );
+    const error = new TypeError('fetch failed', {
+      cause: Object.assign(new AggregateError(refused, ''), { code: 'ECONNREFUSED' }),
+    });
+
+    const result = describeTestFailure(error, 'm', 'http://localhost:11434');
+
+    expect(result.reason).toBe('unreachable');
+    expect(result.message).toContain('ECONNREFUSED ::1:11434');
+    expect(result.message).toContain('ECONNREFUSED 127.0.0.1:11434');
+  });
+
+  it('says that the model is busy when its turn does not come', () => {
+    expect(describeTestFailure(new ModelBusyError(), 'm', null)).toMatchObject({
+      reason: 'other',
+      message: expect.stringContaining('busy'),
+    });
   });
 
   it('tests the given model, not the one the task is assigned to', async () => {

@@ -46,6 +46,9 @@ import { LlmService, TASKS } from '../llm/llm.module.js';
 import { assertLocality } from '../llm/locality.js';
 import { connectionTestTask } from '../llm/tasks/connection-test.js';
 
+// how long "Test connection" waits for a model that is busy with other calls
+const TEST_MAX_WAIT_MS = 15_000;
+
 type RevisionRow = typeof modelConfigRevision.$inferSelect;
 
 function toRevisionResponse(row: RevisionRow): RevisionResponse {
@@ -100,6 +103,10 @@ function rootMessage(error: unknown): string {
   let current = error;
   while (current instanceof Error && current.cause instanceof Error) {
     current = current.cause;
+  }
+  // several addresses were tried: their errors say what happened, and the one around them says nothing
+  if (current instanceof AggregateError && current.errors.length > 0) {
+    return current.errors.map(rootMessage).join('; ');
   }
   return current instanceof Error ? current.message : String(current);
 }
@@ -383,14 +390,18 @@ export class SettingsService {
       .select({ baseUrl: modelProvider.baseUrl })
       .from(modelProvider)
       .where(eq(modelProvider.id, model.providerId));
-    const started = Date.now();
     try {
-      await this.llm.run(
+      const { aiCallIds } = await this.llm.run(
         connectionTestTask,
         { echo: 'ping' },
-        { bypassCache: true, modelConfigId: id },
+        { bypassCache: true, modelConfigId: id, maxWaitMs: TEST_MAX_WAIT_MS },
       );
-      return { ok: true, latencyMs: Date.now() - started };
+      // the time of the call that answered, without the wait for its turn
+      const [call] = await this.db
+        .select({ latencyMs: aiCall.latencyMs })
+        .from(aiCall)
+        .where(eq(aiCall.id, aiCallIds.at(-1)!));
+      return { ok: true, latencyMs: call?.latencyMs ?? 0 };
     } catch (error) {
       return describeTestFailure(error, model.label, provider?.baseUrl ?? null);
     }

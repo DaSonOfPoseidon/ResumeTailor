@@ -177,10 +177,11 @@ The label is assigned conservatively:
   - `heartbeatSeconds`, so a crashed or restarted worker's jobs are picked up again,
   - de-duplication with `singletonKey`,
   - `cancel()`, which fires `job.signal`; that signal goes straight into the AI SDK's `abortSignal`,
-  - `group` concurrency limits (one group per model config, sized by its `max_concurrency`),
   - `schedule()` for timed jobs,
   - enqueueing inside a Drizzle transaction (`fromDrizzle`), so a job and the rows that request it are
     committed together.
+- **Concurrency per model** (`max_concurrency`) is held by the app itself, in memory, around each model call
+  (`llm/slots.ts`). It counts per process, so it relies on there being one `web` container.
 - **Our own part** is only the workflow state:
   - `workflow_run` (application, kind, status including `awaiting_user`),
   - `job_step` (one row per step: analysis → fit → gaps → tailoring → verification, with the input hash,

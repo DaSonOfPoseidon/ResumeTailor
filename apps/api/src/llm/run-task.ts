@@ -27,6 +27,7 @@ import {
   classifyError,
   isUnbilled,
   MalformedOutputError,
+  ModelBusyError,
   PermanentTaskError,
 } from './errors.js';
 import { parsePromptedJson } from './output.js';
@@ -71,6 +72,8 @@ export type RunTaskOptions = {
   // run on exactly this model config, with no fallbacks, instead of the task's assigned chain (Settings'
   // "Test connection")
   modelConfigId?: string;
+  // how long to wait for a slot of a busy model before giving up with ModelBusyError; no limit by default
+  maxWaitMs?: number;
 };
 
 export type RunTaskResult<O extends z.ZodTypeAny> = {
@@ -542,8 +545,19 @@ export async function runTask<I, O extends z.ZodTypeAny>(
     // Waiting comes before anything is checked, reserved or logged, so a queued call holds no budget
     let leave: () => void;
     try {
-      leave = await slots.acquire(entry.config.id, entry.revision.maxConcurrency, opts.signal);
+      const signals = [
+        ...(opts.signal ? [opts.signal] : []),
+        ...(opts.maxWaitMs === undefined ? [] : [AbortSignal.timeout(opts.maxWaitMs)]),
+      ];
+      leave = await slots.acquire(
+        entry.config.id,
+        entry.revision.maxConcurrency,
+        AbortSignal.any(signals),
+      );
     } catch (error) {
+      if (opts.signal?.aborted !== true) {
+        throw new ModelBusyError();
+      }
       throw new PermanentTaskError('The call was cancelled', error);
     }
     let outcome: EntryOutcome<O>;

@@ -63,6 +63,14 @@ export class MalformedOutputError extends Error {
   }
 }
 
+// Every slot of the model (`maxConcurrency`) stayed taken for as long as the caller would wait. Nothing was sent.
+export class ModelBusyError extends Error {
+  constructor() {
+    super('The model is busy with other calls. Try again when they are done.');
+    this.name = 'ModelBusyError';
+  }
+}
+
 export type ErrorClass = 'transient' | 'malformed' | 'permanent';
 
 // HTTP statuses worth retrying: request timeout, conflict, rate limit and every server error
@@ -79,6 +87,13 @@ const NEVER_CONNECTED_CODES = new Set([
   'UNABLE_TO_GET_ISSUER_CERT',
   'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
   'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  // no secure connection, such as an https URL for a server that speaks plain http
+  'ERR_SSL_NO_PROTOCOLS_AVAILABLE',
+  'ERR_SSL_PACKET_LENGTH_TOO_LONG',
+  'ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE',
+  'ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION',
+  'ERR_SSL_UNSUPPORTED_PROTOCOL',
+  'ERR_SSL_WRONG_VERSION_NUMBER',
   'ECONNREFUSED',
   'EHOSTUNREACH',
   'ENETUNREACH',
