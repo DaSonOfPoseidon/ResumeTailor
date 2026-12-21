@@ -92,3 +92,6 @@ new class.
 - **Measured after it was over.** A test counts waiting queries, open handles or running calls once everything has
   finished, so it always finds few. Sample while the work is held up, and see the test fail with the limit removed. Found by
   the gate on the settings API (`apps/api/src/health/health.spec.ts`).
+- **A list of error codes that is never complete.** Failures are told apart by the names a library gives them, and the
+  next version of it renames one or adds another. Tell them apart by the step they came from where that is possible. Found
+  by the gate on the settings API (`apps/api/src/llm/providers.ts`).
