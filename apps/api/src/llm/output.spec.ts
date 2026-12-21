@@ -62,6 +62,19 @@ describe('parsePromptedJson', () => {
     expect(parsePromptedJson('[draft] {"ok":true}')).toEqual({ ok: true });
   });
 
+  it('does not choose between two different objects', () => {
+    for (const reply of [
+      'For example {"ok":true,"echo":"a long example"}. My answer: {"ok":true,"echo":"b"}',
+      '{"ok":true,"echo":"b"}\n\nInstead of {"ok":false,"echo":"something longer"}',
+    ]) {
+      expect(() => parsePromptedJson(reply)).toThrow(/more than one/);
+    }
+    // the same one twice is one answer, and braces that are no JSON don't count
+    expect(parsePromptedJson('{"ok":true}\nAgain, as {asked}: { "ok": true }')).toEqual({
+      ok: true,
+    });
+  });
+
   it('gives up quickly on a reply that is all braces', () => {
     const started = performance.now();
     expect(() => parsePromptedJson(`${'{'.repeat(200_000)}}`)).toThrow();

@@ -26,22 +26,30 @@ function objectEnd(text: string, start: number): number {
   return -1;
 }
 
-// Where the longest {...} is in a text whose prose has braces of its own, or undefined when one never closes.
-// It is never a part of another one: a piece of a broken or cut-off reply must not pass for the reply.
-function longestBraces(text: string): { start: number; end: number } | undefined {
-  let longest: { start: number; end: number } | undefined;
+type Part = { start: number; end: number };
+
+// Where each {...} is in a text whose prose has braces of its own, or none when one never closes. None is a
+// part of another one: a piece of a broken or cut-off reply must not pass for the reply.
+function braces(text: string): Part[] {
+  const parts: Part[] = [];
   let start = text.indexOf('{');
   while (start !== -1) {
     const end = objectEnd(text, start);
     if (end === -1) {
-      return undefined;
+      return [];
     }
-    if (longest === undefined || end - start > longest.end - longest.start) {
-      longest = { start, end };
-    }
+    parts.push({ start, end });
     start = text.indexOf('{', end);
   }
-  return longest;
+  return parts;
+}
+
+function tryParse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }
 
 // Whether the part of the text from `start` to `end` is in a list: a "[" before it is still open, or a "]"
@@ -64,24 +72,44 @@ function isInList(text: string, start: number, end: number): boolean {
 }
 
 // Reads the JSON object out of a model reply that was only asked for JSON: Markdown fences and any
-// prose around the object are dropped. A list of objects is refused: one of them is not the reply.
-// Unknown keys are kept here; the task's Zod schema strips them.
+// prose around the object are dropped. A reply with a list of objects, or with several different ones, is
+// refused: nothing says which of them is the answer. Unknown keys are kept here; the task's Zod schema
+// strips them.
 export function parsePromptedJson(text: string): unknown {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}') + 1;
   if (start === -1 || end <= start) {
     throw new JSONParseError({ text, cause: new Error('the reply holds no JSON object') });
   }
-  let cause: unknown = new Error('the reply is a list, not an object');
-  for (const part of [{ start, end }, longestBraces(text)]) {
-    if (part === undefined || isInList(text, part.start, part.end)) {
-      continue;
-    }
+  const refuse = (cause: unknown) => new JSONParseError({ text: text.slice(start, end), cause });
+  const isList = new Error('the reply is a list, not an object');
+  let failure: unknown = isList;
+  if (!isInList(text, start, end)) {
     try {
-      return JSON.parse(text.slice(part.start, part.end));
+      return JSON.parse(text.slice(start, end));
     } catch (error) {
-      cause = error;
+      failure = error;
     }
   }
-  throw new JSONParseError({ text: text.slice(start, end), cause });
+  const parts = braces(text).map((part) => {
+    const source = text.slice(part.start, part.end);
+    return { part, source, value: tryParse(source) };
+  });
+  // braces that start like an object but don't parse may be the answer, broken: nothing else stands in for it
+  if (parts.some(({ source, value }) => value === undefined && /^\{\s*"/.test(source))) {
+    throw refuse(failure);
+  }
+  // "{}" and "{name}" in the prose are no answer
+  const found = parts.filter(({ value }) => value !== undefined && JSON.stringify(value) !== '{}');
+  if (new Set(found.map(({ value }) => JSON.stringify(value))).size > 1) {
+    throw refuse(new Error('the reply holds more than one JSON object'));
+  }
+  if (found.length === 0) {
+    throw refuse(failure);
+  }
+  const { part, value } = found[0]!;
+  if (isInList(text, part.start, part.end)) {
+    throw refuse(isList);
+  }
+  return value;
 }

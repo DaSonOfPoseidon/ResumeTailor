@@ -14,7 +14,8 @@ type Span = { start: number; end: number; kind: Kind; key: string };
 type Known = {
   kind: Kind;
   key: string;
-  value: string;
+  // what the placeholder restores to; undefined means the text as it was written
+  value: string | undefined;
   patterns: RegExp[];
   // a last check of what a pattern found
   accepts: (found: string) => boolean;
@@ -267,9 +268,15 @@ function phoneParts(value: string): PhoneParts {
   };
 }
 
+// Two extensions of one number are two values
+function withExtension(number: string, ext: string | undefined): string {
+  return ext ? `${number};ext=${ext}` : number;
+}
+
 // The same number written differently has the same key
 function phoneKey(value: string): string {
-  return parsePhoneNumberFromString(value, DEFAULT_COUNTRY)?.number ?? value.replace(/\D/g, '');
+  const parsed = parsePhoneNumberFromString(value, DEFAULT_COUNTRY);
+  return parsed === undefined ? value.replace(/\D/g, '') : withExtension(parsed.number, parsed.ext);
 }
 
 // A number that is not a valid one for its country (so the phone finder skips it) can still be a
@@ -322,6 +329,7 @@ function findPhones(text: string): Span[] {
     let end = from + found.endsAt;
     const ext = found.number.ext ?? '';
     const matched = text.slice(start, end);
+    let cutOff = false;
     const digits = matched.replace(/\D/g, '').length - ext.length;
     if (ext !== '') {
       // the index just past the last digit that belongs to the number itself
@@ -335,13 +343,14 @@ function findPhones(text: string): Span[] {
       }
       if (cut > 0 && !/^\s*(?:ext|x|#)/i.test(matched.slice(cut))) {
         end = start + cut;
+        cutOff = true;
       }
     }
     spans.push({
       start,
       end,
       kind: 'PHONE',
-      key: found.number.number,
+      key: withExtension(found.number.number, cutOff ? undefined : ext),
     });
     // always moves on, whatever the library returned
     from = Math.max(end, start + 1);
@@ -370,7 +379,7 @@ export function createRedactor(info: ContactInfo | null) {
   const add = (
     kind: Kind,
     key: string,
-    value: string,
+    value: string | undefined,
     patterns: RegExp[],
     accepts: Known['accepts'] = () => true,
   ) => known.push({ kind, key, value, patterns, accepts });
@@ -409,7 +418,13 @@ export function createRedactor(info: ContactInfo | null) {
   for (const phone of info?.phones ?? []) {
     const parts = phoneParts(fold(phone));
     if (parts.digits.length >= 7) {
-      add('PHONE', phoneKey(fold(phone)), phone.trim(), [digitRegex(parts)]);
+      const key = phoneKey(fold(phone));
+      const number = key.replace(/;ext=.*/, '');
+      add('PHONE', key, phone.trim(), key === number ? [digitRegex(parts)] : []);
+      if (key !== number) {
+        // the digits alone, without the listed extension, are another value
+        add('PHONE', number, undefined, [digitRegex(parts)]);
+      }
     }
   }
   for (const line of info?.addressLines ?? []) {
@@ -459,8 +474,10 @@ export function createRedactor(info: ContactInfo | null) {
   }
 
   // the user's own values are numbered first, in the order given, and restore as the user wrote them
-  for (const item of known) {
-    canonical.set(placeholderFor(item.kind, item.key), item.value);
+  for (const { kind, key, value } of known) {
+    if (value !== undefined) {
+      canonical.set(placeholderFor(kind, key), value);
+    }
   }
 
   // Everything to replace in a folded text, with positions in that text

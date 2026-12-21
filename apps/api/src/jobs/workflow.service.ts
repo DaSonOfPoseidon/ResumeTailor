@@ -1,4 +1,5 @@
 import type { AwaitingUserReason } from '@resumetailor/shared';
+import { Logger } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   fromDrizzle,
@@ -10,6 +11,7 @@ import {
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { jobStep, workflowRun } from '../db/schema/workflow.js';
+import { storableText } from '../db/storable.js';
 import { AwaitingUserError, PermanentTaskError } from '../llm/errors.js';
 import { markPossiblyBilled } from '../llm/run-task.js';
 import { QUEUES } from './boss.js';
@@ -29,6 +31,8 @@ const LIVE_RUN = ['queued', 'running'] as const;
 // finds out that its signal must fire, so a short interval limits the model calls running on after
 // a cancel. pg-boss's default is half the queue's heartbeatSeconds (30s).
 const HEARTBEAT_REFRESH_SECONDS = 10;
+
+const logger = new Logger('WorkflowService');
 
 export type WorkflowServiceOptions = {
   // Per-job overrides of the queue's heartbeat, expiry and retries, and the worker's timers. For tests.
@@ -297,8 +301,14 @@ export class WorkflowService {
       } else if (error instanceof PermanentTaskError) {
         await this.fail(runId, step.id, error.message, 'permanent');
       } else if (!(await this.isCancelled(runId))) {
-        // anything else: pg-boss retries the job, and the dead letter worker fails the run after the last
-        throw error;
+        // Anything else: pg-boss retries the job, and the dead letter worker fails the run after the last.
+        // pg-boss stores what is thrown as jsonb, so it gets only the message: a provider's error can carry
+        // a reply with characters that the database refuses.
+        logger.warn(
+          `Step ${step.id} failed: ${error instanceof Error ? error.stack : String(error)}`,
+        );
+        // eslint-disable-next-line preserve-caught-error -- pg-boss would store the cause too
+        throw new Error(storableText(error instanceof Error ? error.message : String(error)));
       }
       return;
     }
@@ -448,7 +458,11 @@ export class WorkflowService {
       await this.lockRun(tx, runId);
       const failed = await tx
         .update(jobStep)
-        .set({ status: 'failed', error: { message, kind }, finishedAt: sql`now()` })
+        .set({
+          status: 'failed',
+          error: { message: storableText(message), kind },
+          finishedAt: sql`now()`,
+        })
         .where(and(eq(jobStep.id, stepId), inArray(jobStep.status, ['pending', 'running'])))
         .returning({ id: jobStep.id });
       if (failed.length === 0) {

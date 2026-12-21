@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { Pool } from 'pg';
 
 import { createDb, type Db } from '../db/client.js';
@@ -291,6 +291,24 @@ describe('runTask fallback chain', () => {
       .from(modelBudget)
       .where(eq(modelBudget.modelConfigId, seeded[1]!.configId));
     expect(budgets.every((budget) => budget.reservedMicros === 0n)).toBe(true);
+  });
+
+  it('an input with characters the database refuses can still wait for approval', async () => {
+    const task = uniqueTask();
+    const { deps } = await seedChain(task.name, [
+      { locality: 'local', model: failing(503) },
+      { locality: 'external', model: working() },
+    ]);
+
+    const error = await runTask(deps, task, { echo: 'a\0b\ud800c' }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(AwaitingUserError);
+    const { reason } = error as AwaitingUserError;
+    expect(JSON.stringify(reason)).toContain('a\ufffdb\ufffdc');
+    const { rows } = await db.execute<{ stored: unknown }>(
+      sql`SELECT ${JSON.stringify(reason)}::jsonb AS stored`,
+    );
+    expect(rows[0]!.stored).toEqual(reason);
   });
 
   it('the awaiting reason carries the exact system and prompt that would be sent', async () => {

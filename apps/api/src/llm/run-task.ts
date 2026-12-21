@@ -16,6 +16,7 @@ import {
 } from 'ai';
 import { z } from 'zod';
 import type { Env } from '../config/env.js';
+import { isStorable, storableText } from '../db/storable.js';
 import type { Db } from '../db/client.js';
 import { aiCall } from '../db/schema/llm.js';
 import { costMicros, preflight, release, settle, type Preflight } from './budget.js';
@@ -80,11 +81,6 @@ type ModelTarget = Pick<ChainEntry, 'provider' | 'revision'>;
 
 type Usage = { inputTokens: number | undefined; outputTokens: number | undefined };
 
-// Whether Postgres can store the text: jsonb takes neither NUL characters nor unpaired surrogates
-function isStorable(text: string): boolean {
-  return !text.includes('\0') && !/\p{Cs}/u.test(text);
-}
-
 // Model output is saved as JSON, so a string in it that the database would refuse makes it malformed
 function assertStorable(value: unknown, path: (string | number)[] = []): void {
   if (typeof value === 'string') {
@@ -111,9 +107,7 @@ function assertStorable(value: unknown, path: (string | number)[] = []): void {
 // The failure's text for ai_call and for the model's next attempt. It may quote the model's reply, so what
 // the database can't store is replaced.
 function describeFailure(error: unknown): string {
-  return failureMessage(error)
-    .replaceAll('\0', '\ufffd')
-    .replace(/\p{Cs}/gu, '\ufffd');
+  return storableText(failureMessage(error));
 }
 
 function failureMessage(error: unknown): string {
@@ -221,7 +215,8 @@ type Prepared = { system: string; prompt: string; contacts: ContactMap };
 // What is sent to a model for the first attempt: the system text and the prompt, shaped by the
 // revision's structured-output mode and system-prompt support. For an external model the contact
 // details are swapped for placeholders here, so the text that is sent and the text shown for approval
-// or in the preview are the same redacted text. A local model gets the text as it is.
+// or in the preview are the same redacted text. A local model gets the text as it is. Characters that the
+// database refuses are replaced first, because an approval is stored with the text it is for.
 function prepare<I, O extends z.ZodTypeAny>(
   task: TaskDef<I, O>,
   input: I,
@@ -233,6 +228,7 @@ function prepare<I, O extends z.ZodTypeAny>(
   if (needsSchemaInPrompt(target.provider, revision)) {
     prompt += `\n\nReply with only a JSON object that matches this JSON Schema:\n${schemaText(task.schema)}`;
   }
+  prompt = storableText(prompt);
   const text = revision.supportsSystemPrompt
     ? { system: task.system, prompt }
     : { system: '', prompt: `${task.system}\n\n${prompt}` };

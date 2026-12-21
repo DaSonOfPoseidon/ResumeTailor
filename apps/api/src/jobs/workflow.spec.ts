@@ -525,7 +525,7 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     const name = register({
       b: async () => {
         calls.b += 1;
-        throw new PermanentTaskError('bad key');
+        throw new PermanentTaskError('bad \0key');
       },
     });
     const { service, db } = await startEngine();
@@ -534,7 +534,7 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     await waitForRun(db, runId, 'failed');
     const steps = await stepsOf(db, runId);
     expect(steps.map((step) => step.status)).toEqual(['done', 'failed', 'pending']);
-    expect(steps[1]?.error).toEqual({ message: 'bad key', kind: 'permanent' });
+    expect(steps[1]?.error).toEqual({ message: 'bad \ufffdkey', kind: 'permanent' });
     await new Promise((resolve) => setTimeout(resolve, 2_000));
     expect(calls.b).toBe(1);
   }, 60_000);
@@ -544,7 +544,8 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     const name = register({
       b: async () => {
         calls.b += 1;
-        throw new Error('model unreachable');
+        // a provider's reply can hold characters that Postgres refuses
+        throw Object.assign(new Error('model \0unreachable'), { body: '\0' });
       },
     });
     // one retry, soon: the queue's production spacing (retryDelay 5 with backoff) would take minutes
@@ -557,7 +558,7 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     const steps = await stepsOf(db, runId);
     expect(steps.map((step) => step.status)).toEqual(['done', 'failed', 'pending']);
     expect(steps[1]?.error).toMatchObject({ kind: 'transient' });
-    expect(steps[1]?.error?.message).toContain('model unreachable');
+    expect(steps[1]?.error?.message).toContain('model \ufffdunreachable');
   }, 90_000);
 
   it('settles a call left open by the last attempt, and one left open when the run is cancelled', async () => {

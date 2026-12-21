@@ -377,6 +377,20 @@ describe('redactContacts', () => {
     expect(redactContacts(written, { urls: ['https://site.example'] }).text).toBe(written);
   });
 
+  it.each([{ phones: [] }, { phones: ['415-867-5309'] }, { phones: ['415-867-5309 ext. 12'] }])(
+    'numbers that differ only by extension are not mixed up, with $phones listed',
+    (known) => {
+      const written =
+        'Office 415-867-5309 ext. 12, fax 415-867-5309 ext. 34, front desk 415-867-5309 now';
+
+      const { text, map } = redactContacts(written, known);
+
+      expect(text).not.toContain('867');
+      expect(new Set(text.match(/\[\[CONTACT_PHONE_\d\]\]/g)).size).toBe(3);
+      expect(restoreContacts(text, map)).toBe(written);
+    },
+  );
+
   it('a known URL is not found inside a longer one', () => {
     const { text } = redactContacts('See https://site.example/me2', {
       urls: ['https://site.example/me'],

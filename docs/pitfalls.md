@@ -56,3 +56,7 @@ new class.
   than the value (a slash after a URL), or the input already held the placeholder's own text, which then comes back as a
   contact detail. Check that redacting and restoring gives back the same text, hostile input included. Found by the gate
   in the model layer branch (`apps/api/src/llm/redact.ts`).
+- **Text the database refuses.** Postgres rejects NUL characters and unpaired surrogates in `jsonb`. A posting, a provider's
+  error or a model's reply that holds one makes the write that saves it fail, often after the call was paid for. Pass
+  outside text through `storableText` (`apps/api/src/db/storable.ts`) before it is stored. Found by the gate in the model
+  layer branch.
