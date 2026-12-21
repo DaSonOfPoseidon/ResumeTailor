@@ -104,6 +104,57 @@ describe('ModelsPage', () => {
     expect(root.querySelector('[data-test="result"]')!.textContent).toContain('42');
   });
 
+  it('a test result belongs to the revision that was tested: a new one shows none', async () => {
+    const { fixture, http, root } = await render();
+    root.querySelector<HTMLButtonElement>('button[data-test="test"]')!.click();
+    http.expectOne('/api/settings/models/m1/test').flush({ ok: true, latencyMs: 42 });
+    await settle(fixture);
+    expect(root.querySelector('[data-test="result"]')!.textContent).toContain('42');
+
+    [...root.querySelectorAll('button')]
+      .find((button) => button.textContent!.includes('New revision'))!
+      .click();
+    await settle(fixture);
+    root
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const changed = { ...model, currentRevision: { ...model.currentRevision!, id: 'r2' } };
+    http.expectOne('/api/settings/models/m1/revisions').flush(changed);
+    await settle(fixture);
+    http.expectOne('/api/settings/models').flush([changed]);
+    http.expectOne('/api/settings/providers').flush([provider]);
+    http.expectOne('/api/settings/budgets').flush([]);
+    await settle(fixture);
+
+    expect(root.querySelector('[data-test="result"]')).toBeNull();
+  });
+
+  it.each([
+    ['contextTokens', '', 'Context tokens'],
+    ['maxOutputTokens', '', 'Max output tokens'],
+    ['timeoutMs', '', 'Timeout'],
+    ['maxConcurrency', '', 'Max concurrency'],
+    ['malformedRetries', '', 'Malformed-output retries'],
+    ['malformedRetries', '1.5', 'Malformed-output retries'],
+    ['temperature', 'warm', 'Temperature'],
+  ])('refuses %s "%s" and names the field', async (name, value, label) => {
+    const { fixture, http, root } = await render();
+    const set = (field: string, to: string) => {
+      root.querySelector<HTMLInputElement>(`[name="${field}"]`)!.value = to;
+    };
+    set('label', 'x');
+    set('modelId', 'y');
+    set(name, value);
+
+    root
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle(fixture);
+
+    http.expectNone({ method: 'POST', url: '/api/settings/models' });
+    expect(root.querySelector('[role="alert"]')!.textContent).toContain(label);
+  });
+
   it('explains the tool_call mode next to the selector', async () => {
     const { root } = await render();
     expect(root.querySelector('[data-test="mode-note"]')!.textContent).toContain('Anthropic');

@@ -95,3 +95,11 @@ new class.
 - **A list of error codes that is never complete.** Failures are told apart by the names a library gives them, and the
   next version of it renames one or adds another. Tell them apart by the step they came from where that is possible. Found
   by the gate on the settings API (`apps/api/src/llm/providers.ts`).
+- **A blank field read as zero.** `Number('')` is 0, so a cleared input saves a value nobody typed. Check the text before
+  converting it, and name the field in the message. Found by the gate on the web app
+  (`apps/web/src/app/settings/models.page.ts`).
+- **A mock kinder than the server.** A page's test passes because its fake accepts a request that the real API refuses.
+  For each request a page can send, know the rule the server applies to it. Found by the gate on the web app
+  (`apps/web/src/app/settings/tasks.page.spec.ts`).
+- **A test script that doesn't end.** A runner that watches in a terminal exits in CI and hangs for a person. Turn watching
+  off in the script. Found by the gate on the web app (`apps/web/package.json`).

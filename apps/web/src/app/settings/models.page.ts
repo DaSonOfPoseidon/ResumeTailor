@@ -65,6 +65,22 @@ function toMicros(value: string, field: string): number {
   return Math.round(amount * MICROS_PER_USD);
 }
 
+// A cleared field, or one the browser can't read as a number, is '' here, and Number('') is 0
+function toCount(value: string, field: string): number {
+  if (!/^\d+$/.test(value)) {
+    throw new Error(`${field}: enter a whole number`);
+  }
+  return Number(value);
+}
+
+function toTemperature(value: string): number {
+  const temperature = Number(value);
+  if (!Number.isFinite(temperature)) {
+    throw new Error('Temperature: enter a number, such as 0.2, or leave it blank');
+  }
+  return temperature;
+}
+
 function draftOf(model: Model): Draft {
   const rev = model.currentRevision;
   if (rev === null) {
@@ -100,17 +116,18 @@ function revisionOf(form: FormData, carried: RevisionInput['settings']): Revisio
     modelId: text('modelId'),
     structuredOutputMode: text('mode') as StructuredOutputMode,
     supportsSystemPrompt: form.get('supportsSystemPrompt') === 'on',
-    contextTokens: Number(text('contextTokens')),
-    maxOutputTokens: Number(text('maxOutputTokens')),
-    timeoutMs: Number(text('timeoutMs')),
-    maxConcurrency: Number(text('maxConcurrency')),
+    contextTokens: toCount(text('contextTokens'), 'Context tokens'),
+    maxOutputTokens: toCount(text('maxOutputTokens'), 'Max output tokens'),
+    timeoutMs: toCount(text('timeoutMs'), 'Timeout'),
+    maxConcurrency: toCount(text('maxConcurrency'), 'Max concurrency'),
     inputPriceMicrosPerMtok: toMicros(text('inputUsdPerMtok'), 'Input price'),
     outputPriceMicrosPerMtok: toMicros(text('outputUsdPerMtok'), 'Output price'),
     maxCostPerCallMicros: toMicros(text('maxCostPerCallUsd'), 'Max cost per call'),
     monthlyBudgetMicros:
       text('monthlyBudgetUsd') === '' ? null : toMicros(text('monthlyBudgetUsd'), 'Monthly budget'),
-    malformedRetries: Number(text('malformedRetries')),
-    settings: temperature === '' ? settings : { ...settings, temperature: Number(temperature) },
+    malformedRetries: toCount(text('malformedRetries'), 'Malformed-output retries'),
+    settings:
+      temperature === '' ? settings : { ...settings, temperature: toTemperature(temperature) },
   };
 }
 
@@ -147,7 +164,7 @@ function revisionOf(form: FormData, carried: RevisionInput['settings']): Revisio
               @if (m.status === 'active') {
                 <button type="button" (click)="retire(m)">Retire</button>
               }
-              @if (results()[m.id]; as r) {
+              @if (results()[testedAs(m)]; as r) {
                 <div data-test="result">
                   @if (r === 'testing') {
                     Testing...
@@ -299,6 +316,7 @@ export class ModelsPage {
   protected readonly models = signal<Model[]>([]);
   protected readonly providers = signal<Provider[]>([]);
   protected readonly budgets = signal<Budget[]>([]);
+  // by revision, so a result is never shown next to a configuration that was not tested
   protected readonly results = signal<Record<string, TestResult | 'testing'>>({});
   protected readonly error = signal<string | null>(null);
   protected readonly draft = signal<Draft>(BLANK);
@@ -327,15 +345,20 @@ export class ModelsPage {
     }
   }
 
+  protected testedAs(model: Model): string {
+    return model.currentRevision?.id ?? model.id;
+  }
+
   protected async test(model: Model): Promise<void> {
-    this.results.update((r) => ({ ...r, [model.id]: 'testing' }));
+    const key = this.testedAs(model);
+    this.results.update((r) => ({ ...r, [key]: 'testing' }));
     try {
       const result = await this.api.test(model.id);
-      this.results.update((r) => ({ ...r, [model.id]: result }));
+      this.results.update((r) => ({ ...r, [key]: result }));
     } catch (error) {
       this.results.update((r) => ({
         ...r,
-        [model.id]: { ok: false, reason: 'other', message: errorText(error) },
+        [key]: { ok: false, reason: 'other', message: errorText(error) },
       }));
     }
   }

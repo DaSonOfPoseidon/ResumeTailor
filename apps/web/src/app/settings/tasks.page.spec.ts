@@ -52,7 +52,8 @@ async function pick(fixture: ComponentFixture<unknown>, select: HTMLSelectElemen
 describe('TasksPage', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
-  it('shows a retired primary as selected, labelled retired, and saves it unchanged', async () => {
+  // the API refuses a task that names a retired model
+  it('shows a retired primary as selected and labelled, and saves only once another is picked', async () => {
     const { fixture, http, root } = await render(
       { taskName: 'extract', modelConfigId: 'r', fallbackModelConfigIds: [] },
       [alpha, oldOne],
@@ -62,9 +63,18 @@ describe('TasksPage', () => {
     expect(select.value).toBe('r');
     expect(select.selectedOptions[0]!.textContent).toContain('Old (retired)');
 
+    const save = root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(save.disabled).toBe(true);
+    expect(root.querySelector('[data-test="retired-note"]')!.textContent).toContain('retired');
+    submit(root);
+    http.expectNone({ method: 'PUT', url: '/api/settings/tasks/extract' });
+
+    await pick(fixture, select, 'a');
+    expect(save.disabled).toBe(false);
+    expect(root.querySelector('[data-test="retired-note"]')).toBeNull();
     submit(root);
     const request = http.expectOne({ method: 'PUT', url: '/api/settings/tasks/extract' });
-    expect(request.request.body).toEqual({ modelConfigId: 'r', fallbackModelConfigIds: [] });
+    expect(request.request.body).toEqual({ modelConfigId: 'a', fallbackModelConfigIds: [] });
     request.flush({});
     await settle(fixture);
     http.expectOne('/api/settings/tasks').flush([]);
@@ -125,6 +135,8 @@ describe('TasksPage', () => {
     );
     const items = () => [...root.querySelectorAll('[data-test="fallbacks"] li')];
     expect(items()[2]!.textContent).toContain('Old (retired)');
+    const save = root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(save.disabled).toBe(true);
 
     const click = async (index: number, kind: string) => {
       items()[index]!.querySelector<HTMLButtonElement>(`[data-test="${kind}"]`)!.click();
@@ -133,6 +145,7 @@ describe('TasksPage', () => {
     await click(1, 'up');
     await click(0, 'down');
     await click(2, 'remove');
+    expect(save.disabled).toBe(false);
 
     submit(root);
     const request = http.expectOne({ method: 'PUT', url: '/api/settings/tasks/extract' });

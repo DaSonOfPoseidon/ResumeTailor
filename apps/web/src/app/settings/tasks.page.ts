@@ -70,7 +70,12 @@ type Draft = { primary: string; fallbacks: string[] };
             }
           </select>
         </label>
-        <button type="submit" [disabled]="draft.primary === ''">Save</button>
+        @if (usesRetired(draft)) {
+          <p data-test="retired-note" class="note">
+            Replace or remove the retired models to save this task.
+          </p>
+        }
+        <button type="submit" [disabled]="!canSave(draft)">Save</button>
       </form>
     } @empty {
       <p>No tasks.</p>
@@ -113,6 +118,17 @@ export class TasksPage {
     return this.models().filter(
       (m) => m.status === 'active' && m.id !== draft.primary && !draft.fallbacks.includes(m.id),
     );
+  }
+
+  protected usesRetired(draft: Draft): boolean {
+    return this.models().some(
+      (m) => m.status === 'retired' && [draft.primary, ...draft.fallbacks].includes(m.id),
+    );
+  }
+
+  // The API refuses a task without a primary, or one that names a retired model
+  protected canSave(draft: Draft): boolean {
+    return draft.primary !== '' && !this.usesRetired(draft);
   }
 
   protected setPrimary(taskName: string, id: string): void {
@@ -174,7 +190,7 @@ export class TasksPage {
   protected async save(event: Event, taskName: string): Promise<void> {
     event.preventDefault();
     const draft = this.draftOf(taskName);
-    if (draft.primary === '') {
+    if (!this.canSave(draft)) {
       return;
     }
     this.error.set(null);
