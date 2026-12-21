@@ -174,7 +174,7 @@ export class SettingsService {
 
   async createProvider(input: CreateProviderRequest): Promise<ProviderResponse> {
     try {
-      await assertLocality({ locality: input.locality, baseUrl: input.baseUrl });
+      await assertLocality(input);
     } catch (error) {
       throw new BadRequestException(error instanceof Error ? error.message : String(error));
     }

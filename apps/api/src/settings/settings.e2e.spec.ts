@@ -155,6 +155,17 @@ describe('providers', () => {
     expect(JSON.stringify(res.body)).toContain('public address');
   });
 
+  it('a local ollama provider needs no base URL; another local kind does', async () => {
+    const body = { name: 'ollama-default', kind: 'ollama', baseUrl: null, locality: 'local' };
+    await post('/api/settings/providers', body).expect(201);
+    const res = await post('/api/settings/providers', {
+      ...body,
+      name: 'openai-default',
+      kind: 'openai',
+    }).expect(400);
+    expect(JSON.stringify(res.body)).toContain('base URL');
+  });
+
   it('provider responses never include key values; apiKeyPresent reflects env', async () => {
     process.env['RT_PROVIDER_KEY_PRESENT_ONE'] = 'sk-secret-value-123';
     try {
