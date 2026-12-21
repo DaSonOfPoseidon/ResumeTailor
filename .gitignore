@@ -4,3 +4,4 @@ dist
 *.age
 coverage
 .angular
+.superpowers
