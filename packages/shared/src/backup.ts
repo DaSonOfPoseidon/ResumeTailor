@@ -6,6 +6,8 @@ export const BackupRunDetails = z.object({
   manifestSha256: z.string().optional(),
   error: z.string().optional(),
   counts: z.record(z.string(), z.number()).optional(),
+  // what record-drill.sh was told about a restore drill
+  note: z.string().optional(),
 });
 export type BackupRunDetails = z.infer<typeof BackupRunDetails>;
 

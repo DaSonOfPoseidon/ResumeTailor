@@ -62,7 +62,8 @@ describe('docker-compose.yml', () => {
       'wud.watch': 'false',
     });
     expect(web.labels).not.toHaveProperty('cloudflare-tunnel.access-bypass');
-    expect(web.labels!['monitoring.http.path']).toMatch(/^\/api\/health/);
+    // /api/health answers 503 until backups run, so it is switched on in .env
+    expect(web.labels!['monitoring.http.path']).toBe('${MONITORING_PATH:-/api/health/live}');
   });
 
   it('limits the memory of web, without swap', () => {

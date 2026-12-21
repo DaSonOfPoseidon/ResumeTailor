@@ -65,8 +65,8 @@ services:
       start_period: 60s
       start_interval: 2s
     labels:
-      # becomes /api/health once off-site backups run: until then that path answers 503
-      monitoring.http.path: '/api/health/live'
+      # /api/health, which also watches the backups, once they run: until then it answers 503
+      monitoring.http.path: ${MONITORING_PATH:-/api/health/live}
       wud.watch: 'false'
       cloudflare-tunnel.enable: 'true'
       cloudflare-tunnel.subdomain: 'resumetailor'
