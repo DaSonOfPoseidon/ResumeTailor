@@ -29,15 +29,38 @@ export const ApiKeyEnvName = z.string().refine(isAllowedKeyVar, {
   message: `must be one of ${KNOWN_KEY_VARS.join(', ')} or match ${CUSTOM_KEY_PATTERN}`,
 });
 
+// Postgres can't store NUL or an unpaired surrogate, and no name needs another control character
+const isPlainText = (value: string) => !/[\p{Cc}\p{Cs}]/u.test(value);
+const plainText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine(isPlainText, { message: 'must not contain control characters' });
+
+// Only a scheme, host and path. Credentials or a query could carry a key, which would then be stored and
+// returned; and the path of each call is added at the end.
+const isBareUrl = (value: string) => {
+  if (!URL.canParse(value)) {
+    return true; // z.url reports it
+  }
+  const { username, password, search, hash } = new URL(value);
+  return username === '' && password === '' && search === '' && hash === '' && isPlainText(value);
+};
+
 const optionalUrl = z
   .url({ protocol: /^https?$/ })
+  .refine(isBareUrl, {
+    message: 'must hold no credentials, query or fragment: name a key variable instead',
+  })
   .nullish()
   .transform((value) => value ?? null);
 
 // Strict, so a request that carries an `apiKey` value is refused rather than silently ignored
 export const CreateProviderRequest = z
   .strictObject({
-    name: z.string().trim().min(1).max(100),
+    name: plainText(100),
     kind: ProviderKind,
     baseUrl: optionalUrl,
     apiKeyEnv: ApiKeyEnvName.nullish().transform((value) => value ?? null),
@@ -63,6 +86,14 @@ export type ProviderResponse = z.infer<typeof ProviderResponse>;
 
 // Money is integer USD micros (1 USD = 1_000_000), as plain JSON numbers
 const micros = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+// what an integer column holds
+const count = z
+  .number()
+  .int()
+  .min(1)
+  .max(2 ** 31 - 1);
+// Postgres returns ids in lower case, and they are compared with those
+const id = z.uuid().toLowerCase();
 
 // Together these bound how long one task can take. The job that runs it must not expire before (QUEUE_OPTIONS
 // in apps/api/src/jobs/boss.ts).
@@ -72,13 +103,13 @@ export const MAX_FALLBACK_MODELS = 3;
 
 export const RevisionInput = z
   .strictObject({
-    modelId: z.string().trim().min(1),
+    modelId: plainText(200),
     structuredOutputMode: StructuredOutputMode,
     supportsSystemPrompt: z.boolean(),
-    contextTokens: z.number().int().min(1),
-    maxOutputTokens: z.number().int().min(1),
+    contextTokens: count,
+    maxOutputTokens: count,
     timeoutMs: z.number().int().min(1000).max(MAX_MODEL_TIMEOUT_MS),
-    maxConcurrency: z.number().int().min(1),
+    maxConcurrency: count,
     inputPriceMicrosPerMtok: micros,
     outputPriceMicrosPerMtok: micros,
     maxCostPerCallMicros: micros,
@@ -93,8 +124,8 @@ export const RevisionInput = z
 export type RevisionInput = z.infer<typeof RevisionInput>;
 
 export const CreateModelRequest = z.strictObject({
-  providerId: z.uuid(),
-  label: z.string().trim().min(1).max(100),
+  providerId: id,
+  label: plainText(100),
   revision: RevisionInput,
 });
 export type CreateModelRequest = z.infer<typeof CreateModelRequest>;
@@ -130,8 +161,8 @@ export const ModelResponse = z.object({
 export type ModelResponse = z.infer<typeof ModelResponse>;
 
 export const SetTaskModelRequest = z.strictObject({
-  modelConfigId: z.uuid(),
-  fallbackModelConfigIds: z.array(z.uuid()).max(MAX_FALLBACK_MODELS).default([]),
+  modelConfigId: id,
+  fallbackModelConfigIds: z.array(id).max(MAX_FALLBACK_MODELS).default([]),
 });
 export type SetTaskModelRequest = z.infer<typeof SetTaskModelRequest>;
 

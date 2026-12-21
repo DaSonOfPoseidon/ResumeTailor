@@ -364,6 +364,33 @@ describe('tasks', () => {
     }).expect(400);
     await patch(`/api/settings/models/${model.id}/retire`).expect(200);
     await put('/api/settings/tasks/connection_test', { modelConfigId: model.id }).expect(400);
+    // nor as a fallback, which would be skipped without a word
+    const active = await makeModel(provider.id);
+    const res = await put('/api/settings/tasks/connection_test', {
+      modelConfigId: active.id,
+      fallbackModelConfigIds: [model.id],
+    }).expect(400);
+    expect(JSON.stringify(res.body)).toContain(model.label);
+  });
+
+  it('takes ids in upper case', async () => {
+    const provider = await makeProvider();
+    const primary = await makeModel(provider.id.toUpperCase());
+    const fallback = await makeModel(provider.id);
+
+    const res = await put('/api/settings/tasks/connection_test', {
+      modelConfigId: primary.id.toUpperCase(),
+      fallbackModelConfigIds: [fallback.id.toUpperCase()],
+    }).expect(200);
+
+    expect(res.body).toMatchObject({
+      modelConfigId: primary.id,
+      fallbackModelConfigIds: [fallback.id],
+    });
+    await put('/api/settings/tasks/connection_test', {
+      modelConfigId: primary.id,
+      fallbackModelConfigIds: [primary.id.toUpperCase()],
+    }).expect(400);
   });
 });
 
@@ -574,6 +601,26 @@ describe('budgets', () => {
     expect(
       (res.body as { modelConfigId: string }[]).find((b) => b.modelConfigId === model.id),
     ).toMatchObject({ limitMicros: null, spentMicros: 3_000_000 });
+  });
+
+  it('a model whose budget was removed still shows what it spent or reserved this month', async () => {
+    const provider = await makeProvider();
+    const spent = await makeModel(provider.id);
+    const reserved = await makeModel(provider.id);
+    const idle = await makeModel(provider.id);
+    await admin.query(
+      `INSERT INTO model_budget (model_config_id, period, limit_micros, spent_micros, reserved_micros)
+       VALUES ($1, $4, 9, 5, 0), ($2, $4, 9, 0, 6), ($3, $4, 9, 0, 0)`,
+      [spent.id, reserved.id, idle.id, currentPeriod(new Date())],
+    );
+
+    const { body } = await get('/api/settings/budgets').expect(200);
+
+    const of = (id: string) =>
+      (body as { modelConfigId: string }[]).find((b) => b.modelConfigId === id);
+    expect(of(spent.id)).toMatchObject({ limitMicros: null, spentMicros: 5, reservedMicros: 0 });
+    expect(of(reserved.id)).toMatchObject({ limitMicros: null, spentMicros: 0, reservedMicros: 6 });
+    expect(of(idle.id)).toBeUndefined();
   });
 
   it('a model with a budget but no row yet shows its limit and zero spending', async () => {

@@ -10,6 +10,9 @@ const HOUR_MS = 3_600_000;
 const BACKUP_MAX_AGE_MS = 36 * HOUR_MS;
 const VERIFY_MAX_AGE_MS = 8 * 24 * HOUR_MS;
 
+// a database that doesn't answer by then counts as down, before the monitor gives up waiting itself
+const QUERY_TIMEOUT_MS = 3_000;
+
 type Status = { status: 'ok' };
 
 // Health endpoints need no Access token: they return no data beyond the status
@@ -17,6 +20,8 @@ type Status = { status: 'ok' };
 @Controller('health')
 export class HealthController {
   private readonly logger = new Logger(HealthController.name);
+  // the check that is running, shared by all requests: a stuck database must not use up the pool's connections
+  private pending: Promise<string | null> | undefined;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -44,10 +49,22 @@ export class HealthController {
     if (this.runtime.started !== true) {
       return 'job runtime (pg-boss) is not started';
     }
+    this.pending ??= this.backupProblem(new Date()).finally(() => {
+      this.pending = undefined;
+    });
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<string>((resolve) => {
+      timer = setTimeout(
+        () => resolve(`the database gave no answer in ${QUERY_TIMEOUT_MS} ms`),
+        QUERY_TIMEOUT_MS,
+      );
+    });
     try {
-      return await this.backupProblem(new Date());
+      return await Promise.race([this.pending, timeout]);
     } catch (error) {
       return `database query failed: ${error instanceof Error ? error.message : 'unknown error'}`;
+    } finally {
+      clearTimeout(timer);
     }
   }
 

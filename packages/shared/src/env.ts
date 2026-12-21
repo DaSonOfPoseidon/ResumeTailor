@@ -58,7 +58,8 @@ export const EnvSchema = z
     NODE_ENV: z.enum(['development', 'test', 'production']),
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     DATABASE_URL: databaseUrl,
-    APP_ORIGIN: z.url(),
+    // another scheme has no origin a browser would send
+    APP_ORIGIN: z.url({ protocol: /^https?$/ }),
     CF_ACCESS_TEAM_DOMAIN: z.string().min(1),
     CF_ACCESS_AUD: z.string().min(1),
     ALLOWED_EMAILS: emailList,

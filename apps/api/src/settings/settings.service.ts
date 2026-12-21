@@ -339,15 +339,16 @@ export class SettingsService {
       throw new BadRequestException('A model can appear only once in a task chain');
     }
     const found = await this.db
-      .select({ id: modelConfig.id, status: modelConfig.status })
+      .select({ id: modelConfig.id, label: modelConfig.label, status: modelConfig.status })
       .from(modelConfig)
       .where(inArray(modelConfig.id, ids));
     const unknown = ids.find((id) => !found.some((row) => row.id === id));
     if (unknown !== undefined) {
       throw new BadRequestException(`Unknown model ${unknown}`);
     }
-    if (found.find((row) => row.id === input.modelConfigId)?.status !== 'active') {
-      throw new BadRequestException('The primary model is retired');
+    const retired = found.find((row) => row.status !== 'active');
+    if (retired !== undefined) {
+      throw new BadRequestException(`The model "${retired.label}" is retired`);
     }
     await this.db
       .insert(taskModel)
@@ -398,7 +399,8 @@ export class SettingsService {
   // ---- budgets and backups
 
   // The current UTC month per model: the limit, what is spent and reserved, and the calls whose billing
-  // is unknown. A model with a budget but no row yet shows its limit and zero spending.
+  // is unknown. A model with a budget but no row yet shows its limit and zero spending;
+  // one without a budget is listed only if there is something to show.
   async budgets(now: Date = new Date()): Promise<BudgetResponse[]> {
     const period = currentPeriod(now);
     const monthStart = new Date(`${period}-01T00:00:00Z`);
@@ -421,7 +423,9 @@ export class SettingsService {
       // the current revision's budget wins: removing it leaves a stale row that no longer limits anything
       const limit = revision ? revision.monthlyBudgetMicros : (budget?.limitMicros ?? null);
       const calls = callsByModel.get(config.id) ?? 0;
-      if (limit === null && calls === 0) {
+      const spent = budget?.spentMicros ?? 0n;
+      const reserved = budget?.reservedMicros ?? 0n;
+      if (limit === null && calls === 0 && spent === 0n && reserved === 0n) {
         return [];
       }
       return [
@@ -430,8 +434,8 @@ export class SettingsService {
           label: config.label,
           period,
           limitMicros: limit === null ? null : Number(limit),
-          spentMicros: Number(budget?.spentMicros ?? 0n),
-          reservedMicros: Number(budget?.reservedMicros ?? 0n),
+          spentMicros: Number(spent),
+          reservedMicros: Number(reserved),
           possiblyBilledCalls: calls,
         },
       ];

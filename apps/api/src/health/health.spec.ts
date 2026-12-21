@@ -50,6 +50,29 @@ describe('GET /api/health', () => {
     await health().expect(503, { status: 'degraded' });
   });
 
+  it('503 while the database does not answer, with one query waiting however often it is asked', async () => {
+    await run('backup', 'succeeded', HOUR);
+    await run('verify', 'succeeded', DAY);
+    const blocker = await admin.connect();
+    try {
+      await blocker.query('BEGIN; LOCK TABLE backup_run IN ACCESS EXCLUSIVE MODE');
+
+      await Promise.all(
+        Array.from({ length: 12 }, () => health().expect(503, { status: 'degraded' })),
+      );
+
+      const { rows } = await admin.query(
+        `SELECT count(*)::int AS waiting FROM pg_stat_activity
+         WHERE wait_event_type = 'Lock' AND query LIKE '%backup_run%'`,
+      );
+      expect(rows).toEqual([{ waiting: 1 }]);
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+    }
+    await health().expect(200);
+  }, 15_000);
+
   it('200 with a backup 1h ago and verify 2 days ago', async () => {
     await run('backup', 'succeeded', HOUR);
     await run('verify', 'succeeded', 2 * DAY);
