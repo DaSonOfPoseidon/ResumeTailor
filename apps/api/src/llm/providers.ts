@@ -5,6 +5,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import type { LanguageModel } from 'ai';
 import { createOllama } from 'ollama-ai-provider-v2';
+import { Agent, fetch as undiciFetch } from 'undici';
 import type { Env } from '../config/env.js';
 import type { modelConfigRevision, modelProvider } from '../db/schema/models.js';
 import { readProviderKey } from './api-key.js';
@@ -12,6 +13,12 @@ import { MissingApiKeyError, PermanentTaskError } from './errors.js';
 
 export type ModelProviderRow = typeof modelProvider.$inferSelect;
 export type ModelConfigRevisionRow = typeof modelConfigRevision.$inferSelect;
+
+// Node's fetch gives up when the first byte of an answer takes 300 s, and a non-streaming call sends none
+// until the model is done. Here only the revision's `timeoutMs` ends a call (the abort signal in run-task.ts).
+const dispatcher = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
+const patientFetch = ((input: string, init?: object) =>
+  undiciFetch(input, { ...init, dispatcher })) as unknown as typeof globalThis.fetch;
 
 // The Ollama client wants the API root, which ends in /api; settings store the host URL
 function ollamaBaseUrl(baseUrl: string): string {
@@ -82,15 +89,18 @@ export function createLanguageModel(
   env: Env,
 ): LanguageModel {
   const baseURL = provider.baseUrl ?? undefined;
+  const fetch = patientFetch;
   switch (provider.kind) {
     case 'anthropic':
-      return createAnthropic({ apiKey: readApiKey(provider, env, true), baseURL })(rev.modelId);
+      return createAnthropic({ apiKey: readApiKey(provider, env, true), baseURL, fetch })(
+        rev.modelId,
+      );
     case 'openai':
-      return createOpenAI({ apiKey: readApiKey(provider, env, true), baseURL })(rev.modelId);
+      return createOpenAI({ apiKey: readApiKey(provider, env, true), baseURL, fetch })(rev.modelId);
     case 'google':
-      return createGoogle({ apiKey: readApiKey(provider, env, true), baseURL })(rev.modelId);
+      return createGoogle({ apiKey: readApiKey(provider, env, true), baseURL, fetch })(rev.modelId);
     case 'openrouter':
-      return createOpenRouter({ apiKey: readApiKey(provider, env, true), baseURL }).chat(
+      return createOpenRouter({ apiKey: readApiKey(provider, env, true), baseURL, fetch }).chat(
         rev.modelId,
       );
     case 'ollama': {
@@ -98,6 +108,7 @@ export function createLanguageModel(
       const apiKey = readApiKey(provider, env, false);
       return createOllama({
         baseURL: baseURL === undefined ? undefined : ollamaBaseUrl(baseURL),
+        fetch,
         ...(apiKey !== undefined && { headers: { Authorization: `Bearer ${apiKey}` } }),
       })(rev.modelId);
     }
@@ -108,6 +119,7 @@ export function createLanguageModel(
       return createOpenAICompatible({
         name: provider.name,
         baseURL,
+        fetch,
         apiKey: readApiKey(provider, env, false),
         supportsStructuredOutputs: rev.structuredOutputMode === 'native_schema',
       })(rev.modelId);

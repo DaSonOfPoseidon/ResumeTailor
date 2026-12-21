@@ -65,4 +65,4 @@ new class.
   word that differs by one mark. Found by the gate in the model layer branch (`apps/api/src/llm/redact.ts`).
 - **A deadline shorter than the work it covers.** A job expires while the longest work it may legitimately do is still
   running, and is run and paid for again. Bound every part of the work in its schema, and test the deadline against the
-  product of those bounds. Found by the gate in the model layer branch (`apps/api/src/jobs/boss.ts`).
+  product of those bounds. Look for limits nobody set, too: Node's `fetch` waits only 300 s for an answer. Found by the gate in the model layer branch (`apps/api/src/jobs/boss.ts`).

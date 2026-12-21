@@ -1,3 +1,7 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { generateText } from 'ai';
+import { Agent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import type { Env } from '../config/env.js';
 import { PermanentTaskError } from './errors.js';
 import {
@@ -173,4 +177,50 @@ describe('createLanguageModel', () => {
       createLanguageModel(provider({ kind: 'openai_compatible' }), revision('native_schema'), env),
     ).toThrow(/base URL/);
   });
+});
+
+describe('a slow provider', () => {
+  const kinds = [
+    ['anthropic', 'ANTHROPIC_API_KEY'],
+    ['openai', 'OPENAI_API_KEY'],
+    ['google', 'GOOGLE_GENERATIVE_AI_API_KEY'],
+    ['openrouter', 'OPENROUTER_API_KEY'],
+    ['ollama', null],
+    ['openai_compatible', null],
+  ] as const;
+
+  it.each(kinds)(
+    "%s: only the revision's timeout ends a call, not the HTTP client's",
+    async (kind, apiKeyEnv) => {
+      // stands in for Node's own limit of 300 s on the wait for an answer
+      const before = getGlobalDispatcher();
+      setGlobalDispatcher(new Agent({ headersTimeout: 500, bodyTimeout: 500 }));
+      const server = createServer((_req, res) => {
+        setTimeout(() => {
+          res.statusCode = 418;
+          res.end('{}');
+        }, 3_000);
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      try {
+        const { port } = server.address() as AddressInfo;
+        const model = createLanguageModel(
+          provider({ kind, apiKeyEnv, baseUrl: `http://127.0.0.1:${port}` }),
+          revision('prompted'),
+          env,
+        );
+
+        const error = await generateText({ model, prompt: 'hi', maxRetries: 0 }).catch(
+          (e: unknown) => e,
+        );
+
+        // the server's own answer arrived
+        expect(error).toMatchObject({ statusCode: 418 });
+      } finally {
+        setGlobalDispatcher(before);
+        server.close();
+      }
+    },
+    15_000,
+  );
 });
