@@ -6,7 +6,7 @@ import { Pool } from 'pg';
 
 import { createDb, type Db } from '../db/client.js';
 import { aiCall } from '../db/schema/llm.js';
-import { modelConfig, modelBudget, taskModel } from '../db/schema/models.js';
+import { modelConfig, modelBudget, modelProvider, taskModel } from '../db/schema/models.js';
 import { jobStep, workflowRun } from '../db/schema/workflow.js';
 import { createBoss } from '../jobs/boss.js';
 import { registerWorkflow } from '../jobs/step-registry.js';
@@ -269,7 +269,7 @@ describe('runTask fallback chain', () => {
     });
   });
 
-  it('with approvedExternalModelConfigId the external fallback runs', async () => {
+  it('with its config approved, the external fallback runs', async () => {
     const task = uniqueTask();
     const external = working();
     const { seeded, deps } = await seedChain(task.name, [
@@ -281,7 +281,7 @@ describe('runTask fallback chain', () => {
       deps,
       task,
       { echo: 'hi' },
-      { approvedExternalModelConfigId: seeded[1]!.configId },
+      { approvedExternalModelConfigIds: [seeded[1]!.configId] },
     );
 
     expect(result.output).toEqual({ ok: true, echo: 'hi' });
@@ -302,7 +302,7 @@ describe('runTask fallback chain', () => {
       deps,
       task,
       { echo: 'hi' },
-      { approvedExternalModelConfigId: seeded[1]!.configId },
+      { approvedExternalModelConfigIds: [seeded[1]!.configId] },
     ).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(AwaitingUserError);
@@ -317,10 +317,60 @@ describe('runTask fallback chain', () => {
       deps,
       task,
       { echo: 'hi' },
-      { approvedExternalModelConfigId: seeded[0]!.configId },
+      { approvedExternalModelConfigIds: [seeded[0]!.configId] },
     ).catch((e: unknown) => e);
     expect(stranger).toBeInstanceOf(AwaitingUserError);
     expect(second.doGenerateCalls).toHaveLength(0);
+  });
+
+  it('two approved external models are tried in turn, without asking again', async () => {
+    const task = uniqueTask();
+    const second = working();
+    const { seeded, deps } = await seedChain(task.name, [
+      { locality: 'local', model: failing(503) },
+      { locality: 'external', model: failing(503) },
+      { locality: 'external', model: second },
+    ]);
+
+    const result = await runTask(
+      deps,
+      task,
+      { echo: 'hi' },
+      { approvedExternalModelConfigIds: [seeded[1]!.configId, seeded[2]!.configId] },
+    );
+
+    expect(result.output).toEqual({ ok: true, echo: 'hi' });
+    expect(second.doGenerateCalls).toHaveLength(1);
+  });
+
+  it('a local host that no longer resolves moves on to the local fallback', async () => {
+    const task = uniqueTask();
+    const primary = working();
+    const fallback = working();
+    const { deps, seeded } = await seedChain(task.name, [
+      { locality: 'local', model: primary },
+      { locality: 'local', model: fallback },
+    ]);
+    const providerOf = db
+      .select({ id: modelConfig.providerId })
+      .from(modelConfig)
+      .where(eq(modelConfig.id, seeded[0]!.configId));
+    await db
+      .update(modelProvider)
+      .set({ baseUrl: 'http://gone.lan:11434/v1' })
+      .where(eq(modelProvider.id, providerOf));
+    const resolveHost = async (host: string) => {
+      if (host === 'gone.lan') {
+        throw Object.assign(new Error('getaddrinfo ENOTFOUND gone.lan'), { code: 'ENOTFOUND' });
+      }
+      return ['127.0.0.1'];
+    };
+
+    const result = await runTask({ ...deps, resolveHost }, task, { echo: 'hi' });
+
+    expect(result.output).toEqual({ ok: true, echo: 'hi' });
+    expect(primary.doGenerateCalls).toHaveLength(0);
+    expect(fallback.doGenerateCalls).toHaveLength(1);
   });
 
   it('external primary -> external fallback is automatic', async () => {
@@ -372,7 +422,7 @@ describe('the approval through the workflow', { timeout: 60_000 }, () => {
               {
                 stepId: ctx.stepId,
                 signal: ctx.signal,
-                approvedExternalModelConfigId: ctx.approvedExternalModelConfigId,
+                approvedExternalModelConfigIds: ctx.approvedExternalModelConfigIds,
               },
             )
           ).output,
@@ -398,7 +448,7 @@ describe('the approval through the workflow', { timeout: 60_000 }, () => {
       expect(external.doGenerateCalls).toHaveLength(0);
       // the approval is stored on the step, per step
       let [step] = await db.select().from(jobStep).where(eq(jobStep.workflowRunId, runId));
-      expect(step?.approvedExternalModelConfigId).toBeNull();
+      expect(step?.approvedExternalModelConfigIds).toEqual([]);
 
       await service.resumeRun(runId, { approveExternalModelConfigId: seeded[1]!.configId });
       await waitForRun(runId, 'succeeded');
@@ -408,7 +458,7 @@ describe('the approval through the workflow', { timeout: 60_000 }, () => {
       expect(step).toMatchObject({
         status: 'done',
         output: { ok: true, echo: 'hi' },
-        approvedExternalModelConfigId: seeded[1]!.configId,
+        approvedExternalModelConfigIds: [seeded[1]!.configId],
       });
     } finally {
       await boss.stop({ graceful: false });

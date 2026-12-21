@@ -8,6 +8,7 @@ import {
 import type { PgBoss } from 'pg-boss';
 import { ENV, loadEnv, type Env } from '../config/env.js';
 import { createDb, type Db } from '../db/client.js';
+import { markOrphanedCalls } from '../llm/run-task.js';
 import { createBoss } from './boss.js';
 import { WorkflowService } from './workflow.service.js';
 
@@ -31,6 +32,7 @@ export class JobsRuntime implements OnApplicationBootstrap, OnApplicationShutdow
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
+    await markOrphanedCalls(this.pg.db);
     await this.boss.start();
     await this.workflows.start();
     this.started = true;

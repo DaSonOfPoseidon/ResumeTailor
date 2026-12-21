@@ -224,6 +224,61 @@ describe('redactContacts', () => {
     );
   });
 
+  it.each(['JANE M. DOE', 'DOE, JANE', 'Doe, Jane', 'Jane M. Doe', 'JANE\nDOE'])(
+    'redacts the name written as "%s", and restores it as it was written',
+    (written) => {
+      const { text, map } = redactContacts(`Resume of ${written} (2026)`, info);
+
+      expect(leaks(text)).toEqual([]);
+      // the contiguous full name restores to the user's own spelling; its parts restore as written
+      if (!/^jane\s+doe$/i.test(written)) {
+        expect(restoreContacts(text, map)).toBe(`Resume of ${written} (2026)`);
+      }
+    },
+  );
+
+  it('redacts the parts of a name stored in one case and written in another', () => {
+    expect(redactContacts('Doe, Jane', { name: 'JANE DOE' }).text).not.toMatch(/jane|doe/i);
+    expect(redactContacts('Doe, Jane', { name: 'jane doe' }).text).not.toMatch(/jane|doe/i);
+  });
+
+  it('redacts an accented name written without its accents, or with combining ones', () => {
+    const jose: ContactInfo = { name: 'Jos\u00e9 N\u00fa\u00f1ez' };
+
+    for (const written of ['NUNEZ, JOSE', 'Nunez, Jose', 'N\u00da\u00d1EZ, JOS\u00c9']) {
+      for (const form of ['NFC', 'NFD'] as const) {
+        const { text } = redactContacts(`By ${written.normalize(form)}.`, jose);
+        expect(text).toMatch(/^By \[\[CONTACT_NAME_PART_\d\]\], \[\[CONTACT_NAME_PART_\d\]\]\.$/);
+      }
+    }
+  });
+
+  it('ignores punctuation around a name part', () => {
+    expect(redactContacts('DOE, Jane', { name: 'Jane Doe, PhD' }).text).not.toMatch(/jane|doe/i);
+  });
+
+  it.each([
+    ['+44 20 7946 0958', '020 7946 0958'],
+    ['+44 20 7946 0958', '(020) 7946 0958'],
+    ['+44 20 7946 0958', '0044 20 7946 0958'],
+    ['+44 20 7946 0958', '+44 (0)20 7946 0958'],
+    ['+44 20 7946 0958', '442079460958'],
+    ['+49 30 901820', '030 901820'],
+    ['+33 1 42 68 53 00', '01 42 68 53 00'],
+  ])('the known phone %s written as "%s" is redacted', (phone, written) => {
+    const { text } = redactContacts(`Call ${written} today`, { phones: [phone] });
+
+    expect(text).toBe('Call [[CONTACT_PHONE_1]] today');
+  });
+
+  it('does not take a known phone for part of a longer number', () => {
+    const { text } = redactContacts('Order 99020794609581 shipped', {
+      phones: ['+44 20 7946 0958'],
+    });
+
+    expect(text).toBe('Order 99020794609581 shipped');
+  });
+
   it('does not treat a name as a word part: "Doerr" and "Janet" survive', () => {
     const { text } = redactContacts('Janet Doerr met Jane.', info);
 
@@ -574,7 +629,7 @@ describe('runTask redaction', () => {
       deps,
       task,
       { echo: RESUME },
-      { redaction: info, approvedExternalModelConfigId: external.configId, bypassCache: true },
+      { redaction: info, approvedExternalModelConfigIds: [external.configId], bypassCache: true },
     );
     expect(leaks(received(fallback))).toEqual([]);
     expect((reason as { preview: { prompt: string } }).preview.prompt).toBe(userText(fallback));

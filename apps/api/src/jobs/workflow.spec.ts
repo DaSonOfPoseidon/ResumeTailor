@@ -5,8 +5,12 @@ import { Pool } from 'pg';
 import type { PgBoss } from 'pg-boss';
 import { ENV } from '../config/env.js';
 import { createDb, type Db } from '../db/client.js';
+import { aiCall } from '../db/schema/llm.js';
+import { modelBudget } from '../db/schema/models.js';
 import { jobStep, workflowRun } from '../db/schema/workflow.js';
+import { preflight } from '../llm/budget.js';
 import { AwaitingUserError, PermanentTaskError } from '../llm/errors.js';
+import { seedModel } from '../../test/support/llm.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { createBoss, QUEUES } from './boss.js';
 import { JobsModule, JobsRuntime } from './jobs.module.js';
@@ -467,14 +471,14 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
   }, 60_000);
 
   it('resumeRun continues from the parked step', async () => {
-    const approved = randomUUID();
-    const seen: (string | null)[] = [];
+    const [first, second] = [randomUUID(), randomUUID()];
+    const seen: string[][] = [];
     const a = vi.fn(async () => 'out-a');
     const name = register({
       a,
       b: async (ctx) => {
-        seen.push(ctx.approvedExternalModelConfigId);
-        if (!ctx.approvedExternalModelConfigId) {
+        seen.push(ctx.approvedExternalModelConfigIds);
+        if (ctx.approvedExternalModelConfigIds.length < 2) {
           throw new AwaitingUserError({ kind: 'permanent_error', message: 'approve me' });
         }
         return 'out-b';
@@ -484,10 +488,18 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     const runId = await service.startRun(name, null);
     await waitForRun(db, runId, 'awaiting_user');
 
-    await service.resumeRun(runId, { approveExternalModelConfigId: approved });
+    await service.resumeRun(runId, { approveExternalModelConfigId: first });
+    await waitFor(() => seen.length === 2, 'the second attempt');
+    await waitForRun(db, runId, 'awaiting_user');
+    // approving the same model again adds nothing
+    await service.resumeRun(runId, { approveExternalModelConfigId: first });
+    await waitFor(() => seen.length === 3, 'the third attempt');
+    await waitForRun(db, runId, 'awaiting_user');
+    // a second approval adds to the first instead of replacing it
+    await service.resumeRun(runId, { approveExternalModelConfigId: second });
     await waitForRun(db, runId, 'succeeded');
 
-    expect(seen).toEqual([null, approved]);
+    expect(seen).toEqual([[], [first], [first], [first, second]]);
     expect(a).toHaveBeenCalledTimes(1);
     const run = await runOf(db, runId);
     expect(run?.awaiting).toBeNull();
@@ -505,7 +517,7 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
 
     expect((await runOf(db, runId))?.status).toBe('succeeded');
     const steps = await stepsOf(db, runId);
-    expect(steps.every((step) => step.approvedExternalModelConfigId === null)).toBe(true);
+    expect(steps.every((step) => step.approvedExternalModelConfigIds.length === 0)).toBe(true);
   });
 
   it('PermanentTaskError fails the step and the run without retries', async () => {
@@ -547,6 +559,69 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     expect(steps[1]?.error).toMatchObject({ kind: 'transient' });
     expect(steps[1]?.error?.message).toContain('model unreachable');
   }, 90_000);
+
+  it('settles a call left open by the last attempt, and one left open when the run is cancelled', async () => {
+    const { db, pool } = createDb(testDb.urls.rt_app);
+    try {
+      const { revision, configId } = await seedModel(db, `workflow_calls_${randomUUID()}`);
+      // what a worker that died mid-call leaves behind: a started call and its reservation
+      const leaveOpen = async (stepId: string) => {
+        const { budgetId, estimate } = await preflight(db, revision, 'hello');
+        await db.insert(aiCall).values({
+          jobStepId: stepId,
+          taskName: 'workflow_calls',
+          modelConfigRevisionId: revision.id,
+          attempt: 1,
+          outcome: 'started',
+          budgetId,
+          reservedMicros: estimate,
+        });
+        return estimate;
+      };
+      const outcomes = async (stepId: string) =>
+        (await db.select().from(aiCall).where(eq(aiCall.jobStepId, stepId))).map((r) => r.outcome);
+      let spent = 0n;
+      const failing = register({
+        b: async (ctx) => {
+          spent += await leaveOpen(ctx.stepId);
+          throw new Error('worker lost');
+        },
+      });
+      const entered = deferred<void>();
+      const hanging = register({
+        b: async (ctx) => {
+          spent += await leaveOpen(ctx.stepId);
+          entered.resolve();
+          await new Promise((resolve) => ctx.signal.addEventListener('abort', resolve));
+          throw new Error('aborted');
+        },
+      });
+      const { service } = await startEngine({ ...FAST, retryLimit: 0 });
+
+      const failedRun = await service.startRun(failing, null);
+      await waitForRun(db, failedRun, 'failed');
+      const failedStep = (await stepsOf(db, failedRun))[1]!;
+      await waitFor(
+        async () => (await outcomes(failedStep.id))[0] === 'possibly_billed',
+        'the call of the failed run to be settled',
+        5_000,
+      );
+
+      const cancelledRun = await service.startRun(hanging, null);
+      await entered.promise;
+      await service.cancelRun(cancelledRun);
+      const cancelledStep = (await stepsOf(db, cancelledRun))[1]!;
+      expect(await outcomes(cancelledStep.id)).toEqual(['possibly_billed']);
+
+      const [budget] = await db
+        .select()
+        .from(modelBudget)
+        .where(eq(modelBudget.modelConfigId, configId));
+      expect(budget).toMatchObject({ reservedMicros: 0n, spentMicros: spent });
+    } finally {
+      await pool.end();
+    }
+  }, 60_000);
 
   it('startRun rolls back the job if the transaction fails', async () => {
     const name = register();

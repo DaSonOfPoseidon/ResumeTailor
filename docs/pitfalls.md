@@ -15,3 +15,23 @@ new class.
   the copy, so changing the setting has no effect. Check against the setting in use and keep the copy as a record only.
   Found by the gate in the model layer branch (`reserve` in `apps/api/src/llm/budget.ts` checked the limit stored when
   the month began).
+- **A detail matched only the way it is stored.** Redaction looks for the stored form of a contact detail, but resumes
+  write it differently: "DOE, JANE", a name without its accents, a national phone number with its leading 0. For every
+  known value, test the forms people and PDFs use. Found by the gate in the model layer branch
+  (`apps/api/src/llm/redact.ts`).
+- **A failed call charged wrongly.** Whether a failed model call costs money depends on how far it got: never connected or
+  refused with an HTTP error (nothing), answered but unusable (its real tokens), cut off or unknown (the reservation).
+  Check each case, an empty reply and an unreadable 200 included, and count everything the request sends, the schema
+  too. Found by the gate in the model layer branch (`apps/api/src/llm/run-task.ts`).
+- **An error that skips the fallback.** An outage is thrown past the code that would try the next model, or is classed as
+  permanent. Check that every passing failure, DNS lookups and empty replies included, reaches the chain. Found by the
+  gate in the model layer branch (`runEntry` in `apps/api/src/llm/run-task.ts`).
+- **One slot for something there can be several of.** A second approval overwrote the first, so the user was asked for the
+  two in turn forever. When a loop can ask for more than one, store them all. Found by the gate in the model layer branch
+  (`job_step`'s approved external model).
+- **An option a library drops without an error.** The OpenAI-compatible provider ignored the output schema and only warned.
+  Check in the library's source, or by looking at the request, that what is passed is really sent. Found by the gate in
+  the model layer branch (`apps/api/src/llm/providers.ts`).
+- **Cleanup only on the retry path.** Work left open by a dead worker was closed when the step was picked up again, but not
+  when it was given up on, cancelled, or belonged to no step. List every way the work can end and clean up in each.
+  Found by the gate in the model layer branch (`apps/api/src/jobs/workflow.service.ts`).

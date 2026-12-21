@@ -1,7 +1,8 @@
 import { lookup } from 'node:dns/promises';
 import ipaddr from 'ipaddr.js';
-import type { Locality } from '@resumetailor/shared';
+import type { Locality, ProviderKind } from '@resumetailor/shared';
 
+type LocalityTarget = { kind?: ProviderKind; locality: Locality; baseUrl: string | null };
 export type ResolveHost = (host: string) => Promise<string[]>;
 
 const resolveWithDns: ResolveHost = async (host) => {
@@ -39,10 +40,14 @@ function isPublic(address: string): boolean {
 // A provider marked `local` must really be on this machine or network: its base URL host may not
 // resolve to a public address (a single public answer among private ones is enough to refuse it).
 export async function assertLocality(
-  provider: { locality: Locality; baseUrl: string | null },
+  provider: LocalityTarget,
   resolve: ResolveHost = resolveWithDns,
 ): Promise<void> {
   if (provider.locality === 'external') {
+    return;
+  }
+  // without a base URL the Ollama client talks to its default, 127.0.0.1
+  if (provider.kind === 'ollama' && provider.baseUrl === null) {
     return;
   }
   if (provider.baseUrl === null || !URL.canParse(provider.baseUrl)) {
@@ -68,16 +73,17 @@ const passedAt = new Map<string, number>();
 
 // The check a call makes just before it sends anything: a host that was private when the provider
 // was saved may resolve elsewhere now (DNS rebinding, or an edited hosts file). A pass is remembered
-// for a minute per base URL so a burst of calls does one lookup; a failure is never remembered.
+// for a minute per provider kind and base URL, so a burst of calls does one lookup. A failure is never
+// remembered.
 export async function assertLocalityAtCall(
-  provider: { locality: Locality; baseUrl: string | null },
+  provider: LocalityTarget,
   resolve: ResolveHost = resolveWithDns,
   now: number = Date.now(),
 ): Promise<void> {
   if (provider.locality === 'external') {
     return;
   }
-  const key = provider.baseUrl ?? '';
+  const key = `${provider.kind ?? ''} ${provider.baseUrl ?? ''}`;
   const last = passedAt.get(key);
   if (last !== undefined && now - last < RECHECK_AFTER_MS) {
     return;

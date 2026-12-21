@@ -71,6 +71,20 @@ describe('createLanguageModel', () => {
     expect(model.config.url({ path: '/chat' })).toBe('http://localhost:11434/api/chat');
   });
 
+  it('sends the key an ollama provider names, and refuses to run when it is not set', () => {
+    const build = (apiKeyEnv: string | null) =>
+      createLanguageModel(
+        provider({ kind: 'ollama', baseUrl: 'http://localhost:11434', apiKeyEnv }),
+        revision('prompted'),
+        env,
+      ) as unknown as { config: { headers: () => Record<string, string> } };
+    expect(new Headers(build('OPENAI_API_KEY').config.headers()).get('authorization')).toBe(
+      'Bearer k-openai',
+    );
+    expect(new Headers(build(null).config.headers()).get('authorization')).toBeNull();
+    expect(() => build('RT_PROVIDER_KEY_NOT_SET')).toThrow(/not set/);
+  });
+
   it('sets supportsStructuredOutputs on an OpenAI-compatible model only for native_schema', () => {
     const build = (mode: ModelConfigRevisionRow['structuredOutputMode']) =>
       createLanguageModel(

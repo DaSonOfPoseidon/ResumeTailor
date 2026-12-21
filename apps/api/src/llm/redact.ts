@@ -50,6 +50,8 @@ const PLACEHOLDER = /\[\[CONTACT_[A-Z]+(?:_[A-Z]+)*(?:_\d+)?\]\]/gi;
 const MIN_URL_NAME_PART = 3;
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
 const ALNUM = /[\p{L}\p{N}]/u;
+// a letter may end in a combining accent
+const LETTER_END = /[\p{L}\p{N}\p{M}]/u;
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -64,7 +66,7 @@ function literal(value: string, ignoreCase = true): RegExp {
   const first = value.trim().at(0) ?? '';
   const last = value.trim().at(-1) ?? '';
   const before = ALNUM.test(first) ? '(?<![\\p{L}\\p{N}])' : '';
-  const after = ALNUM.test(last) ? '(?![\\p{L}\\p{N}])' : '';
+  const after = LETTER_END.test(last) ? '(?![\\p{L}\\p{N}\\p{M}])' : '';
   return new RegExp(`${before}${source}${after}`, ignoreCase ? 'giu' : 'gu');
 }
 
@@ -105,9 +107,38 @@ function isPersonalUrl(url: string, nameTokens: string[]): boolean {
   );
 }
 
-function phoneDigits(value: string): string {
+// A part of a name as people write it: as stored, in capitals or capitalised ("DOE, JANE" in a resume
+// header), with or without its accents, and with accents as separate characters (some PDFs). Never in
+// lower case, unless it is stored that way, so that "will" in a posting is not taken for the name "Will".
+function nameForms(part: string): string[] {
+  const composed = part.normalize('NFC');
+  const plain = part.normalize('NFD').replace(/\p{M}/gu, '');
+  const capitalised = (value: string) =>
+    value.toLowerCase().replace(/(?<!\p{L})\p{L}/gu, (letter) => letter.toUpperCase());
+  const forms = [composed, plain].flatMap((value) => [
+    value,
+    value.toUpperCase(),
+    capitalised(value),
+  ]);
+  return [...new Set([part, ...forms, ...forms.map((form) => form.normalize('NFD'))])];
+}
+
+// The digits of a known phone: the number inside its country, the country's calling code, and the prefix
+// ("0" in most of Europe) that calls from inside the country put in front
+type PhoneParts = { digits: string; callingCode: string; trunk: string };
+
+function phoneParts(value: string): PhoneParts {
   const parsed = parsePhoneNumberFromString(value, DEFAULT_COUNTRY);
-  return parsed?.nationalNumber ?? value.replace(/\D/g, '');
+  if (parsed === undefined) {
+    return { digits: value.replace(/\D/g, ''), callingCode: '', trunk: '' };
+  }
+  const digits = parsed.nationalNumber;
+  const national = parsed.formatNational().replace(/\D/g, '');
+  return {
+    digits,
+    callingCode: parsed.countryCallingCode,
+    trunk: national.endsWith(digits) ? national.slice(0, -digits.length) : '',
+  };
 }
 
 // The same number written differently has the same key
@@ -116,9 +147,24 @@ function phoneKey(value: string): string {
 }
 
 // A number that is not a valid one for its country (so the phone finder skips it) can still be a
-// known contact value: its digits, in order, with any punctuation or spacing between them
-function digitRegex(digits: string): RegExp {
-  return new RegExp(`(?<!\\d)${[...digits].join('[\\s().\\-\\u2013]*')}(?!\\d)`, 'g');
+// known contact value: its digits, in order, with any punctuation or spacing between them, after its
+// calling code ("+44", "0044", "+44 (0)"), its trunk prefix, or neither. The finder also takes a number
+// without a calling code for a US one, so this is what finds the national form of any other country's.
+function digitRegex({ digits, callingCode, trunk }: PhoneParts): RegExp {
+  const gap = '[\\s().\\-\\u2013]*';
+  const spaced = (value: string) => [...value].join(gap);
+  const trunkPrefix = trunk === '' ? '' : `\\(?${spaced(trunk)}${gap}`;
+  const prefixes = [
+    ...(callingCode === ''
+      ? []
+      : [
+          `\\+?(?:(?:00|011)${gap})?${spaced(callingCode)}${gap}` +
+            (trunkPrefix === '' ? '' : `(?:${trunkPrefix})?`),
+        ]),
+    ...(trunkPrefix === '' ? [] : [trunkPrefix]),
+  ];
+  const prefix = prefixes.length === 0 ? '' : `(?:${prefixes.join('|')})?`;
+  return new RegExp(`(?<!\\d)${prefix}${spaced(digits)}(?!\\d)`, 'g');
 }
 
 function normalizeSpaces(value: string): string {
@@ -174,11 +220,19 @@ export function createRedactor(info: ContactInfo | null) {
   const known: { kind: Kind; key: string; value: string; spans: (text: string) => Span[] }[] = [];
 
   const name = info?.name?.trim();
-  const nameParts = [...new Set((name ?? '').split(/\s+/).filter((part) => part.length >= 2))];
+  const nameParts = [
+    ...new Set(
+      (name ?? '')
+        .split(/\s+/)
+        // "Doe," in "Jane Doe, PhD" is the name part "Doe"
+        .map((part) => part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}\p{M}]+$/gu, ''))
+        .filter((part) => part.length >= 2),
+    ),
+  ];
   const nameTokens: string[] = [];
   if (name) {
-    // the whole name (any case), then each part on its own placeholder (exact case only, so that "will"
-    // in a posting is not taken for the name "Will")
+    // the whole name (any case), then each part on its own placeholder, in the forms names are written in.
+    // Each form has its own placeholder, so the text comes back as it was written.
     known.push({
       kind: 'NAME',
       key: 'name',
@@ -198,13 +252,15 @@ export function createRedactor(info: ContactInfo | null) {
         key: part,
         value: part,
         spans: (text) =>
-          matches(text, literal(part, false), (m) => ({
-            start: m.index,
-            end: m.index + m[0].length,
-            kind: 'NAME_PART',
-            key: part,
-            value: part,
-          })),
+          nameForms(part).flatMap((form) =>
+            matches(text, literal(form, false), (m) => ({
+              start: m.index,
+              end: m.index + m[0].length,
+              kind: 'NAME_PART',
+              key: form,
+              value: form,
+            })),
+          ),
       });
     }
     const words = name.toLowerCase().split(/\s+/);
@@ -232,15 +288,15 @@ export function createRedactor(info: ContactInfo | null) {
     }
   }
   for (const phone of info?.phones ?? []) {
-    const digits = phoneDigits(phone);
-    if (digits.length >= 7) {
+    const parts = phoneParts(phone);
+    if (parts.digits.length >= 7) {
       const key = phoneKey(phone);
       known.push({
         kind: 'PHONE',
         key,
         value: phone.trim(),
         spans: (text) =>
-          matches(text, digitRegex(digits), (m) => ({
+          matches(text, digitRegex(parts), (m) => ({
             start: m.index,
             end: m.index + m[0].length,
             kind: 'PHONE',
@@ -365,7 +421,7 @@ export function createRedactor(info: ContactInfo | null) {
 }
 
 // Replaces the contact details in one text with placeholders: the values in `info` (case-insensitively;
-// name parts exactly), any email, any phone number the phone library finds (US numbers without a
+// name parts as stored, capitalised or in capitals, with or without accents), any email, any phone number the phone library finds (US numbers without a
 // country code, and international ones), and URLs that are the applicant's: those in `info`, those on
 // profile sites such as LinkedIn and GitHub, and those whose host or path holds a part of the name.
 // Other URLs (the company's site, an application link) are left as they are. The same value always gets

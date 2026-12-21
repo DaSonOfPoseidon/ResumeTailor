@@ -1,6 +1,11 @@
-import { APICallError, NoObjectGeneratedError, TypeValidationError } from 'ai';
+import {
+  APICallError,
+  NoObjectGeneratedError,
+  NoOutputGeneratedError,
+  TypeValidationError,
+} from 'ai';
 import { z, ZodError } from 'zod';
-import { classifyError } from './errors.js';
+import { classifyError, isUnbilled } from './errors.js';
 
 const apiError = (statusCode: number | undefined, isRetryable = false) =>
   new APICallError({
@@ -23,6 +28,20 @@ describe('classifyError', () => {
   it('treats a retryable API error and a response-less one as transient', () => {
     expect(classifyError(apiError(418, true))).toBe('transient');
     expect(classifyError(apiError(undefined))).toBe('transient');
+  });
+
+  it('treats a success status whose body could not be read as transient', () => {
+    expect(classifyError(apiError(200))).toBe('transient');
+  });
+
+  it('treats an unreachable host as transient', () => {
+    for (const code of ['EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN']) {
+      expect(classifyError(Object.assign(new Error('x'), { code }))).toBe('transient');
+    }
+  });
+
+  it('treats a reply with no output at all as malformed', () => {
+    expect(classifyError(new NoOutputGeneratedError())).toBe('malformed');
   });
 
   it('treats network errors and timeouts as transient', () => {
@@ -66,5 +85,35 @@ describe('classifyError', () => {
     );
     expect(classifyError(new DOMException('aborted', 'AbortError'))).toBe('permanent');
     expect(classifyError(new Error('boom'))).toBe('permanent');
+  });
+});
+
+describe('isUnbilled', () => {
+  const connect = (code: string) =>
+    new APICallError({
+      message: 'Cannot connect to API',
+      url: 'http://x',
+      requestBodyValues: {},
+      cause: Object.assign(new Error('x'), { code }),
+    });
+
+  it.each([400, 401, 429, 500, 503])('an HTTP %i answer costs nothing', (status) => {
+    expect(isUnbilled(apiError(status))).toBe(true);
+  });
+
+  it.each(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT'])(
+    'a call that never connected (%s) costs nothing',
+    (code) => {
+      expect(isUnbilled(connect(code))).toBe(true);
+    },
+  );
+
+  // the request may have reached the provider, so the reservation is kept as spent
+  it('anything that may have been sent counts as billed', () => {
+    expect(isUnbilled(apiError(200))).toBe(false);
+    expect(isUnbilled(apiError(undefined))).toBe(false);
+    expect(isUnbilled(connect('ECONNRESET'))).toBe(false);
+    expect(isUnbilled(connect('ETIMEDOUT'))).toBe(false);
+    expect(isUnbilled(new DOMException('timed out', 'TimeoutError'))).toBe(false);
   });
 });

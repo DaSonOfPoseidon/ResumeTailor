@@ -11,10 +11,16 @@ import { modelBudget } from '../db/schema/models.js';
 import { seedModel, textReply } from '../../test/support/llm.js';
 import { testEnv } from '../../test/support/app.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
-import { preflight } from './budget.js';
+import { estimateTokens, preflight } from './budget.js';
 import { putCached } from './cache.js';
 import { MalformedOutputError, PermanentTaskError } from './errors.js';
-import { finishAiCall, markPossiblyBilled, runTask, type RunTaskDeps } from './run-task.js';
+import {
+  finishAiCall,
+  markOrphanedCalls,
+  markPossiblyBilled,
+  runTask,
+  type RunTaskDeps,
+} from './run-task.js';
 import { defineTask } from './tasks.js';
 import { connectionTestTask } from './tasks/connection-test.js';
 
@@ -515,5 +521,212 @@ describe('the task schema', () => {
 
     expect(result.output).toEqual({ ok: true, echo: 'hi' });
     expect(z.object({}).safeParse(result.output).success).toBe(true);
+  });
+});
+
+describe('what a failed call costs', () => {
+  const connectError = (code: string) =>
+    new APICallError({
+      message: 'Cannot connect to API',
+      url: 'http://x',
+      requestBodyValues: {},
+      cause: Object.assign(new Error(code), { code }),
+      isRetryable: true,
+    });
+
+  it('prompted: a reply that fails validation is charged for the tokens it used', async () => {
+    const task = uniqueTask();
+    const { configId } = await seedModel(db, task.name, {
+      revision: { structuredOutputMode: 'prompted', malformedRetries: 0 },
+    });
+    const model = new MockLanguageModelV4({
+      doGenerate: textReply('not json', { input: 10, output: 50 }),
+    });
+
+    await expect(runTask(deps(model), task, { echo: 'hi' })).rejects.toThrow(MalformedOutputError);
+
+    const [row] = await db.select().from(aiCall).where(eq(aiCall.taskName, task.name));
+    // 10 * 3 + 50 * 15 USD micros
+    expect(row).toMatchObject({
+      outcome: 'malformed',
+      inputTokens: 10,
+      outputTokens: 50,
+      costMicros: 780n,
+    });
+    expect(await budgetOf(configId)).toMatchObject({ reservedMicros: 0n, spentMicros: 780n });
+  });
+
+  it('an empty reply cut off at the token limit is malformed: charged for its tokens and retried', async () => {
+    const task = uniqueTask();
+    const { configId } = await seedModel(db, task.name);
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        {
+          ...textReply('', { input: 10, output: 4000 }),
+          content: [],
+          finishReason: { unified: 'length' as const, raw: undefined },
+        },
+        textReply(VALID, { input: 10, output: 50 }),
+      ],
+    });
+
+    const result = await runTask(deps(model), task, { echo: 'hi' });
+
+    const rows = await callsFor(result.aiCallIds);
+    expect(rows.map((row) => [row.outcome, row.outputTokens])).toEqual([
+      ['malformed', 4000],
+      ['succeeded', 50],
+    ]);
+    expect(await budgetOf(configId)).toMatchObject({ reservedMicros: 0n, spentMicros: 60_810n });
+  });
+
+  it('a 200 whose body could not be read keeps its reservation as spent, and is transient', async () => {
+    const task = uniqueTask();
+    const { configId } = await seedModel(db, task.name);
+    const failure = new APICallError({
+      message: 'Invalid JSON response',
+      url: 'http://x',
+      requestBodyValues: {},
+      statusCode: 200,
+    });
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw failure;
+      },
+    });
+
+    await expect(runTask(deps(model), task, { echo: 'hi' })).rejects.toBe(failure);
+
+    const [row] = await db.select().from(aiCall).where(eq(aiCall.taskName, task.name));
+    expect(row!.reservedMicros).toBeGreaterThan(0n);
+    expect(await budgetOf(configId)).toMatchObject({
+      reservedMicros: 0n,
+      spentMicros: row!.reservedMicros,
+    });
+  });
+
+  it('a refused connection costs nothing', async () => {
+    const task = uniqueTask();
+    const { configId } = await seedModel(db, task.name);
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw connectError('ECONNREFUSED');
+      },
+    });
+
+    await expect(runTask(deps(model), task, { echo: 'hi' })).rejects.toThrow(/Cannot connect/);
+
+    expect(await budgetOf(configId)).toMatchObject({ reservedMicros: 0n, spentMicros: 0n });
+  });
+
+  it('a call cancelled before it was sent costs nothing and never reaches the model', async () => {
+    const task = uniqueTask();
+    const { configId } = await seedModel(db, task.name);
+    const model = new MockLanguageModelV4({ doGenerate: textReply(VALID) });
+
+    await expect(
+      runTask(deps(model), task, { echo: 'hi' }, { signal: AbortSignal.abort() }),
+    ).rejects.toThrow(PermanentTaskError);
+
+    expect(model.doGenerateCalls).toHaveLength(0);
+    expect(await budgetOf(configId)).toMatchObject({ reservedMicros: 0n, spentMicros: 0n });
+  });
+
+  it('settles the calls that belong to no step and were left open by a crash, and no others', async () => {
+    const task = uniqueTask();
+    const { revision, configId } = await seedModel(db, task.name);
+    const values = [null, randomUUID()].map((jobStepId) => ({ jobStepId }));
+    const held = [];
+    for (const { jobStepId } of values) {
+      const { budgetId, estimate } = await preflight(db, revision, 'hello');
+      const [row] = await db
+        .insert(aiCall)
+        .values({
+          jobStepId,
+          taskName: task.name,
+          modelConfigRevisionId: revision.id,
+          attempt: 1,
+          outcome: 'started',
+          budgetId,
+          reservedMicros: estimate,
+        })
+        .returning();
+      held.push(row!);
+    }
+
+    await markOrphanedCalls(db);
+
+    const rows = await callsFor(held.map((row) => row.id));
+    const outcomes = new Map(rows.map((row) => [row.id, row.outcome]));
+    expect(held.map((row) => outcomes.get(row.id))).toEqual(['possibly_billed', 'started']);
+    expect(await budgetOf(configId)).toMatchObject({
+      reservedMicros: held[1]!.reservedMicros,
+      spentMicros: held[0]!.reservedMicros,
+    });
+  });
+});
+
+describe('the output schema', () => {
+  const bigTask = () => {
+    const task = uniqueTask();
+    const schema = task.schema.extend({
+      note: z.string().optional().describe('x'.repeat(9_000)),
+    });
+    return defineTask<{ echo: string }, typeof schema>({ ...task, schema });
+  };
+
+  it.each(['native_schema', 'tool_call'] as const)(
+    '%s: the schema sent beside the prompt counts towards the estimate',
+    async (structuredOutputMode) => {
+      const task = bigTask();
+      await seedModel(db, task.name, {
+        // room for the prompt, but not for the schema
+        revision: { structuredOutputMode, contextTokens: 6_000, maxOutputTokens: 4_000 },
+      });
+      const model = new MockLanguageModelV4({ doGenerate: textReply(VALID) });
+
+      await expect(runTask(deps(model), task, { echo: 'hi' })).rejects.toMatchObject({
+        reason: { kind: 'context_too_large' },
+      });
+      expect(model.doGenerateCalls).toHaveLength(0);
+    },
+  );
+
+  it('prompted: the schema is in the prompt, and is counted once', async () => {
+    const task = bigTask();
+    await seedModel(db, task.name, { revision: { structuredOutputMode: 'prompted' } });
+    const model = new MockLanguageModelV4({ doGenerate: textReply(VALID) });
+
+    const { aiCallIds } = await runTask(deps(model), task, { echo: 'hi' });
+
+    const [row] = await callsFor(aiCallIds);
+    const sent = JSON.stringify(model.doGenerateCalls[0]?.prompt);
+    // 3 USD per million input tokens, 4000 output tokens at 15 USD per million
+    expect(Number(row!.reservedMicros)).toBeLessThan(estimateTokens(sent) * 3 * 1.1 + 60_000);
+  });
+
+  // that provider package drops the schema outside native_schema and asks only for "a JSON object"
+  it('an OpenAI-compatible model in tool_call mode gets the schema in the prompt', async () => {
+    const task = uniqueTask();
+    await seedModel(db, task.name, { revision: { structuredOutputMode: 'tool_call' } });
+    const model = new MockLanguageModelV4({ doGenerate: textReply(VALID) });
+
+    await runTask(deps(model), task, { echo: 'hi' });
+
+    expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain('matches this JSON Schema');
+    expect(model.doGenerateCalls[0]?.responseFormat).toMatchObject({ type: 'json' });
+  });
+
+  it('a provider that sends the schema itself does not get it in the prompt too', async () => {
+    const task = uniqueTask();
+    await seedModel(db, task.name, {
+      provider: { kind: 'anthropic', locality: 'external', baseUrl: null, apiKeyEnv: 'KEY' },
+      revision: { structuredOutputMode: 'tool_call' },
+    });
+    const model = new MockLanguageModelV4({ doGenerate: textReply(VALID) });
+
+    await runTask(deps(model), task, { echo: 'hi' });
+
+    expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).not.toContain('JSON Schema');
   });
 });

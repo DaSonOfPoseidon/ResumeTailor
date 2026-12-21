@@ -44,6 +44,19 @@ function readApiKey(provider: ModelProviderRow, env: Env, needsKey: boolean): st
   return key;
 }
 
+// Whether the prompt must carry the output schema, because the request won't: in prompted mode nothing
+// sends it, and the OpenAI-compatible package drops it (asking for just "a JSON object") unless the server
+// is marked as supporting native schemas.
+export function needsSchemaInPrompt(
+  provider: Pick<ModelProviderRow, 'kind'>,
+  rev: Pick<ModelConfigRevisionRow, 'structuredOutputMode'>,
+): boolean {
+  return (
+    rev.structuredOutputMode === 'prompted' ||
+    (provider.kind === 'openai_compatible' && rev.structuredOutputMode !== 'native_schema')
+  );
+}
+
 // The only place a provider package is turned into a model
 export function createLanguageModel(
   provider: ModelProviderRow,
@@ -62,10 +75,14 @@ export function createLanguageModel(
       return createOpenRouter({ apiKey: readApiKey(provider, env, true), baseURL }).chat(
         rev.modelId,
       );
-    case 'ollama':
+    case 'ollama': {
+      // Ollama itself has no keys, but a proxy in front of it may ask for one
+      const apiKey = readApiKey(provider, env, false);
       return createOllama({
         baseURL: baseURL === undefined ? undefined : ollamaBaseUrl(baseURL),
+        ...(apiKey !== undefined && { headers: { Authorization: `Bearer ${apiKey}` } }),
       })(rev.modelId);
+    }
     case 'openai_compatible':
       if (baseURL === undefined) {
         throw new PermanentTaskError(`Provider "${provider.name}" needs a base URL`);

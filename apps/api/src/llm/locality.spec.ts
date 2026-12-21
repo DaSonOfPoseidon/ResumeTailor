@@ -1,4 +1,4 @@
-import { assertLocality } from './locality.js';
+import { assertLocality, assertLocalityAtCall } from './locality.js';
 
 const resolveTo =
   (...addresses: string[]) =>
@@ -92,6 +92,22 @@ describe('assertLocality', () => {
     await expect(
       assertLocality({ locality: 'local', baseUrl: 'http://nowhere.example' }, resolveTo()),
     ).rejects.toThrow(/did not resolve/);
+  });
+
+  it('accepts a local ollama provider with no base URL: it uses the default on this machine', async () => {
+    await expect(
+      assertLocality({ kind: 'ollama', locality: 'local', baseUrl: null }),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertLocality({ kind: 'openai', locality: 'local', baseUrl: null }),
+    ).rejects.toThrow(/base URL/);
+  });
+
+  it('a remembered pass for one kind of provider does not cover another', async () => {
+    await assertLocalityAtCall({ kind: 'ollama', locality: 'local', baseUrl: null });
+    await expect(
+      assertLocalityAtCall({ kind: 'openai', locality: 'local', baseUrl: null }),
+    ).rejects.toThrow(/base URL/);
   });
 
   it('always allows an external provider', async () => {

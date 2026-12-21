@@ -38,7 +38,8 @@ export type WorkflowServiceOptions = {
   retryDelay?: number;
   heartbeatRefreshSeconds?: number;
   pollingIntervalSeconds?: number;
-  // Called when a step is picked up again after its worker died; defaults to marking its ai_call rows
+  // Called when a step's worker is gone and the step is picked up again or given up on; defaults to
+  // marking its ai_call rows
   markPossiblyBilled?: (stepId: string) => Promise<void>;
 };
 
@@ -180,7 +181,12 @@ export class WorkflowService {
             inArray(jobStep.status, ['pending', 'running', 'awaiting_user']),
           ),
         )
-        .returning({ bossJobId: jobStep.bossJobId });
+        .returning({ id: jobStep.id, bossJobId: jobStep.bossJobId });
+      // Nothing runs a cancelled step again, so if its worker died this is the last chance to close its
+      // call. A live worker's call is about to be aborted, which costs the same: its reservation.
+      for (const step of steps) {
+        await markPossiblyBilled(tx, step.id);
+      }
       return steps.flatMap((step) => (step.bossJobId ? [step.bossJobId] : []));
     });
     // Cancelling the active job ends its claim, which fires job.signal in the handler. A job still
@@ -211,7 +217,8 @@ export class WorkflowService {
           finishedAt: null,
           error: null,
           ...(opts.approveExternalModelConfigId !== undefined && {
-            approvedExternalModelConfigId: opts.approveExternalModelConfigId,
+            // added to the earlier approvals: a chain may hold several external models
+            approvedExternalModelConfigIds: sql`array_append(array_remove(${jobStep.approvedExternalModelConfigIds}, ${opts.approveExternalModelConfigId}::uuid), ${opts.approveExternalModelConfigId}::uuid)`,
           }),
         })
         .where(and(eq(jobStep.workflowRunId, runId), eq(jobStep.status, 'awaiting_user')))
@@ -263,9 +270,7 @@ export class WorkflowService {
     // the earlier attempt may have sent a model call it never closed. Nothing of this attempt has
     // started yet, so every call still open on the step is the old one's.
     if (step.status === 'running' && step.startedAt !== null) {
-      await (this.options.markPossiblyBilled ?? ((stepId) => markPossiblyBilled(this.db, stepId)))(
-        step.id,
-      );
+      await this.closeOpenCalls(step.id);
     }
 
     let output: unknown;
@@ -276,7 +281,7 @@ export class WorkflowService {
         stepIdx: idx,
         signal: job.signal,
         previous,
-        approvedExternalModelConfigId: step.approvedExternalModelConfigId,
+        approvedExternalModelConfigIds: step.approvedExternalModelConfigIds,
         db: this.db,
       });
     } catch (error) {
@@ -443,6 +448,11 @@ export class WorkflowService {
     });
   }
 
+  // Marks the calls that a worker which is gone left open on the step
+  private async closeOpenCalls(stepId: string): Promise<void> {
+    await (this.options.markPossiblyBilled ?? ((id) => markPossiblyBilled(this.db, id)))(stepId);
+  }
+
   private async isCancelled(runId: string): Promise<boolean> {
     const [run] = await this.db
       .select({ status: workflowRun.status })
@@ -460,6 +470,8 @@ export class WorkflowService {
       .where(and(eq(jobStep.workflowRunId, runId), eq(jobStep.idx, idx)));
     if (step) {
       await this.fail(runId, step.id, failureMessage(job.sourceOutput), 'transient');
+      // the last attempt may have died during a model call, and no later one will close it
+      await this.closeOpenCalls(step.id);
     }
   }
 }

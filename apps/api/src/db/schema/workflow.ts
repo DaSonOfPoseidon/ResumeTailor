@@ -43,7 +43,11 @@ export const jobStep = pgTable(
     inputHash: text('input_hash'),
     output: zjsonb('output', z.unknown()),
     bossJobId: text('boss_job_id'),
-    approvedExternalModelConfigId: uuid('approved_external_model_config_id'),
+    // the external models the user approved for this step, one click each
+    approvedExternalModelConfigIds: uuid('approved_external_model_config_ids')
+      .array()
+      .notNull()
+      .default([]),
     error: zjsonb('error', StepError),
     startedAt: timestamp('started_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),

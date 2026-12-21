@@ -495,7 +495,7 @@ it('a table added later to IMMUTABLE_TABLES gets the trigger on the next runMigr
 **Interfaces:**
 - Consumes: `createBoss`, `QUEUES` and `QUEUE_OPTIONS` (Task 4), and `createDb` (Task 2).
 - Produces:
-  - `type StepContext = { runId: string; stepId: string; stepIdx: number; signal: AbortSignal; previous: Record<string, unknown>; approvedExternalModelConfigId: string | null; db: Db }`
+  - `type StepContext = { runId: string; stepId: string; stepIdx: number; signal: AbortSignal; previous: Record<string, unknown>; approvedExternalModelConfigIds: string[]; db: Db }`
   - `type StepHandler = (ctx: StepContext) => Promise<unknown>`. It returns the step output.
   - `registerWorkflow(kind: string, steps: { name: string; handler: StepHandler }[]): void`
   - The `WorkflowService` methods:
@@ -582,7 +582,7 @@ it('startRun rolls back the job if the transaction fails', ...);     // throw af
       serialization of `buildPrompt.toString()`, and its sha256.
     - If the row exists **with a different sha**, it throws
       `Prompt for <task> changed without bumping promptVersion`.
-  - `runTask<I, O>(task: TaskDef<I, O>, input: I, opts: { stepId?: string; signal?: AbortSignal; bypassCache?: boolean; approvedExternalModelConfigId?: string | null; redaction?: ContactInfo | null }): Promise<{ output: z.infer<O>; cached: boolean; aiCallIds: string[] }>`
+  - `runTask<I, O>(task: TaskDef<I, O>, input: I, opts: { stepId?: string; signal?: AbortSignal; bypassCache?: boolean; approvedExternalModelConfigIds?: readonly string[]; redaction?: ContactInfo | null }): Promise<{ output: z.infer<O>; cached: boolean; aiCallIds: string[] }>`
   - The flow for each model attempt:
     1. Resolve the chain (Task 8). Phase 1 tests use the primary only.
     2. Look up the cache unless `bypassCache` is set.
@@ -732,7 +732,7 @@ it('markPossiblyBilled settles a started call at its reserved amount (reserved -
   - `runTask` walks the chain. It moves on to the next entry only after the current one fails with
     `transient` or runs out of malformed retries. A `permanent` error doesn't fall back.
   - When the **primary** is `local` and the next entry is `external`:
-    - If `opts.approvedExternalModelConfigId === next.config.id`, continue.
+    - If `opts.approvedExternalModelConfigIds` includes `next.config.id`, continue.
     - Otherwise throw `AwaitingUserError({ kind: 'external_fallback_approval', fromModelConfigId, toModelConfigId, preview })`.
       `preview` is the exact `{ system, prompt }` that would be sent, **after redaction** (Task 9).
   - Moves from local to local, or external to external, happen automatically, each logged at `warn` with
@@ -748,7 +748,7 @@ it('local primary fails -> external fallback is NEVER called without approval', 
   expect(external.doGenerate).not.toHaveBeenCalled();
 });
 it('the awaiting reason carries the redacted preview', ...);
-it('with approvedExternalModelConfigId the external fallback runs', ...);
+it('with its config approved, the external fallback runs', ...);
 it('end-to-end through the workflow: park -> resumeRun(approve) -> succeeds', ...);
 it('permanent error on primary does not fall back', ...);
 ```

@@ -1,0 +1,1 @@
+ALTER TABLE "job_step" ADD COLUMN "approved_external_model_config_ids" uuid[] DEFAULT '{}' NOT NULL;
