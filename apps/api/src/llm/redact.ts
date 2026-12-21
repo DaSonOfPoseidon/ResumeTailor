@@ -349,6 +349,20 @@ function findPhones(text: string): Span[] {
   return spans;
 }
 
+// Whether a match of the known URL `core` is that URL and nothing more, and not a subdomain, a longer host, or
+// a part of another address
+function isWholeUrl(
+  text: string,
+  found: { start: number; end: number; text: string },
+  core: string,
+) {
+  return (
+    found.text.replace(/^(?:https?:\/\/)?(?:www\.)?/i, '').length === core.length &&
+    !/[/@:=]/.test(text[found.start - 1] ?? '') &&
+    !/^\.[\w-]/.test(text.slice(found.end, found.end + 2))
+  );
+}
+
 // Swaps contact details for placeholders. One redactor keeps its numbering across several texts (the
 // system text and the prompt of one call), so the same value has the same placeholder in all of them.
 export function createRedactor(info: ContactInfo | null) {
@@ -406,7 +420,11 @@ export function createRedactor(info: ContactInfo | null) {
   for (const url of info?.urls ?? []) {
     const core = urlCore(fold(url));
     if (core) {
-      const pattern = new RegExp(`(?:https?://)?(?:www\\.)?${escapeRegex(core)}(?![\\w-])`, 'gi');
+      // Subdomains are taken along. The start is that of a whole host name, so "notsite.example" is another one.
+      const pattern = new RegExp(
+        `(?<![\\w-]|[\\w-]\\.)(?:https?://)?(?:[\\w-]+\\.)*${escapeRegex(core)}(?![\\w-])`,
+        'gi',
+      );
       // a slash after it stays in the text, so it is not part of the value either
       add('URL', core, trimEnd(url.trim(), '/'), [pattern]);
     }
@@ -450,7 +468,14 @@ export function createRedactor(info: ContactInfo | null) {
     return [
       ...known.flatMap(({ kind, key, patterns, accepts }) =>
         patterns.flatMap((pattern) =>
-          matches(text, pattern, (found) => (accepts(found.text) ? { ...found, kind, key } : null)),
+          matches(text, pattern, (found) => {
+            if (!accepts(found.text)) {
+              return null;
+            }
+            // only a URL that stands alone may come back as the user stored it, scheme included
+            const whole = kind !== 'URL' || isWholeUrl(text, found, key);
+            return { ...found, kind, key: whole ? key : `written:${found.text}` };
+          }),
         ),
       ),
       // A posting can hold the text of a placeholder. Left as it is, it would come back as the applicant's

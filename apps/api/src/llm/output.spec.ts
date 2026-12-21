@@ -47,7 +47,18 @@ describe('parsePromptedJson', () => {
     ]) {
       expect(() => parsePromptedJson(reply)).toThrow();
     }
+    // also when a later element is the longest, whatever the list holds
+    for (const reply of [
+      'Here {two}: [{"ok":true}, {"ok":true,"echo":"longer"}]',
+      'Here {two}: [{"ok":true}, {"ok":true,"echo":"longer"}, {"ok":tr}',
+      'Here {two}: ["a", 1, {"ok":true,"echo":"b"}, null]',
+      'Here {two}: ["a]", {"ok":true,"echo":"b"}]',
+      'Here {two}: [[1], {"ok":true,"echo":"b"}',
+    ]) {
+      expect(() => parsePromptedJson(reply)).toThrow();
+    }
     // brackets in the prose are no list
+    expect(parsePromptedJson('[draft {x}] {"ok":true} [1]')).toEqual({ ok: true });
     expect(parsePromptedJson('[draft] {"ok":true}')).toEqual({ ok: true });
   });
 

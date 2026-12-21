@@ -357,6 +357,26 @@ describe('redactContacts', () => {
     expect(restoreContacts(text, map)).toBe(written);
   });
 
+  it.each([
+    'See https://blog.site.example/work and blog.site.example.',
+    'Also ftp://site.example/cv, //site.example and web.example/?u=site.example',
+    'The mirror https://site.example.org/x and site.example.org',
+    'So...site.example is mine',
+  ])('a known host inside a longer address is hidden and comes back as written: %s', (written) => {
+    const { text, map } = redactContacts(written, { urls: ['https://site.example'] });
+
+    expect(text).not.toContain('site.example');
+    const restored = restoreContacts(text, map);
+    // an address that stands alone may come back as the user stored it
+    expect(restored.replace('...https://', '...')).toBe(written);
+  });
+
+  it('a known host is not found at the end of another word', () => {
+    const written = 'See https://notsite.example and my-site.example';
+
+    expect(redactContacts(written, { urls: ['https://site.example'] }).text).toBe(written);
+  });
+
   it('a known URL is not found inside a longer one', () => {
     const { text } = redactContacts('See https://site.example/me2', {
       urls: ['https://site.example/me'],
@@ -392,6 +412,7 @@ describe('redactContacts', () => {
     ['a URL full of punctuation', `https://a.example/${'!'.repeat(200_000)}x`],
     ['a URL full of slashes', `https://a.example/${'/'.repeat(200_000)}x`],
     ['many dots', 'a.'.repeat(100_000)],
+    ['many slashes and dots', '/a.'.repeat(60_000)],
     ['a list of phone numbers', '415-867-5309, '.repeat(3_000)],
     ['separate phone numbers', 'call 415-867-5309 now\n'.repeat(3_000)],
     ['many at signs', 'a@'.repeat(100_000)],

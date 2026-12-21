@@ -300,7 +300,7 @@ it('GET /api/health/live returns 200 {status:"ok"}', async () => {
       - `status` enum: `pending|running|done|failed|awaiting_user|cancelled`
       - `input_hash text null`, `output zjsonb(z.unknown()) null`
       - `boss_job_id text null`
-      - `approved_external_model_config_id uuid null`
+      - `approved_external_model_config_ids uuid[] not null default '{}'`
       - `error zjsonb(StepError) null`
       - `started_at null`, `finished_at null`
       - unique (`workflow_run_id`, `idx`)
@@ -505,7 +505,7 @@ it('a table added later to IMMUTABLE_TABLES gets the trigger on the next runMigr
     - `cancelRun(runId: string): Promise<void>`. It marks the run and the pending or running steps
       `cancelled` and calls `boss.cancel(QUEUES.workflowAdvance, stepBossJobId)`.
     - `resumeRun(runId: string, opts?: { approveExternalModelConfigId?: string }): Promise<void>`. It applies
-      only when the run is `awaiting_user`. It sets the step's `approved_external_model_config_id` if given,
+      only when the run is `awaiting_user`. It adds to the step's `approved_external_model_config_ids` if given,
       sets the run back to `queued`, and enqueues the advance in the same transaction.
   - The worker `boss.work(QUEUES.workflowAdvance, handler)`. For each job, the handler:
     1. Loads the run, which must be `queued` or `running`, and takes the first step that isn't `done`.
