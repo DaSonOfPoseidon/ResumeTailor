@@ -323,7 +323,27 @@ describe('redactContacts', () => {
     for (const part of name.split(' ')) {
       expect(text).not.toContain(part);
     }
-    expect(restoreContacts(text, map)).toBe(written);
+    // a whole name comes back as the user spells it, so only its spacing may differ
+    const unspaced = (value: string) => value.replaceAll(' ', '');
+    expect(unspaced(restoreContacts(text, map))).toBe(unspaced(written));
+  });
+
+  it('finds a name with a one-character family name written without its space', () => {
+    const { text } = redactContacts('\u6211\u662f\u738b\u5c0f\u660e', {
+      name: '\u738b \u5c0f\u660e',
+    });
+
+    expect(text).toBe('\u6211\u662f[[CONTACT_NAME]]');
+  });
+
+  it('a title or suffix in the name is not a part of it: "PhD required" stays readable', () => {
+    for (const name of ['Jane Doe, PhD', 'Jane Doe Ph.D.', 'Jane Doe Jr., MBA']) {
+      const { text } = redactContacts('PhD or MBA required. Ask Jane, or Doe.', { name });
+
+      expect(text).toBe(
+        'PhD or MBA required. Ask [[CONTACT_NAME_PART_1]], or [[CONTACT_NAME_PART_2]].',
+      );
+    }
   });
 
   it('two values that overlap in the text are both redacted to their ends', () => {
@@ -342,6 +362,8 @@ describe('redactContacts', () => {
     ['a URL full of punctuation', `https://a.example/${'!'.repeat(200_000)}x`],
     ['a URL full of slashes', `https://a.example/${'/'.repeat(200_000)}x`],
     ['many dots', 'a.'.repeat(100_000)],
+    ['a list of phone numbers', '415-867-5309, '.repeat(3_000)],
+    ['separate phone numbers', 'call 415-867-5309 now\n'.repeat(3_000)],
     ['many at signs', 'a@'.repeat(100_000)],
   ])('is quick on %s', (_name, text) => {
     const started = performance.now();

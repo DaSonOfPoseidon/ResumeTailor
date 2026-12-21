@@ -1,5 +1,5 @@
 import type { ContactInfo } from '@resumetailor/shared';
-import { findPhoneNumbersInText, parsePhoneNumberFromString } from 'libphonenumber-js';
+import { parsePhoneNumberFromString, searchPhoneNumbersInText } from 'libphonenumber-js';
 
 // placeholder -> the original value
 export type ContactMap = Record<string, string>;
@@ -57,6 +57,9 @@ const PROFILE_HOSTS = [
 const URL_CANDIDATE =
   /https?:\/\/[^\s<>"'`)\]}]+|(?<![\w@./-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>"'`)\]}]*)?/gi;
 const PLACEHOLDER = /\[\[CONTACT_[A-Z]+(?:_[A-Z]+)*(?:_\d+)?\]\]/gi;
+// Titles and suffixes that come with a name. Postings use some of them ("PhD required"), so they are not
+// parts of the name. Those that are also names, such as "Md", are left out.
+const NAME_SUFFIXES = new Set(['phd', 'mba', 'cpa', 'pmp', 'esq', 'jr', 'sr', 'ii', 'iii', 'iv']);
 // shortest name part that marks a URL as the applicant's: shorter ones ("Li") appear in too many hosts
 const MIN_URL_NAME_PART = 3;
 // Scripts that put no spaces between words (or, in Korean, write particles onto a name): a name there may
@@ -138,7 +141,18 @@ function escapeRegex(value: string): string {
 // "Doerr"), except in scripts that don't separate words.
 function literal(value: string): RegExp {
   const plain = fold(value).trim();
-  return new RegExp(guarded(plain, plain.split(/\s+/).map(escapeRegex).join('\\s+')), 'giu');
+  return new RegExp(guarded(plain, joinWords(plain.split(/\s+/))), 'giu');
+}
+
+// The words with any whitespace between them, or none where the script needs none
+function joinWords(words: string[]): string {
+  return words
+    .map((word, i) => {
+      const optional =
+        i > 0 && UNSPACED.test(words[i - 1]!.at(-1) ?? '') && UNSPACED.test(word.at(0) ?? '');
+      return `${i === 0 ? '' : optional ? '\\s*' : '\\s+'}${escapeRegex(word)}`;
+    })
+    .join('');
 }
 
 function guarded(plain: string, source: string): string {
@@ -282,6 +296,15 @@ function normalizeSpaces(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+// The first phone number in the text. The library searches lazily, so the rest is not read: finding all of
+// them on every pass of the loop below would take quadratic time.
+function nextPhone(text: string) {
+  for (const found of searchPhoneNumbersInText(text, DEFAULT_COUNTRY)) {
+    return found;
+  }
+  return undefined;
+}
+
 // The phone numbers in the text, with the library's matches corrected where they are too long: it reads
 // a comma or semicolon followed by digits as an extension, so "415-867-5309, 415-867-5309" comes back
 // as one number with the second one swallowed. A match is cut where its number ends, unless the text
@@ -290,7 +313,7 @@ function findPhones(text: string): Span[] {
   const spans: Span[] = [];
   let from = 0;
   while (from < text.length) {
-    const [found] = findPhoneNumbersInText(text.slice(from), DEFAULT_COUNTRY);
+    const found = nextPhone(text.slice(from));
     if (found === undefined) {
       break;
     }
@@ -344,7 +367,9 @@ export function createRedactor(info: ContactInfo | null) {
         .split(/\s+/)
         // "Doe," in "Jane Doe, PhD" is the name part "Doe"
         .map((part) => part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}\p{M}]+$/gu, ''))
-        .filter((part) => part.length >= 2),
+        .filter(
+          (part) => part.length >= 2 && !NAME_SUFFIXES.has(part.replaceAll('.', '').toLowerCase()),
+        ),
     ),
   ];
   const nameTokens = urlNameTokens(nameParts);

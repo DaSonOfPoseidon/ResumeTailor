@@ -43,8 +43,12 @@ new class.
   meet. In `apps/api/src/jobs/workflow.service.ts`, lock the run before its steps. Found by the gate in the model layer
   branch.
 - **A regex that is slow on hostile text.** Postings and resumes are untrusted, and a pattern such as `x+@` or `x+$` takes
-  quadratic time on a long run that doesn't match, which blocks the whole process. Anchor the start, trim with a loop,
-  and time it on 200,000 characters. Found by the gate in the model layer branch (`apps/api/src/llm/redact.ts`).
+  quadratic time on a long run that doesn't match, which blocks the whole process. A loop that searches the
+  rest of the text again for every match is as slow. Anchor the start, trim with a loop, read one match at a time, and
+  time it on 200,000 characters. Found by the gate in the model layer branch (`apps/api/src/llm/redact.ts`).
 - **Valid JSON that Postgres refuses.** `jsonb` takes neither NUL characters nor unpaired surrogates, so model output with
   one fails when it is saved, after it was paid for. Check it with the schema. Found by the gate in the model layer branch
   (`apps/api/src/llm/run-task.ts`).
+- **A fragment taken for the whole.** A lenient parser that fails on the full reply digs out a smaller valid piece, such as
+  an object nested in a truncated one, and that piece passes validation. Only accept a candidate that isn't inside a
+  broken one. Found by the gate in the model layer branch (`apps/api/src/llm/output.ts`).

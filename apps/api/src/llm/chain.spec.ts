@@ -6,7 +6,13 @@ import { Pool } from 'pg';
 
 import { createDb, type Db } from '../db/client.js';
 import { aiCall } from '../db/schema/llm.js';
-import { modelConfig, modelBudget, modelProvider, taskModel } from '../db/schema/models.js';
+import {
+  modelBudget,
+  modelConfig,
+  modelConfigRevision,
+  modelProvider,
+  taskModel,
+} from '../db/schema/models.js';
 import { jobStep, workflowRun } from '../db/schema/workflow.js';
 import { createBoss } from '../jobs/boss.js';
 import { registerWorkflow } from '../jobs/step-registry.js';
@@ -198,6 +204,40 @@ describe('runTask fallback chain', () => {
     expect(result.output).toEqual({ ok: true, echo: 'hi' });
     // malformedRetries is 1: two attempts on the primary, then the fallback
     expect(primary.doGenerateCalls).toHaveLength(2);
+    expect(fallback.doGenerateCalls).toHaveLength(1);
+  });
+
+  it.each([
+    ['no longer fits the model', { contextTokens: 5_000, maxOutputTokens: 4_000 }],
+    ['would cost too much for one call', { maxCostPerCallMicros: 70_000n }],
+  ])('a retry that %s after a long bad reply moves to the fallback', async (_name, limits) => {
+    const task = uniqueTask();
+    const rambling = new MockLanguageModelV4({ doGenerate: textReply('x'.repeat(20_000)) });
+    const fallback = working();
+    const { seeded, deps } = await seedChain(task.name, [
+      { locality: 'local', model: rambling },
+      { locality: 'local', model: fallback },
+    ]);
+    // a revision is never edited, so the primary gets a new one
+    const [current] = await db
+      .select()
+      .from(modelConfigRevision)
+      .where(eq(modelConfigRevision.id, seeded[0]!.revisionId));
+    const [limited] = await db
+      .insert(modelConfigRevision)
+      .values({ ...current!, id: undefined, createdAt: undefined, ...limits })
+      .returning();
+    await db
+      .update(modelConfig)
+      .set({ currentRevisionId: limited!.id })
+      .where(eq(modelConfig.id, seeded[0]!.configId));
+    const createModel: RunTaskDeps['createModel'] = (_provider, rev) =>
+      rev.id === limited!.id ? rambling : fallback;
+
+    const result = await runTask({ ...deps, createModel }, task, { echo: 'hi' });
+
+    expect(result.output).toEqual({ ok: true, echo: 'hi' });
+    expect(rambling.doGenerateCalls).toHaveLength(1);
     expect(fallback.doGenerateCalls).toHaveLength(1);
   });
 

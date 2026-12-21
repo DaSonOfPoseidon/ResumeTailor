@@ -1,8 +1,5 @@
 import { JSONParseError } from 'ai';
 
-// How many places to look for the object when the prose around it has braces too
-const MAX_STARTS = 50;
-
 // The index just past the object that starts at `start`, or -1 when it never closes
 function objectEnd(text: string, start: number): number {
   let depth = 0;
@@ -29,27 +26,22 @@ function objectEnd(text: string, start: number): number {
   return -1;
 }
 
-// The longest JSON object in a text whose prose has braces of its own, or undefined
-function findObject(text: string): unknown {
-  let best: { length: number; value: unknown } | undefined;
+// The longest {...} in a text whose prose has braces of its own, or undefined when one never closes. It is
+// never a part of another one: a piece of a broken or cut-off reply must not pass for the reply.
+function longestBraces(text: string): string | undefined {
+  let longest: string | undefined;
   let start = text.indexOf('{');
-  for (let tries = 0; start !== -1 && tries < MAX_STARTS; tries += 1) {
+  while (start !== -1) {
     const end = objectEnd(text, start);
-    let next = start + 1;
-    if (end !== -1) {
-      try {
-        const value: unknown = JSON.parse(text.slice(start, end));
-        if (best === undefined || end - start > best.length) {
-          best = { length: end - start, value };
-        }
-        next = end;
-      } catch {
-        // not JSON: an object may still start inside it
-      }
+    if (end === -1) {
+      return undefined;
     }
-    start = text.indexOf('{', next);
+    if (longest === undefined || end - start > longest.length) {
+      longest = text.slice(start, end);
+    }
+    start = text.indexOf('{', end);
   }
-  return best?.value;
+  return longest;
 }
 
 // Reads the JSON object out of a model reply that was only asked for JSON: Markdown fences and any
@@ -64,9 +56,13 @@ export function parsePromptedJson(text: string): unknown {
   try {
     return JSON.parse(candidate);
   } catch (cause) {
-    const found = findObject(candidate);
-    if (found !== undefined) {
-      return found;
+    const longest = longestBraces(candidate);
+    if (longest !== undefined && longest !== candidate) {
+      try {
+        return JSON.parse(longest);
+      } catch {
+        // the first error describes the whole reply better
+      }
     }
     throw new JSONParseError({ text: candidate, cause });
   }

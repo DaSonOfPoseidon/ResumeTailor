@@ -1,4 +1,9 @@
-import type { AiCallError, ContactInfo, PreviewMessages } from '@resumetailor/shared';
+import type {
+  AiCallError,
+  AwaitingUserReason,
+  ContactInfo,
+  PreviewMessages,
+} from '@resumetailor/shared';
 import { Logger } from '@nestjs/common';
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import {
@@ -13,7 +18,7 @@ import { z } from 'zod';
 import type { Env } from '../config/env.js';
 import type { Db } from '../db/client.js';
 import { aiCall } from '../db/schema/llm.js';
-import { costMicros, preflight, release, settle } from './budget.js';
+import { costMicros, preflight, release, settle, type Preflight } from './budget.js';
 import { cacheKey, getCached, putCached } from './cache.js';
 import { resolveChain, resolveSingle, type ChainEntry } from './chain.js';
 import {
@@ -307,6 +312,9 @@ export async function finishAiCall(
   });
 }
 
+// What a retry can run into only because the bad reply is sent back with it
+const RETRY_LIMITS = new Set<AwaitingUserReason['kind']>(['context_too_large', 'call_cost_limit']);
+
 // The outcome of running one chain entry: the result, or a failure that the next entry may answer
 type EntryOutcome<O extends z.ZodTypeAny> =
   { ok: true; result: RunTaskResult<O> } | { ok: false; error: unknown };
@@ -349,11 +357,26 @@ async function runEntry<I, O extends z.ZodTypeAny>(
 
   const sentSchema = needsSchemaInPrompt(provider, revision) ? '' : schemaText(task.schema);
   let lastFailure = '';
-  const attempts = revision.malformedRetries + 1;
+  let attempts = revision.malformedRetries + 1;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     // throws AwaitingUserError when the prompt is too big, the call too dear or the budget spent; on
     // success the worst-case cost is reserved until this attempt settles or is released
-    const held = await preflight(db, revision, promptText(system, messages, sentSchema));
+    let held: Preflight;
+    try {
+      held = await preflight(db, revision, promptText(system, messages, sentSchema));
+    } catch (error) {
+      // The bad reply made the retry too long or too dear. The task itself fits this model, so there is
+      // nothing for the user to decide: it is out of retries, and the chain moves on.
+      if (
+        attempt > 1 &&
+        error instanceof AwaitingUserError &&
+        RETRY_LIMITS.has(error.reason.kind)
+      ) {
+        attempts = attempt - 1;
+        break;
+      }
+      throw error;
+    }
     const reserved = held.budgetId === null ? 0n : held.estimate;
     let callId: string;
     try {

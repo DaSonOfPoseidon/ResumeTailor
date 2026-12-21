@@ -28,6 +28,17 @@ describe('parsePromptedJson', () => {
     });
   });
 
+  it('never takes a part of a broken or cut-off object for the reply', () => {
+    for (const reply of [
+      '{"ok":true,"nested":{"ok":true,"echo":"inner"},}',
+      '{"ok":true,"nested":{"ok":true,"echo":"inner"},"echo":"cut o',
+      'See {echo}: {"ok":true,"nested":{"ok":true,"echo":"inner"},"echo":"cut o',
+      '{"ok":true,"list":[{"ok":true,"echo":"a"}],} and {"x":1}',
+    ]) {
+      expect(() => parsePromptedJson(reply)).toThrow();
+    }
+  });
+
   it('gives up quickly on a reply that is all braces', () => {
     const started = performance.now();
     expect(() => parsePromptedJson(`${'{'.repeat(200_000)}}`)).toThrow();
