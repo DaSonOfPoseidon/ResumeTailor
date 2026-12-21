@@ -13,7 +13,7 @@ import { modelBudget } from '../db/schema/models.js';
 import { seedModel, textReply } from '../../test/support/llm.js';
 import { testEnv } from '../../test/support/app.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
-import { estimateTokens, preflight } from './budget.js';
+import { currentPeriod, estimateTokens, preflight } from './budget.js';
 import { putCached } from './cache.js';
 import { MalformedOutputError, PermanentTaskError } from './errors.js';
 import {
@@ -781,5 +781,46 @@ describe('an ollama model', () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe('output the database cannot store', () => {
+  // Postgres refuses NUL characters and unpaired surrogates in jsonb
+  it.each([
+    ['native_schema', '{"ok":true,"echo":"a\\u0000"}'],
+    ['native_schema', '{"ok":true,"echo":"a\\ud800"}'],
+    ['prompted', '{"ok":true,"echo":"a\\u0000"}'],
+    ['prompted', '{"ok":tru\u0000'],
+  ] as const)('%s: %j is malformed and retried', async (structuredOutputMode, reply) => {
+    const task = uniqueTask();
+    await seedModel(db, task.name, { revision: { structuredOutputMode } });
+    const model = new MockLanguageModelV4({ doGenerate: [textReply(reply), textReply(VALID)] });
+
+    const result = await runTask(deps(model), task, { echo: 'hi' });
+
+    expect(result.output).toEqual({ ok: true, echo: 'hi' });
+    const rows = await callsFor(result.aiCallIds);
+    expect(rows.map((row) => row.outcome)).toEqual(['malformed', 'succeeded']);
+  });
+});
+
+describe('a model that became free', () => {
+  it('runs even when the month has already gone over its new budget', async () => {
+    const task = uniqueTask();
+    const { configId, revision } = await seedModel(db, task.name, {
+      revision: {
+        inputPriceMicrosPerMtok: 0n,
+        outputPriceMicrosPerMtok: 0n,
+        monthlyBudgetMicros: 0n,
+      },
+    });
+    await db.insert(modelBudget).values({
+      modelConfigId: configId,
+      period: currentPeriod(new Date()),
+      limitMicros: 1000n,
+      spentMicros: 100n,
+    });
+
+    await expect(preflight(db, revision, 'hello')).resolves.toMatchObject({ estimate: 0n });
   });
 });

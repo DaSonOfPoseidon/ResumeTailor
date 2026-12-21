@@ -108,6 +108,17 @@ describe('isUnbilled', () => {
     },
   );
 
+  it.each(['CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'ERR_TLS_CERT_ALTNAME_INVALID'])(
+    'a certificate that was refused (%s) costs nothing',
+    (code) => {
+      expect(isUnbilled(connect(code))).toBe(true);
+    },
+  );
+
+  it.each([408, 504, 524])('an HTTP %i timeout may have been billed', (status) => {
+    expect(isUnbilled(apiError(status))).toBe(false);
+  });
+
   // the request may have reached the provider, so the reservation is kept as spent
   it('anything that may have been sent counts as billed', () => {
     expect(isUnbilled(apiError(200))).toBe(false);

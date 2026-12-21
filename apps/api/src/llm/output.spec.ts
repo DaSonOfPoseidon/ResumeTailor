@@ -16,4 +16,21 @@ describe('parsePromptedJson', () => {
     expect(() => parsePromptedJson('{"a": ')).toThrow();
     expect(() => parsePromptedJson('{"a": 1,}')).toThrow();
   });
+
+  it('finds the object behind prose that has braces of its own', () => {
+    expect(parsePromptedJson('Filling in the {echo} field: {"ok":true,"echo":"hi"}')).toEqual({
+      ok: true,
+      echo: 'hi',
+    });
+    expect(parsePromptedJson('{"ok":true,"echo":"a } b"}\nI kept {} empty.')).toEqual({
+      ok: true,
+      echo: 'a } b',
+    });
+  });
+
+  it('gives up quickly on a reply that is all braces', () => {
+    const started = performance.now();
+    expect(() => parsePromptedJson(`${'{'.repeat(200_000)}}`)).toThrow();
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
 });

@@ -10,10 +10,19 @@ type Kind = 'NAME' | 'NAME_PART' | 'EMAIL' | 'PHONE' | 'ADDRESS' | 'URL';
 // the same `key` get the same placeholder.
 type Span = { start: number; end: number; kind: Kind; key: string };
 // One of the user's own values, and the patterns that find it in a folded text
-type Known = { kind: Kind; key: string; value: string; patterns: RegExp[] };
+type Known = {
+  kind: Kind;
+  key: string;
+  value: string;
+  patterns: RegExp[];
+  // a last check of what a pattern found
+  accepts: (found: string) => boolean;
+};
 
 const DEFAULT_COUNTRY = 'US';
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+// starts only where a run of its characters starts, or a long word would take quadratic time
+const EMAIL =
+  /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 
 // Sites where a URL is a person's profile or page: every URL on them is redacted
 const PROFILE_HOSTS = [
@@ -50,7 +59,10 @@ const URL_CANDIDATE =
 const PLACEHOLDER = /\[\[CONTACT_[A-Z]+(?:_[A-Z]+)*(?:_\d+)?\]\]/gi;
 // shortest name part that marks a URL as the applicant's: shorter ones ("Li") appear in too many hosts
 const MIN_URL_NAME_PART = 3;
-const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
+// Scripts that put no spaces between words (or, in Korean, write particles onto a name): a name there may
+// touch other letters
+const UNSPACED =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 const ALNUM = /[\p{L}\p{Nd}]/u;
 
 // Characters that Unicode doesn't take apart into a plain one, but that people and PDFs use for one another
@@ -106,24 +118,33 @@ function foldText(original: string): Folded {
 
 const fold = (value: string): string => foldText(value).text;
 
+// Without the run of `chars` at its end. A regex with "+$" takes quadratic time when a long run is not at
+// the end.
+function trimEnd(value: string, chars: string): string {
+  let end = value.length;
+  while (end > 0 && chars.includes(value[end - 1]!)) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+const trimPunctuation = (url: string) => trimEnd(url, '.,;:!?');
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 // Matches the value literally (both sides folded), with any run of whitespace standing for any other,
-// case-insensitively unless asked otherwise. An edge that is a letter or digit must not touch another one
-// ("Doe" is not found inside "Doerr").
-function literal(value: string, ignoreCase = true): RegExp {
+// in any case. An edge that is a letter or digit must not touch another one ("Doe" is not found inside
+// "Doerr"), except in scripts that don't separate words.
+function literal(value: string): RegExp {
   const plain = fold(value).trim();
-  return new RegExp(
-    guarded(plain, plain.split(/\s+/).map(escapeRegex).join('\\s+')),
-    ignoreCase ? 'giu' : 'gu',
-  );
+  return new RegExp(guarded(plain, plain.split(/\s+/).map(escapeRegex).join('\\s+')), 'giu');
 }
 
 function guarded(plain: string, source: string): string {
-  const before = ALNUM.test(plain.at(0) ?? '') ? '(?<![\\p{L}\\p{Nd}])' : '';
-  const after = ALNUM.test(plain.at(-1) ?? '') ? '(?![\\p{L}\\p{Nd}])' : '';
+  const bounded = (edge: string) => ALNUM.test(edge) && !UNSPACED.test(edge);
+  const before = bounded(plain.at(0) ?? '') ? '(?<![\\p{L}\\p{Nd}])' : '';
+  const after = bounded(plain.at(-1) ?? '') ? '(?![\\p{L}\\p{Nd}])' : '';
   return `${before}${source}${after}`;
 }
 
@@ -159,13 +180,10 @@ function matches(
 
 // A URL without its scheme, "www.", trailing punctuation and trailing slash, lowercased
 function urlCore(url: string): string {
-  return url
-    .trim()
-    .replace(TRAILING_PUNCTUATION, '')
+  const bare = trimPunctuation(url.trim())
     .replace(/^https?:\/\//i, '')
-    .replace(/^www\./i, '')
-    .replace(/\/+$/, '')
-    .toLowerCase();
+    .replace(/^www\./i, '');
+  return trimEnd(bare, '/').toLowerCase();
 }
 
 // Whether a URL belongs to the applicant: it is on a profile site, or its host or path holds one of the
@@ -192,21 +210,11 @@ function transliterate(value: string): string {
   });
 }
 
-// A part of a name as people write it, folded: as stored, in capitals or capitalised ("DOE, JANE" in a
-// resume header). Never in lower case, unless it is stored that way, so that "will" in a posting is not
-// taken for the name "Will".
-function nameForms(part: string): string[] {
-  const capitalised = (value: string) =>
-    value.toLowerCase().replace(/(?<!\p{L})\p{L}/gu, (letter) => letter.toUpperCase());
-  return [
-    ...new Set(
-      [fold(part), fold(transliterate(part))].flatMap((value) => [
-        value,
-        value.toUpperCase(),
-        capitalised(value),
-      ]),
-    ),
-  ];
+// Whether a match of a name part, found in any case, is the name. It isn't in all lower case, unless it is
+// stored that way: "will" in a posting is not the name "Will", but "DOE" and "McDonald" are names however
+// "Doe" and "MCDONALD" are stored. Scripts without case always count.
+function isNameSpelling(found: string, stored: string): boolean {
+  return found !== found.toLowerCase() || found === fold(stored) || found.toUpperCase() === found;
 }
 
 // What marks a URL as the applicant's: a part of the name, or the whole name written as one word or joined
@@ -321,8 +329,13 @@ function findPhones(text: string): Span[] {
 // system text and the prompt of one call), so the same value has the same placeholder in all of them.
 export function createRedactor(info: ContactInfo | null) {
   const known: Known[] = [];
-  const add = (kind: Kind, key: string, value: string, patterns: RegExp[]) =>
-    known.push({ kind, key, value, patterns });
+  const add = (
+    kind: Kind,
+    key: string,
+    value: string,
+    patterns: RegExp[],
+    accepts: Known['accepts'] = () => true,
+  ) => known.push({ kind, key, value, patterns, accepts });
 
   const name = info?.name?.trim();
   const nameParts = [
@@ -343,7 +356,8 @@ export function createRedactor(info: ContactInfo | null) {
         'NAME_PART',
         part,
         part,
-        nameForms(part).map((form) => literal(form, false)),
+        [...new Set([fold(part), fold(transliterate(part))])].map((form) => literal(form)),
+        (found) => isNameSpelling(found, part),
       );
     }
   }
@@ -406,8 +420,10 @@ export function createRedactor(info: ContactInfo | null) {
   // Everything to replace in a folded text, with positions in that text
   function detect(text: string): Span[] {
     return [
-      ...known.flatMap(({ kind, key, patterns }) =>
-        patterns.flatMap((pattern) => matches(text, pattern, (found) => ({ ...found, kind, key }))),
+      ...known.flatMap(({ kind, key, patterns, accepts }) =>
+        patterns.flatMap((pattern) =>
+          matches(text, pattern, (found) => (accepts(found.text) ? { ...found, kind, key } : null)),
+        ),
       ),
       ...matches(text, EMAIL, (found) => ({
         ...found,
@@ -415,7 +431,7 @@ export function createRedactor(info: ContactInfo | null) {
         key: found.text.toLowerCase(),
       })),
       ...matches(text, URL_CANDIDATE, (found) => {
-        const url = found.text.replace(TRAILING_PUNCTUATION, '');
+        const url = trimPunctuation(found.text);
         return isPersonalUrl(url, nameTokens)
           ? { start: found.start, end: found.start + url.length, kind: 'URL', key: urlCore(url) }
           : null;
@@ -426,22 +442,31 @@ export function createRedactor(info: ContactInfo | null) {
 
   function redact(text: string): string {
     const folded = foldText(text);
-    // the earliest span wins, and of two that start together the longer; an overlapped one is dropped
+    // the earliest span wins, and of two that start together the longer; of one that overlaps it, only the
+    // rest is replaced
     const spans = detect(folded.text)
       .map((span) => ({ ...span, ...folded.span(span.start, span.end) }))
       .sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
     let out = '';
     let at = 0;
     for (const span of spans) {
-      if (span.start < at) {
+      if (span.end <= at) {
         continue;
       }
-      const written = text.slice(span.start, span.end);
-      // each spelling of a name part has its own placeholder, so the text comes back as it was written
-      const key = span.kind === 'NAME_PART' ? written : span.key;
-      const placeholder = placeholderFor(span.kind, key);
+      const start = Math.max(span.start, at);
+      const written = text.slice(start, span.end);
+      let { kind, key } = span;
+      if (start > span.start) {
+        // the rest of an overlapped value stands for itself
+        kind = kind === 'NAME' ? 'NAME_PART' : kind;
+        key = `rest:${written}`;
+      } else if (kind === 'NAME_PART') {
+        // each spelling of a name part has its own placeholder, so the text comes back as it was written
+        key = written;
+      }
+      const placeholder = placeholderFor(kind, key);
       map[placeholder] ??= canonical.get(placeholder) ?? written;
-      out += text.slice(at, span.start) + placeholder;
+      out += text.slice(at, start) + placeholder;
       at = span.end;
     }
     return out + text.slice(at);
@@ -452,7 +477,7 @@ export function createRedactor(info: ContactInfo | null) {
 
 // Replaces the contact details in one text with placeholders:
 // - the values in `info`, however they are typed: any case, accents, quotes or dashes. A single part of the
-//   name counts as stored, capitalised or in capitals;
+//   name doesn't count in all lower case, where it may be a word;
 // - any email, and any phone number the phone library finds (US numbers without a country code, and
 //   international ones);
 // - URLs that are the applicant's: those in `info`, those on profile sites such as LinkedIn and GitHub, and

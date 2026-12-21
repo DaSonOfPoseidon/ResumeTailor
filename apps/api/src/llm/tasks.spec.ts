@@ -61,6 +61,13 @@ describe('syncPromptVersions', () => {
     );
   });
 
+  it('throws when the schema version changes without a prompt version bump', async () => {
+    await syncPromptVersions(db, [taskWith('schema_demo', 1, 'be brief')]);
+    await expect(
+      syncPromptVersions(db, [{ ...taskWith('schema_demo', 1, 'be brief'), schemaVersion: 2 }]),
+    ).rejects.toThrow('Output schema for schema_demo changed without bumping promptVersion');
+  });
+
   it('accepts a changed prompt under a new version', async () => {
     await syncPromptVersions(db, [taskWith('sync_demo', 2, 'be verbose')]);
     const rows = await db.select().from(promptVersion);

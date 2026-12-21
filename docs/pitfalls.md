@@ -42,3 +42,9 @@ new class.
 - **Locks taken in two orders.** Two transactions update the same two rows in opposite orders and deadlock when they
   meet. In `apps/api/src/jobs/workflow.service.ts`, lock the run before its steps. Found by the gate in the model layer
   branch.
+- **A regex that is slow on hostile text.** Postings and resumes are untrusted, and a pattern such as `x+@` or `x+$` takes
+  quadratic time on a long run that doesn't match, which blocks the whole process. Anchor the start, trim with a loop,
+  and time it on 200,000 characters. Found by the gate in the model layer branch (`apps/api/src/llm/redact.ts`).
+- **Valid JSON that Postgres refuses.** `jsonb` takes neither NUL characters nor unpaired surrogates, so model output with
+  one fails when it is saved, after it was paid for. Check it with the schema. Found by the gate in the model layer branch
+  (`apps/api/src/llm/run-task.ts`).

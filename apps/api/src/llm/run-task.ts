@@ -75,12 +75,48 @@ type ModelTarget = Pick<ChainEntry, 'provider' | 'revision'>;
 
 type Usage = { inputTokens: number | undefined; outputTokens: number | undefined };
 
+// Whether Postgres can store the text: jsonb takes neither NUL characters nor unpaired surrogates
+function isStorable(text: string): boolean {
+  return !text.includes('\0') && !/\p{Cs}/u.test(text);
+}
+
+// Model output is saved as JSON, so a string in it that the database would refuse makes it malformed
+function assertStorable(value: unknown, path: (string | number)[] = []): void {
+  if (typeof value === 'string') {
+    if (!isStorable(value)) {
+      throw new z.ZodError([
+        {
+          code: 'custom',
+          path,
+          message: 'the text holds a NUL character or an unpaired surrogate',
+          input: value,
+        },
+      ]);
+    }
+  } else if (Array.isArray(value)) {
+    value.forEach((item, i) => assertStorable(item, [...path, i]));
+  } else if (typeof value === 'object' && value !== null) {
+    for (const [key, item] of Object.entries(value)) {
+      assertStorable(key, [...path, 'key']);
+      assertStorable(item, [...path, key]);
+    }
+  }
+}
+
+// The failure's text for ai_call and for the model's next attempt. It may quote the model's reply, so what
+// the database can't store is replaced.
 function describeFailure(error: unknown): string {
+  return failureMessage(error)
+    .replaceAll('\0', '\ufffd')
+    .replace(/\p{Cs}/gu, '\ufffd');
+}
+
+function failureMessage(error: unknown): string {
   if (error instanceof z.ZodError) {
     return z.prettifyError(error);
   }
   if (NoObjectGeneratedError.isInstance(error) && error.cause !== undefined) {
-    return describeFailure(error.cause);
+    return failureMessage(error.cause);
   }
   if (JSONParseError.isInstance(error)) {
     return `the reply was not valid JSON (${error.cause instanceof Error ? error.cause.message : error.message})`;
@@ -152,6 +188,7 @@ async function callModel<O extends z.ZodTypeAny>(
     reply.text = result.text;
     reply.usage = result.usage;
     const output = task.schema.parse(parsePromptedJson(result.text)) as z.infer<O>;
+    assertStorable(output);
     return { output, usage: result.usage };
   }
 
@@ -166,7 +203,9 @@ async function callModel<O extends z.ZodTypeAny>(
   reply.text = result.text;
   reply.usage = result.usage;
   // throws when the reply was empty
-  return { output: result.output as z.infer<O>, usage: result.usage };
+  const output = result.output as z.infer<O>;
+  assertStorable(output);
+  return { output, usage: result.usage };
 }
 
 const logger = new Logger('runTask');

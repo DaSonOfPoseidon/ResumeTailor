@@ -143,11 +143,12 @@ export async function preflight(
     });
   }
 
+  // a free call has nothing to limit, even when the month went over the budget before the model was free
+  if (estimate === 0n) {
+    return { estimate, inputTokens, budgetId: null };
+  }
   if (rev.monthlyBudgetMicros === null) {
-    // a free model has nothing to limit; a priced one without a budget must not run
-    if (estimate === 0n) {
-      return { estimate, inputTokens, budgetId: null };
-    }
+    // a priced model without a budget must not run
     throw new AwaitingUserError({ kind: 'budget_missing', modelConfigId: rev.modelConfigId });
   }
   const held = await reserve(db, rev.modelConfigId, rev.monthlyBudgetMicros, estimate, now);

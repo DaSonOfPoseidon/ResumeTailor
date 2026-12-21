@@ -261,6 +261,9 @@ describe('redactContacts', () => {
     ['Jose Nunez', 'N\u00fa\u00f1ez, Jos\u00e9'],
     ['J\u00fcrgen M\u00fcller', 'Mueller, Juergen'],
     ['\u0141ukasz S\u00f8rby', 'Sorby, Lukasz'],
+    ['JOHN MCDONALD', 'McDonald, John'],
+    ['John Mcdonald', 'McDonald, John'],
+    ['Ana DiCaprio', 'DICAPRIO, Ana'],
     // a ligature, a soft hyphen and a no-break space, as PDFs have them
     ['Griffin Doe', 'Gri\ufb03n\u00a0Doe'],
     ['Jane Doerr', 'Do\u00aderr, Jane'],
@@ -307,6 +310,43 @@ describe('redactContacts', () => {
     ['Li Wu', 'https://li-wu.dev'],
   ])('for the name %s, the URL %s is personal', (name, url) => {
     expect(redactContacts(`See ${url} please`, { name }).text).toBe('See [[CONTACT_URL_1]] please');
+  });
+
+  it.each([
+    ['\u738b\u5c0f\u660e', '\u6211\u662f\u738b\u5c0f\u660e\u5de5\u7a0b\u5e08'],
+    ['\u5c71\u7530 \u592a\u90ce', '\u79c1\u306f\u5c71\u7530\u592a\u90ce\u3067\u3059'],
+    ['\uae40\ubbfc\uc900', '\uc800\ub294 \uae40\ubbfc\uc900\uc740'],
+  ])('the name %s is found in text that has no spaces around it: %s', (name, written) => {
+    const { text, map } = redactContacts(written, { name });
+
+    expect(text).toContain('[[CONTACT_NAME');
+    for (const part of name.split(' ')) {
+      expect(text).not.toContain(part);
+    }
+    expect(restoreContacts(text, map)).toBe(written);
+  });
+
+  it('two values that overlap in the text are both redacted to their ends', () => {
+    const { text, map } = redactContacts('At 12 Main Street, Springfield, IL 62704 since 2020', {
+      addressLines: ['12 Main Street, Springfield', 'Springfield, IL 62704'],
+    });
+
+    expect(text).toMatch(/^At (?:\[\[CONTACT_ADDRESS_\d\]\]){2} since 2020$/);
+    expect(restoreContacts(text, map)).toBe('At 12 Main Street, Springfield, IL 62704 since 2020');
+  });
+
+  it.each([
+    ['a long word', 'a'.repeat(200_000)],
+    ['a long run of digits', '1'.repeat(200_000)],
+    ['a long run of spaces after a digit', `4${' '.repeat(200_000)}x`],
+    ['a URL full of punctuation', `https://a.example/${'!'.repeat(200_000)}x`],
+    ['a URL full of slashes', `https://a.example/${'/'.repeat(200_000)}x`],
+    ['many dots', 'a.'.repeat(100_000)],
+    ['many at signs', 'a@'.repeat(100_000)],
+  ])('is quick on %s', (_name, text) => {
+    const started = performance.now();
+    redactContacts(text, info);
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it('ignores punctuation around a name part', () => {

@@ -14,7 +14,7 @@ export type TaskDef<I = never, O extends z.ZodTypeAny = z.ZodTypeAny> = {
 };
 
 // A task is a named prompt with a versioned output schema. Change the prompt or the schema and you
-// bump its version, so cached results and the audit trail never mix two meanings under one version.
+// bump its version (promptVersion for either, schemaVersion for the schema), so cached results and the audit trail never mix two meanings under one version.
 export function defineTask<I, O extends z.ZodTypeAny>(def: TaskDef<I, O>): TaskDef<I, O> {
   return def;
 }
@@ -25,8 +25,8 @@ function templateOf(task: TaskDef<never>): string {
   return `${task.system}\n---\n${task.buildPrompt.toString().replaceAll('\r\n', '\n')}`;
 }
 
-// Records each task's (name, version) in prompt_version on startup. A prompt that changed without a
-// version bump is refused.
+// Records each task's (name, version) in prompt_version on startup. A prompt or schema version that
+// changed without a promptVersion bump is refused.
 export async function syncPromptVersions(db: Db, tasks: readonly TaskDef<never>[]): Promise<void> {
   for (const task of tasks) {
     const template = templateOf(task);
@@ -50,6 +50,9 @@ export async function syncPromptVersions(db: Db, tasks: readonly TaskDef<never>[
         .onConflictDoNothing();
     } else if (existing.templateSha256 !== templateSha256) {
       throw new Error(`Prompt for ${task.name} changed without bumping promptVersion`);
+    } else if (existing.schemaVersion !== task.schemaVersion) {
+      // the row records which schema the prompt was used with, and it can't be changed
+      throw new Error(`Output schema for ${task.name} changed without bumping promptVersion`);
     }
   }
 }
