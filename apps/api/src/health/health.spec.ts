@@ -1,0 +1,126 @@
+import type { INestApplication } from '@nestjs/common';
+import { Pool } from 'pg';
+import request from 'supertest';
+import { createTestApp, testEnv } from '../../test/support/app.js';
+import { startTestDb, type TestDb } from '../../test/support/pg.js';
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+let testDb: TestDb;
+let admin: Pool;
+let app: INestApplication;
+
+// Inserts a backup_run row that finished `ageMs` ago, as the superuser (the host scripts use rt_backup)
+async function run(
+  kind: 'backup' | 'verify' | 'drill',
+  status: 'succeeded' | 'failed',
+  ageMs: number,
+) {
+  const finishedAt = new Date(Date.now() - ageMs);
+  await admin.query(
+    `INSERT INTO backup_run (kind, status, started_at, finished_at, details) VALUES ($1, $2, $3, $3, '{}')`,
+    [kind, status, finishedAt],
+  );
+}
+
+beforeAll(async () => {
+  testDb = await startTestDb();
+  await testDb.migrate();
+  admin = new Pool({ connectionString: testDb.urls.superuser });
+  app = await createTestApp(testEnv({ DATABASE_URL: testDb.urls.rt_app }), undefined, {
+    database: true,
+  });
+}, 240_000);
+
+afterAll(async () => {
+  await app?.close();
+  await admin?.end();
+  await testDb?.stop();
+});
+
+beforeEach(async () => {
+  await admin.query('DELETE FROM backup_run');
+});
+
+describe('GET /api/health', () => {
+  const health = () => request(app.getHttpServer()).get('/api/health');
+
+  it('503 with no backup_run rows', async () => {
+    await health().expect(503, { status: 'degraded' });
+  });
+
+  it('200 with a backup 1h ago and verify 2 days ago', async () => {
+    await run('backup', 'succeeded', HOUR);
+    await run('verify', 'succeeded', 2 * DAY);
+    await health().expect(200, { status: 'ok' });
+  });
+
+  it('503 when last backup is 37h old', async () => {
+    await run('backup', 'succeeded', 37 * HOUR);
+    await run('verify', 'succeeded', DAY);
+    await health().expect(503, { status: 'degraded' });
+  });
+
+  it('ignores a failed backup when a recent one succeeded', async () => {
+    await run('backup', 'succeeded', 2 * HOUR);
+    await run('backup', 'failed', HOUR);
+    await run('verify', 'succeeded', DAY);
+    await health().expect(200, { status: 'ok' });
+  });
+
+  it('503 when only failed backups exist', async () => {
+    await run('backup', 'failed', HOUR);
+    await run('verify', 'succeeded', DAY);
+    await health().expect(503, { status: 'degraded' });
+  });
+
+  it('503 when the last restore check is 9 days old', async () => {
+    await run('backup', 'succeeded', HOUR);
+    await run('verify', 'succeeded', 9 * DAY);
+    await health().expect(503, { status: 'degraded' });
+  });
+
+  it('503 with no restore check at all', async () => {
+    await run('backup', 'succeeded', HOUR);
+    await health().expect(503, { status: 'degraded' });
+  });
+
+  it('503 when the latest verify failed even if an older one succeeded', async () => {
+    await run('backup', 'succeeded', HOUR);
+    await run('verify', 'succeeded', 3 * DAY);
+    await run('verify', 'failed', DAY);
+    await health().expect(503, { status: 'degraded' });
+  });
+
+  it('200 when a verify failed but a newer one succeeded', async () => {
+    await run('backup', 'succeeded', HOUR);
+    await run('verify', 'failed', 3 * DAY);
+    await run('verify', 'succeeded', DAY);
+    await health().expect(200, { status: 'ok' });
+  });
+
+  it('a recovery drill does not stand in for a restore check', async () => {
+    await run('backup', 'succeeded', HOUR);
+    await run('drill', 'succeeded', HOUR);
+    await health().expect(503, { status: 'degraded' });
+  });
+
+  it('503 body contains only {status}', async () => {
+    await run('backup', 'failed', HOUR);
+    const response = await health().expect(503);
+    expect(response.body).toEqual({ status: 'degraded' });
+    expect(Object.keys(response.body)).toEqual(['status']);
+  });
+
+  it('200 body contains only {status}', async () => {
+    await run('backup', 'succeeded', HOUR);
+    await run('verify', 'succeeded', DAY);
+    const response = await health().expect(200);
+    expect(response.body).toEqual({ status: 'ok' });
+  });
+
+  it('GET /api/health/live stays 200 whatever backup_run holds', async () => {
+    await request(app.getHttpServer()).get('/api/health/live').expect(200, { status: 'ok' });
+  });
+});

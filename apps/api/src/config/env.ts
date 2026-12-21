@@ -1,5 +1,5 @@
 // The app reads its configuration through loadEnv(process.env); the schema lives in shared
 export { loadEnv, type Env } from '@resumetailor/shared';
 
-// Injection token for the validated environment
+// Injection token for the validated environment; AppModule builds it once from process.env
 export const ENV = Symbol('ENV');

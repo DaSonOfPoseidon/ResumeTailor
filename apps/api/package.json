@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
     "test": "vitest run",
     "db:migrate": "node dist/db/migrate.js",
     "db:generate": "npm run build -w @resumetailor/shared && drizzle-kit generate",
