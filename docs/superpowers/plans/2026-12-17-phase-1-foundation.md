@@ -447,7 +447,7 @@ it('POST with matching token and APP_ORIGIN -> passes to handler', ...);
   - CLI `apps/api/src/db/migrate.ts`, which reads `MIGRATE_DATABASE_URL` (exposed as
     `npm run db:migrate`).
   - `QUEUES = { workflowAdvance: 'workflow.advance' } as const` and
-    `QUEUE_OPTIONS = { retryLimit: 3, retryBackoff: true, retryDelayMax: 300, expireInSeconds: 900, heartbeatSeconds: 60 }`.
+    `QUEUE_OPTIONS = { retryLimit: 3, retryBackoff: true, retryDelayMax: 300, expireInSeconds: 24 * 3600, heartbeatSeconds: 60 }`.
   - `createBoss(appUrl: string): PgBoss`, with `migrate: false`.
   - **Rule:** a later migration that deliberately rewrites rows in an immutable table must run
     `ALTER TABLE … DISABLE TRIGGER rt_immutable` and `ENABLE` again inside the same migration file. Put this

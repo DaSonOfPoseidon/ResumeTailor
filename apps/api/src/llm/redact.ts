@@ -148,11 +148,10 @@ function escapeRegex(value: string): string {
 // "Smith-Jones" and "Smith Jones", "O'Neil", "O Neil" and "ONeil"
 function nameRegex(name: string): RegExp {
   const plain = fold(name).trim();
-  const source = flexible(plain.replace(/\s*-\s*/g, ' '))
-    .replaceAll('\\s+', '[\\s-]+')
+  const source = flexible(plain, /[\s\-\u00b7\u30fb]/)
     .replace(/'/g, "['\\s]?")
     // the one place where a stored name without its apostrophe can miss it
-    .replace(/^([OD])(?=\p{Lu})|(?<=\\s-\]\+)([OD])(?=\p{Lu})/gu, "$1$2['\\s]?");
+    .replace(/(?<=^|[+*])([OD])(?=\p{Lu})/gu, "$1['\\s]?");
   return new RegExp(guarded(plain, source), 'giu');
 }
 
@@ -166,19 +165,20 @@ function literal(value: string): RegExp {
 
 // The text with any whitespace standing for any other. Next to a character of a script that separates no
 // words there may be some or none, whatever the text itself has: a PDF often spaces such characters out.
-function flexible(plain: string): string {
+// `separator` is what else can stand between two words, besides whitespace.
+function flexible(plain: string, separator = /\s/): string {
   let source = '';
   let previous = '';
   let spaced = false;
   for (const char of plain) {
-    if (/\s/.test(char)) {
+    if (separator.test(char)) {
       spaced = true;
       continue;
     }
     if (previous !== '' && (UNSPACED.test(previous) || UNSPACED.test(char))) {
-      source += '\\s*';
+      source += `${separator.source}*`;
     } else if (spaced) {
-      source += '\\s+';
+      source += `${separator.source}+`;
     }
     source += escapeRegex(char);
     previous = char;
@@ -271,19 +271,24 @@ function isNameSpelling(found: string, stored: string): boolean {
 // What marks a URL as the applicant's: a part of the name, or the whole name written as one word or joined
 // by a dot, dash or underscore ("li-wu"), without accents or apostrophes, or a half of a hyphenated part
 function urlNameTokens(nameParts: string[], halves: string[]): string[] {
-  const spellings = [fold, (part: string) => fold(transliterate(part))].map((spell) =>
-    nameParts.map((part) => spell(part).toLowerCase()),
-  );
-  const bare = spellings.map((words) => words.map((word) => word.replace(/[^\p{L}\p{Nd}]/gu, '')));
+  // each list of words with and without accents, and with and without what isn't a letter
+  const spell = (parts: string[]) => {
+    const spellings = [fold, (part: string) => fold(transliterate(part))].map((form) =>
+      parts.map((part) => form(part).toLowerCase()),
+    );
+    const bare = spellings.map((words) =>
+      words.map((word) => word.replace(/[^\p{L}\p{Nd}]/gu, '')),
+    );
+    return [...spellings, ...bare];
+  };
+  const joined = nameParts.length > 1 ? ['', '.', '-', '_'] : [];
   return [
-    ...new Set(
-      [...spellings, ...bare].flatMap((words) => [
-        ...[...words, ...halves.map((half) => fold(half).toLowerCase())].filter(
-          (word) => word.length >= MIN_URL_NAME_PART,
-        ),
-        ...(words.length > 1 ? ['', '.', '-', '_'].map((joiner) => words.join(joiner)) : []),
-      ]),
-    ),
+    ...new Set([
+      ...[...spell(nameParts), ...spell(halves)]
+        .flat()
+        .filter((word) => word.length >= MIN_URL_NAME_PART),
+      ...spell(nameParts).flatMap((words) => joined.map((joiner) => words.join(joiner))),
+    ]),
   ];
 }
 
@@ -435,7 +440,9 @@ export function createRedactor(info: ContactInfo | null) {
   ];
   // each half of a hyphenated part is a name of its own. A short one ("Al", "El") is too often another word.
   const nameHalves = nameParts
-    .flatMap((part) => (fold(part).includes('-') ? part.split(/[^\p{L}\p{M}\p{N}'\u2019]+/u) : []))
+    .flatMap((part) =>
+      /[-\u00b7\u30fb]/.test(fold(part)) ? part.split(/[^\p{L}\p{M}\p{N}'\u2019]+/u) : [],
+    )
     .filter((half) => half.length >= 3 && !nameParts.includes(half));
   const nameTokens = urlNameTokens(nameParts, nameHalves);
   if (name) {

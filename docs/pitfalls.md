@@ -63,3 +63,6 @@ new class.
 - **Treating every script like Latin.** Stripping "accents" from all text turns a Korean syllable or a Japanese kana into
   another letter, so different words compare equal. Strip marks only in scripts where they are optional, and test with a
   word that differs by one mark. Found by the gate in the model layer branch (`apps/api/src/llm/redact.ts`).
+- **A deadline shorter than the work it covers.** A job expires while the longest work it may legitimately do is still
+  running, and is run and paid for again. Bound every part of the work in its schema, and test the deadline against the
+  product of those bounds. Found by the gate in the model layer branch (`apps/api/src/jobs/boss.ts`).

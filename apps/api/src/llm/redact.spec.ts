@@ -310,6 +310,9 @@ describe('redactContacts', () => {
     ["Mary O'Neil", 'https://oneil.dev'],
     ['J\u00fcrgen M\u00fcller', 'mueller.example'],
     ['Li Wu', 'https://li-wu.dev'],
+    ['J\u00fcrgen M\u00fcller-Wei\u00df', 'https://mueller.example'],
+    ['J\u00fcrgen M\u00fcller-Wei\u00df', 'weiss.example/cv'],
+    ["Mary O'Neil-Fox", 'https://oneil.dev'],
   ])('for the name %s, the URL %s is personal', (name, url) => {
     expect(redactContacts(`See ${url} please`, { name }).text).toBe('See [[CONTACT_URL_1]] please');
   });
@@ -410,6 +413,9 @@ describe('redactContacts', () => {
     ['Jos\u00e9 N\u00fa\u00f1ez', 'Jose Nunez'],
     ['\uae40 \ubbfc\uc900', '\uae40\ubbfc\uc900'],
     ['\u738b\u5c0f\u660e', '\u738b \u5c0f \u660e'],
+    ['\uae40-\ubbfc\uc900', '\uae40\ubbfc\uc900'],
+    ['\uae40-\ubbfc\uc900', '\uae40-\ubbfc \uc900'],
+    ['\u30de\u30ea\u30fb\u30ad\u30e5\u30ea', '\u30de\u30ea \u30ad\u30e5\u30ea'],
   ])('the name %s is found as %s and comes back as it was written', (name, form) => {
     const written = `(${form}) and ${name}`;
 
