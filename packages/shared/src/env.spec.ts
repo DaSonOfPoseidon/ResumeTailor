@@ -55,6 +55,11 @@ describe('loadEnv', () => {
     },
   );
 
+  it('lower-cases the Access team domain, which is compared with the issuer of each token', () => {
+    const env = loadEnv({ ...validEnv, CF_ACCESS_TEAM_DOMAIN: 'MyTeam.cloudflareaccess.com' });
+    expect(env.CF_ACCESS_TEAM_DOMAIN).toBe('myteam.cloudflareaccess.com');
+  });
+
   it('names every invalid key in one error', () => {
     expect.assertions(2);
     try {

@@ -1,0 +1,104 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parse } from 'yaml';
+
+type Service = {
+  image?: string;
+  build?: unknown;
+  restart?: string;
+  environment?: Record<string, string>;
+  env_file?: { path: string; required: boolean }[];
+  volumes?: string[];
+  ports?: string[];
+  labels?: Record<string, string>;
+  mem_limit?: string;
+  memswap_limit?: string;
+  healthcheck?: { test: string[] };
+};
+
+const root = join(import.meta.dirname, '..', '..', '..');
+const read = (name: string) => readFileSync(join(root, name), 'utf8');
+const { services } = parse(read('docker-compose.yml')) as { services: Record<string, Service> };
+const web = services['web']!;
+const postgres = services['postgres']!;
+
+describe('docker-compose.yml', () => {
+  it('has exactly the services web and postgres, and both come back after a reboot', () => {
+    expect(Object.keys(services).sort()).toEqual(['postgres', 'web']);
+    for (const service of Object.values(services)) {
+      expect(service.restart).toBe('unless-stopped');
+      expect(service.healthcheck?.test[0]).toBe('CMD');
+    }
+  });
+
+  it('mounts nothing into web, so the backups and their key stay out of its reach', () => {
+    expect(web.volumes).toBeUndefined();
+    expect(JSON.stringify(services)).not.toMatch(/\/root|\/srv\/backups|docker\.sock/);
+  });
+
+  it("gives web no database password but rt_app's, inside DATABASE_URL", () => {
+    const { DATABASE_URL, ...rest } = web.environment!;
+    expect(DATABASE_URL).toContain('rt_app:${RT_APP_PASSWORD:?');
+    expect(DATABASE_URL!.match(/PASSWORD/g)).toHaveLength(1);
+    expect(JSON.stringify(rest)).not.toMatch(/PASSWORD/);
+    // .env holds every role's password: only a file with nothing but provider keys may be passed on whole
+    expect(web.env_file).toEqual([{ path: 'providers.env', required: false }]);
+  });
+
+  it('holds no secret itself: every password comes from the environment and must be set', () => {
+    for (const [name, value] of Object.entries(postgres.environment!)) {
+      expect(value).toMatch(new RegExp(`^\\$\\{${name}:\\?`));
+    }
+    expect(web.environment).not.toHaveProperty('DEV_ACCESS_EMAIL');
+  });
+
+  it('publishes only port 3020, behind the tunnel and Access', () => {
+    expect(postgres.ports).toBeUndefined();
+    expect(web.ports).toEqual(['3020:3000']);
+    expect(web.labels).toMatchObject({
+      'cloudflare-tunnel.enable': 'true',
+      'cloudflare-tunnel.access': 'true',
+      'cloudflare-tunnel.port': '3000',
+      'wud.watch': 'false',
+    });
+    expect(web.labels).not.toHaveProperty('cloudflare-tunnel.access-bypass');
+    expect(web.labels!['monitoring.http.path']).toMatch(/^\/api\/health/);
+  });
+
+  it('limits the memory of web, without swap', () => {
+    expect([web.mem_limit, web.memswap_limit]).toEqual(['1536m', '1536m']);
+  });
+
+  it('documents every variable it needs in .env.example', () => {
+    const used = new Set(
+      [...read('docker-compose.yml').matchAll(/(?<!\$)\$\{([A-Z0-9_]+)/g)].map((match) => match[1]),
+    );
+    const documented = new Set(
+      [...read('.env.example').matchAll(/^([A-Z0-9_]+)=/gm)].map((match) => match[1]),
+    );
+    expect([...used].filter((name) => !documented.has(name))).toEqual([]);
+  });
+});
+
+describe('the image', () => {
+  it('leaves secrets, history and local builds out of the build context', () => {
+    const ignored = read('.dockerignore').split('\n');
+    for (const entry of [
+      '.git',
+      '**/.env',
+      '**/.env.*',
+      '**/*.env',
+      '**/node_modules',
+      '**/dist',
+    ]) {
+      expect(ignored).toContain(entry);
+    }
+  });
+
+  it('does not run as root', () => {
+    const last = read('Dockerfile')
+      .split(/^FROM /m)
+      .at(-1)!;
+    expect(last).toMatch(/^USER node$/m);
+  });
+});

@@ -14,6 +14,34 @@ document has to trace back to a fact you approved.
 
 It can use local or paid AI models. It never switches from a local model to an external one without asking you first.
 
+## Deploy
+
+You need Docker with Compose 2.24 or later, and a Cloudflare tunnel whose manager reads the `cloudflare-tunnel.*` labels. The
+app is reachable only through Cloudflare Access: it checks the Access token of every request itself, so requests from the
+local network get a 403.
+
+1. **Settings.** Copy `.env.example` to `.env`, run `chmod 600 .env` and fill in the "Docker Compose only" and "both" parts.
+   Give each database role its own `openssl rand -hex 24`. Set `CF_ACCESS_AUD=pending` for now.
+2. **Database.** The first start creates the roles and the database.
+   ```bash
+   docker compose build
+   docker compose up -d --wait postgres
+   ```
+3. **Migrate.** Only this one-off command gets the migration role's password, and never on a command line.
+   ```bash
+   MIGRATE_DATABASE_URL="postgres://rt_migrate:$(sed -n 's/^RT_MIGRATE_PASSWORD=//p' .env)@postgres:5432/resumetailor" \
+     docker compose run --rm -e MIGRATE_DATABASE_URL web node apps/api/dist/db/migrate.js
+   ```
+4. **Start.** `docker compose up -d --wait web`. The tunnel manager creates the Access application now. Put its audience tag in
+   `CF_ACCESS_AUD` and run `docker compose up -d --wait web` again. Until then every request gets a 403.
+   There are no backups yet, so the only copy of your data is on this server. `/api/health` answers 503 for that reason; monitor
+   `/api/health/live` until they exist.
+
+**To update:** pull, then repeat steps 2 to 4 (`docker compose build`, migrate, `up`).
+
+**Model servers on the host** (Ollama, vLLM) are at `http://host.docker.internal:<port>`. **Keys for other providers** go in
+`providers.env` as `RT_PROVIDER_KEY_<NAME>=...`.
+
 ## Stack
 
 TypeScript, NestJS, Angular and PostgreSQL, deployed with Docker Compose.

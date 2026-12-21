@@ -1,0 +1,13 @@
+.git
+.github
+.superpowers
+**/.env
+**/.env.*
+**/*.env
+**/node_modules
+**/dist
+**/.angular
+**/coverage
+docs
+ops
+*.age

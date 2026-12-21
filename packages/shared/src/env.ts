@@ -66,7 +66,8 @@ export const EnvSchema = z
       .regex(
         /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i,
         'must be a host name, such as team.cloudflareaccess.com',
-      ),
+      )
+      .toLowerCase(),
     CF_ACCESS_AUD: z.string().min(1),
     ALLOWED_EMAILS: emailList,
     DEV_ACCESS_EMAIL: z.preprocess(unsetWhenBlank, z.email().optional()),
