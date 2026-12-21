@@ -60,3 +60,6 @@ new class.
   error or a model's reply that holds one makes the write that saves it fail, often after the call was paid for. Pass
   outside text through `storableText` (`apps/api/src/db/storable.ts`) before it is stored. Found by the gate in the model
   layer branch.
+- **Treating every script like Latin.** Stripping "accents" from all text turns a Korean syllable or a Japanese kana into
+  another letter, so different words compare equal. Strip marks only in scripts where they are optional, and test with a
+  word that differs by one mark. Found by the gate in the model layer branch (`apps/api/src/llm/redact.ts`).

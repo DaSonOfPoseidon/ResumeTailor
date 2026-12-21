@@ -75,6 +75,7 @@ const PLAIN = new Map<string, string>([
   ...[...'\u2018\u2019\u201b\u02bc\u02b9\u2032\u00b4\u0060'].map((c) => [c, "'"] as const),
   ...[...'\u2010\u2011\u2012\u2013\u2014\u2015\u2212'].map((c) => [c, '-'] as const),
   ...Object.entries({ ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ð: 'd', Ð: 'D', ı: 'i' }),
+  ...Object.entries({ ё: 'е', Ё: 'Е' }),
   ...Object.entries({ æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', ß: 'ss', þ: 'th', Þ: 'TH' }),
   // the digits of the two Arabic sets, which the phone library reads too
   ...[...'0123456789'].flatMap((digit, i) => [
@@ -83,15 +84,27 @@ const PLAIN = new Map<string, string>([
   ]),
 ]);
 
-function foldChar(char: string): string {
-  if (char <= '\u007f' && char !== '`') {
-    return char;
+// Scripts whose marks are accents or optional vowels, so a letter without them is the same letter. In others
+// (Korean, Japanese, the Indian scripts, Cyrillic) taking a letter apart gives a different one.
+const OPTIONAL_MARKS = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Arabic}\p{Script=Hebrew}]/u;
+// One letter as it may be typed: a Korean syllable in its parts, or a character with the marks after it
+const LETTER = /[\u1100-\u115f][\u1160-\u11a7][\u11a8-\u11ff]?|\P{M}[\p{M}\uff9e\uff9f]*|\p{M}+/gsu;
+
+function foldLetter(letter: string): string {
+  if (letter.length === 1 && letter <= '\u007f' && letter !== '`') {
+    return letter;
   }
   // a superscript is a footnote mark, not a digit of the number before it
-  if (/\p{No}/u.test(char)) {
-    return char;
+  if (/^\p{No}/u.test(letter)) {
+    return letter;
   }
-  return (PLAIN.get(char) ?? char.normalize('NFKD')).replace(/[\p{M}\p{Cf}]/gu, '');
+  const [base = '', ...marks] = letter;
+  const plain = PLAIN.get(base);
+  const bare =
+    plain !== undefined || OPTIONAL_MARKS.test(base) || base <= '\u007f'
+      ? (plain ?? letter.normalize('NFKD')).replace(/\p{M}/gu, '')
+      : (base + marks.join('')).normalize('NFKC');
+  return (PLAIN.get(bare) ?? bare).replace(/\p{Cf}/gu, '');
 }
 
 // A text with accents, ligatures, full-width characters and typographic quotes and dashes made plain, and
@@ -103,20 +116,13 @@ function foldText(original: string): Folded {
   let text = '';
   const starts: number[] = [];
   const ends: number[] = [];
-  let at = 0;
-  for (const char of original) {
-    const end = at + char.length;
-    const plain = foldChar(char);
-    if (plain === '' && ends.length > 0 && /\p{M}/u.test(char)) {
-      // an accent written as its own character belongs to the letter before it
-      ends[ends.length - 1] = end;
-    }
+  for (const { 0: letter, index } of original.matchAll(LETTER)) {
+    const plain = foldLetter(letter);
     for (let i = 0; i < plain.length; i += 1) {
-      starts.push(at);
-      ends.push(end);
+      starts.push(index);
+      ends.push(index + letter.length);
     }
     text += plain;
-    at = end;
   }
   return { text, span: (start, end) => ({ start: starts[start]!, end: ends[end - 1]! }) };
 }
@@ -462,12 +468,12 @@ export function createRedactor(info: ContactInfo | null) {
     const id = `${kind}:${key}`;
     let placeholder = placeholders.get(id);
     if (placeholder === undefined) {
-      if (kind === 'NAME') {
-        placeholder = '[[CONTACT_NAME]]';
-      } else {
-        counts[kind] += 1;
-        placeholder = `[[CONTACT_${kind}_${counts[kind]}]]`;
-      }
+      counts[kind] += 1;
+      // the name as the user writes it comes first, and has no number
+      placeholder =
+        kind === 'NAME' && key === 'name'
+          ? '[[CONTACT_NAME]]'
+          : `[[CONTACT_${kind}_${counts[kind]}]]`;
       placeholders.set(id, placeholder);
     }
     return placeholder;
@@ -536,6 +542,9 @@ export function createRedactor(info: ContactInfo | null) {
       } else if (kind === 'NAME_PART') {
         // each spelling of a name part has its own placeholder, so the text comes back as it was written
         key = written;
+      } else if (kind === 'NAME' && normalizeSpaces(written) !== normalizeSpaces(name ?? '')) {
+        // so does a name spelled another way than the user's
+        key = `written:${written}`;
       }
       const placeholder = placeholderFor(kind, key);
       map[placeholder] ??= canonical.get(placeholder) ?? written;

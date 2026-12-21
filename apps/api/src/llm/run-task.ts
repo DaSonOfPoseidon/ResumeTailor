@@ -63,8 +63,9 @@ export type RunTaskOptions = {
   // the external model configs the user approved for this step, one click each; a local primary may
   // fall back to an external model only if it is one of these
   approvedExternalModelConfigIds?: readonly string[];
-  // the applicant's contact details. Whatever they match, and any email, phone number or URL found in
-  // the text, is swapped for a placeholder before an external model sees it, and put back in the output.
+  // the applicant's contact details. Whatever they match, any email or phone number found in the text, and
+  // any URL that looks like the applicant's (see redactContacts), is swapped for a placeholder before an
+  // external model sees it, and put back in the output.
   redaction?: ContactInfo | null;
   // run on exactly this model config, with no fallbacks, instead of the task's assigned chain (Settings'
   // "Test connection")

@@ -270,7 +270,9 @@ describe('redactContacts', () => {
   ])('the name %s written as "%s" is redacted', (name, written) => {
     const { text } = redactContacts(`By ${written}.`, { name });
 
-    expect(text.replace(/\[\[CONTACT_NAME(?:_PART_\d)?\]\]/g, '#')).toMatch(/^By (?:#|#, #)\.$/);
+    expect(text.replace(/\[\[CONTACT_NAME(?:_PART)?(?:_\d)?\]\]/g, '#')).toMatch(
+      /^By (?:#|#, #)\.$/,
+    );
   });
 
   it.each([
@@ -323,9 +325,7 @@ describe('redactContacts', () => {
     for (const part of name.split(' ')) {
       expect(text).not.toContain(part);
     }
-    // a whole name comes back as the user spells it, so only its spacing may differ
-    const unspaced = (value: string) => value.replaceAll(' ', '');
-    expect(unspaced(restoreContacts(text, map))).toBe(unspaced(written));
+    expect(restoreContacts(text, map)).toBe(written);
   });
 
   it('finds a name with a one-character family name written without its space', () => {
@@ -333,7 +333,7 @@ describe('redactContacts', () => {
       name: '\u738b \u5c0f\u660e',
     });
 
-    expect(text).toBe('\u6211\u662f[[CONTACT_NAME]]');
+    expect(text).toBe('\u6211\u662f[[CONTACT_NAME_2]]');
   });
 
   it('a title or suffix in the name is not a part of it: "PhD required" stays readable', () => {
@@ -390,6 +390,32 @@ describe('redactContacts', () => {
       expect(restoreContacts(text, map)).toBe(written);
     },
   );
+
+  it.each([
+    // a syllable without its final consonant, a kana without its voicing mark, a vowel sign left out
+    ['\uae30\ubbfc', '\uae40\ubbfc\uc900 \uae30\ub9ac'],
+    ['\u304b\u3068', '\u304c\u3068 \u304b\u3069'],
+    ['\u0930\u092e', '\u0930\u093e\u092e\u0940 \u0930\u094b\u092e'],
+    ['\u0418\u0432\u0430\u043d', '\u0419\u0432\u0430\u043d'],
+  ])('the name %s is not found in other words: %s', (name, written) => {
+    expect(redactContacts(written, { name }).text).toBe(written);
+  });
+
+  it.each([
+    ['\uae40\ubbfc\uc900', '\uae40\ubbfc\uc900'.normalize('NFD')],
+    ['\u304c\u3068', '\u304c\u3068'.normalize('NFD')],
+    ['\u30ac\u30c8', '\uff76\uff9e\uff84'],
+    ['\u0410\u043b\u0451\u043d\u0430', '\u0410\u043b\u0435\u043d\u0430'],
+    ['Jos\u00e9 N\u00fa\u00f1ez', 'Jose Nunez'],
+    ['\uae40 \ubbfc\uc900', '\uae40\ubbfc\uc900'],
+  ])('the name %s is found as %s and comes back as it was written', (name, form) => {
+    const written = `(${form}) and ${name}`;
+
+    const { text, map } = redactContacts(written, { name });
+
+    expect(text).toMatch(/^\(\[\[CONTACT_[A-Z_]+\d*\]\]\) and \[\[CONTACT_NAME\]\]$/);
+    expect(restoreContacts(text, map)).toBe(written);
+  });
 
   it('a known URL is not found inside a longer one', () => {
     const { text } = redactContacts('See https://site.example/me2', {
