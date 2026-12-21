@@ -170,7 +170,7 @@ describe('redactContacts', () => {
       [
         'Mail [[CONTACT_EMAIL_1]] or [[CONTACT_EMAIL_1]], or [[CONTACT_EMAIL_2]].',
         'Phone [[CONTACT_PHONE_1]] / [[CONTACT_PHONE_1]] / [[CONTACT_PHONE_1]], or [[CONTACT_PHONE_2]].',
-        '[[CONTACT_URL_2]] and [[CONTACT_URL_2]] and [[CONTACT_URL_2]].',
+        '[[CONTACT_URL_2]] and [[CONTACT_URL_2]] and [[CONTACT_URL_2]]/.',
       ].join('\n'),
     );
     expect(Object.keys(map).sort()).toEqual([
@@ -428,6 +428,37 @@ describe('redactContacts', () => {
     const { text } = redactContacts(`(${form})`, { addressLines: [line] });
 
     expect(text).toBe('([[CONTACT_ADDRESS_1]])');
+  });
+
+  it.each([
+    ['Ann Smith-Jones', 'Ann Smith Jones, Ms Jones, Ms Smith, ANN SMITH - JONES'],
+    ['Jean-Luc Moreau', 'Jean Luc Moreau; Jean wrote it, Luc too'],
+    ['Jean Luc Moreau', 'Jean-Luc Moreau and Jean-Luc'],
+    ["Mary O'Neil", 'Mary ONeil, O Neil, Mary O NEIL'],
+    ['Mary ONeil', "Mary O'Neil"],
+  ])('every part of the name %s is hidden in: %s', (name, written) => {
+    const { text, map } = redactContacts(written, { name });
+
+    const left = text.replace(/\[\[CONTACT_NAME(?:_PART)?(?:_\d+)?\]\]/g, '');
+    expect(left).not.toMatch(/ann|smith|jones|jean|luc|moreau|mary|neil/i);
+    expect(restoreContacts(text, map)).toBe(written);
+  });
+
+  it('a short half of a name is not hidden on its own, nor a half in lower case', () => {
+    const written = 'Based in AL, or El Paso. The smith and the jones.';
+
+    for (const name of ['Omar Al-Masri', 'Omar El-Amin', 'Ann Smith-Jones']) {
+      expect(redactContacts(written, { name }).text).toBe(written);
+    }
+  });
+
+  it('a slash at the end of a profile URL stays in the text', () => {
+    const written = 'See https://github.com/janedoe/ now, and https://gitlab.com/other/.';
+
+    const { text, map } = redactContacts(written, { urls: ['https://github.com/janedoe'] });
+
+    expect(text).toBe('See [[CONTACT_URL_1]]/ now, and [[CONTACT_URL_2]]/.');
+    expect(restoreContacts(text, map)).toBe(written);
   });
 
   it('a known URL is not found inside a longer one', () => {

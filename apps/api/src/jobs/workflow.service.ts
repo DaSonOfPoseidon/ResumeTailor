@@ -296,7 +296,9 @@ export class WorkflowService {
         // case that settles the step). Whatever the handler threw, including a "cancelled" error from the
         // call it aborted, it did not finish: fail the job so pg-boss retries it, leave the step runnable.
         if (!(await this.isCancelled(runId))) {
-          throw new Error('The job stopped before its step finished', { cause: error });
+          logger.warn(`Step ${step.id} was stopped: ${String(error)}`);
+          // eslint-disable-next-line preserve-caught-error -- pg-boss would store the cause too
+          throw new Error('The job stopped before its step finished');
         }
       } else if (error instanceof PermanentTaskError) {
         await this.fail(runId, step.id, error.message, 'permanent');

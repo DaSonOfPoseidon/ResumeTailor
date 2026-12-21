@@ -144,6 +144,18 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// A name also has its hyphens written as spaces and its apostrophes left out, and the other way round:
+// "Smith-Jones" and "Smith Jones", "O'Neil", "O Neil" and "ONeil"
+function nameRegex(name: string): RegExp {
+  const plain = fold(name).trim();
+  const source = flexible(plain.replace(/\s*-\s*/g, ' '))
+    .replaceAll('\\s+', '[\\s-]+')
+    .replace(/'/g, "['\\s]?")
+    // the one place where a stored name without its apostrophe can miss it
+    .replace(/^([OD])(?=\p{Lu})|(?<=\\s-\]\+)([OD])(?=\p{Lu})/gu, "$1$2['\\s]?");
+  return new RegExp(guarded(plain, source), 'giu');
+}
+
 // Matches the value literally (both sides folded), with any run of whitespace standing for any other,
 // in any case. An edge that is a letter or digit must not touch another one ("Doe" is not found inside
 // "Doerr"), except in scripts that don't separate words.
@@ -257,8 +269,8 @@ function isNameSpelling(found: string, stored: string): boolean {
 }
 
 // What marks a URL as the applicant's: a part of the name, or the whole name written as one word or joined
-// by a dot, dash or underscore ("li-wu"), without accents or apostrophes
-function urlNameTokens(nameParts: string[]): string[] {
+// by a dot, dash or underscore ("li-wu"), without accents or apostrophes, or a half of a hyphenated part
+function urlNameTokens(nameParts: string[], halves: string[]): string[] {
   const spellings = [fold, (part: string) => fold(transliterate(part))].map((spell) =>
     nameParts.map((part) => spell(part).toLowerCase()),
   );
@@ -266,7 +278,9 @@ function urlNameTokens(nameParts: string[]): string[] {
   return [
     ...new Set(
       [...spellings, ...bare].flatMap((words) => [
-        ...words.filter((word) => word.length >= MIN_URL_NAME_PART),
+        ...[...words, ...halves.map((half) => fold(half).toLowerCase())].filter(
+          (word) => word.length >= MIN_URL_NAME_PART,
+        ),
         ...(words.length > 1 ? ['', '.', '-', '_'].map((joiner) => words.join(joiner)) : []),
       ]),
     ),
@@ -419,16 +433,20 @@ export function createRedactor(info: ContactInfo | null) {
         ),
     ),
   ];
-  const nameTokens = urlNameTokens(nameParts);
+  // each half of a hyphenated part is a name of its own. A short one ("Al", "El") is too often another word.
+  const nameHalves = nameParts
+    .flatMap((part) => (fold(part).includes('-') ? part.split(/[^\p{L}\p{M}\p{N}'\u2019]+/u) : []))
+    .filter((half) => half.length >= 3 && !nameParts.includes(half));
+  const nameTokens = urlNameTokens(nameParts, nameHalves);
   if (name) {
     // the whole name (any case), then each part on its own placeholder, in the forms names are written in
-    add('NAME', 'name', name, [literal(name)]);
-    for (const part of nameParts) {
+    add('NAME', 'name', name, [nameRegex(name)]);
+    for (const part of new Set([...nameParts, ...nameHalves])) {
       add(
         'NAME_PART',
         part,
         part,
-        [...new Set([fold(part), fold(transliterate(part))])].map((form) => literal(form)),
+        [...new Set([fold(part), fold(transliterate(part))])].map((form) => nameRegex(form)),
         (found) => isNameSpelling(found, part),
       );
     }
@@ -527,7 +545,7 @@ export function createRedactor(info: ContactInfo | null) {
         key: found.text.toLowerCase(),
       })),
       ...matches(text, URL_CANDIDATE, (found) => {
-        const url = trimPunctuation(found.text);
+        const url = trimEnd(trimPunctuation(found.text), '/');
         return isPersonalUrl(url, nameTokens)
           ? { start: found.start, end: found.start + url.length, kind: 'URL', key: urlCore(url) }
           : null;
