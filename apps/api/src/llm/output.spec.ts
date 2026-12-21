@@ -39,6 +39,18 @@ describe('parsePromptedJson', () => {
     }
   });
 
+  it('does not take an element of a list for the reply', () => {
+    for (const reply of [
+      '[{"ok":true,"echo":"a"},{"ok":true,"ec',
+      '[{"ok":true,"echo":"a"}]',
+      'Here {two}:\n[\n  {"ok":true,"echo":"a"},\n  {"ok":true,"echo":"b"}\n]',
+    ]) {
+      expect(() => parsePromptedJson(reply)).toThrow();
+    }
+    // brackets in the prose are no list
+    expect(parsePromptedJson('[draft] {"ok":true}')).toEqual({ ok: true });
+  });
+
   it('gives up quickly on a reply that is all braces', () => {
     const started = performance.now();
     expect(() => parsePromptedJson(`${'{'.repeat(200_000)}}`)).toThrow();

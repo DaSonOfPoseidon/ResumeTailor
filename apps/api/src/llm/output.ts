@@ -44,20 +44,32 @@ function longestBraces(text: string): string | undefined {
   return longest;
 }
 
+// Whether the object at `start` is the first element of a list
+function isListElement(text: string, start: number): boolean {
+  return text.slice(0, start).trimEnd().endsWith('[');
+}
+
 // Reads the JSON object out of a model reply that was only asked for JSON: Markdown fences and any
-// prose around the object are dropped. Unknown keys are kept here; the task's Zod schema strips them.
+// prose around the object are dropped. A list of objects is refused: one of them is not the reply. Unknown keys are kept here; the task's Zod schema strips them.
 export function parsePromptedJson(text: string): unknown {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
   if (start === -1 || end < start) {
     throw new JSONParseError({ text, cause: new Error('the reply holds no JSON object') });
   }
+  if (isListElement(text, start)) {
+    throw new JSONParseError({ text, cause: new Error('the reply is a list, not an object') });
+  }
   const candidate = text.slice(start, end + 1);
   try {
     return JSON.parse(candidate);
   } catch (cause) {
     const longest = longestBraces(candidate);
-    if (longest !== undefined && longest !== candidate) {
+    if (
+      longest !== undefined &&
+      longest !== candidate &&
+      !isListElement(candidate, candidate.indexOf(longest))
+    ) {
       try {
         return JSON.parse(longest);
       } catch {

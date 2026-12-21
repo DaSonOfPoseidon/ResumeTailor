@@ -4,7 +4,8 @@ import { parsePhoneNumberFromString, searchPhoneNumbersInText } from 'libphonenu
 // placeholder -> the original value
 export type ContactMap = Record<string, string>;
 
-type Kind = 'NAME' | 'NAME_PART' | 'EMAIL' | 'PHONE' | 'ADDRESS' | 'URL';
+// LITERAL is no contact detail: it stands for text that looked like a placeholder before anything was replaced
+type Kind = 'NAME' | 'NAME_PART' | 'EMAIL' | 'PHONE' | 'ADDRESS' | 'URL' | 'LITERAL';
 
 // One piece of text to replace: where it is, what it is, and which value it stands for. Two spans with
 // the same `key` get the same placeholder.
@@ -405,8 +406,9 @@ export function createRedactor(info: ContactInfo | null) {
   for (const url of info?.urls ?? []) {
     const core = urlCore(fold(url));
     if (core) {
-      const pattern = new RegExp(`(?:https?://)?(?:www\\.)?${escapeRegex(core)}/*`, 'gi');
-      add('URL', core, url.trim(), [pattern]);
+      const pattern = new RegExp(`(?:https?://)?(?:www\\.)?${escapeRegex(core)}(?![\\w-])`, 'gi');
+      // a slash after it stays in the text, so it is not part of the value either
+      add('URL', core, trimEnd(url.trim(), '/'), [pattern]);
     }
   }
 
@@ -418,6 +420,7 @@ export function createRedactor(info: ContactInfo | null) {
     PHONE: 0,
     ADDRESS: 0,
     URL: 0,
+    LITERAL: 0,
   };
   const canonical = new Map<string, string>();
   const map: ContactMap = {};
@@ -450,6 +453,9 @@ export function createRedactor(info: ContactInfo | null) {
           matches(text, pattern, (found) => (accepts(found.text) ? { ...found, kind, key } : null)),
         ),
       ),
+      // A posting can hold the text of a placeholder. Left as it is, it would come back as the applicant's
+      // real contact detail.
+      ...matches(text, PLACEHOLDER, (found) => ({ ...found, kind: 'LITERAL', key: found.text })),
       ...matches(text, EMAIL, (found) => ({
         ...found,
         kind: 'EMAIL',

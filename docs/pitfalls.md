@@ -52,3 +52,7 @@ new class.
 - **A fragment taken for the whole.** A lenient parser that fails on the full reply digs out a smaller valid piece, such as
   an object nested in a truncated one, and that piece passes validation. Only accept a candidate that isn't inside a
   broken one. Found by the gate in the model layer branch (`apps/api/src/llm/output.ts`).
+- **Replacing text that can't be put back.** Text is swapped for a placeholder and restored later, but the match took more
+  than the value (a slash after a URL), or the input already held the placeholder's own text, which then comes back as a
+  contact detail. Check that redacting and restoring gives back the same text, hostile input included. Found by the gate
+  in the model layer branch (`apps/api/src/llm/redact.ts`).

@@ -346,6 +346,36 @@ describe('redactContacts', () => {
     }
   });
 
+  it.each([
+    ['https://site.example', 'See https://site.example/work/1 and https://site.example/ now'],
+    ['https://site.example/', 'See https://site.example/work/1 and https://site.example/ now'],
+    ['https://site.example/me/', 'See https://site.example/me/cv.pdf, https://site.example/me.'],
+  ])('text after the known URL %s survives the round trip', (url, written) => {
+    const { text, map } = redactContacts(written, { urls: [url] });
+
+    expect(text).not.toContain('site.example');
+    expect(restoreContacts(text, map)).toBe(written);
+  });
+
+  it('a known URL is not found inside a longer one', () => {
+    const { text } = redactContacts('See https://site.example/me2', {
+      urls: ['https://site.example/me'],
+    });
+
+    expect(text).toBe('See https://site.example/me2');
+  });
+
+  it('text that looks like a placeholder never turns into a contact detail', () => {
+    const posting = 'Quote [[CONTACT_PHONE_1]] and [[contact_name]] in your letter. Jane Doe';
+
+    const { text, map } = redactContacts(posting, info);
+
+    expect(text).not.toMatch(/\[\[CONTACT_PHONE_1\]\]|\[\[contact_name\]\]/);
+    expect(restoreContacts(text, map)).toBe(posting);
+    // also when the model repeats only that line
+    expect(restoreContacts(text.split('.')[0], map)).toBe(posting.split('.')[0]);
+  });
+
   it('two values that overlap in the text are both redacted to their ends', () => {
     const { text, map } = redactContacts('At 12 Main Street, Springfield, IL 62704 since 2020', {
       addressLines: ['12 Main Street, Springfield', 'Springfield, IL 62704'],
