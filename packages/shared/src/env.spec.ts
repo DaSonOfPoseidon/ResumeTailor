@@ -46,6 +46,15 @@ describe('loadEnv', () => {
     },
   );
 
+  it.each(['https://team.cloudflareaccess.com', 'team.cloudflareaccess.com/', 'team', 'a b.com'])(
+    'refuses %j as the Access team domain: it must be a bare host name',
+    (domain) => {
+      expect(() => loadEnv({ ...validEnv, CF_ACCESS_TEAM_DOMAIN: domain })).toThrow(
+        /CF_ACCESS_TEAM_DOMAIN/,
+      );
+    },
+  );
+
   it('names every invalid key in one error', () => {
     expect.assertions(2);
     try {

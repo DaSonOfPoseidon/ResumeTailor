@@ -60,7 +60,13 @@ export const EnvSchema = z
     DATABASE_URL: databaseUrl,
     // another scheme has no origin a browser would send
     APP_ORIGIN: z.url({ protocol: /^https?$/ }),
-    CF_ACCESS_TEAM_DOMAIN: z.string().min(1),
+    // the bare host name: the app puts https:// in front of it
+    CF_ACCESS_TEAM_DOMAIN: z
+      .string()
+      .regex(
+        /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i,
+        'must be a host name, such as team.cloudflareaccess.com',
+      ),
     CF_ACCESS_AUD: z.string().min(1),
     ALLOWED_EMAILS: emailList,
     DEV_ACCESS_EMAIL: z.preprocess(unsetWhenBlank, z.email().optional()),

@@ -58,15 +58,27 @@ describe('GET /api/health', () => {
     try {
       await blocker.query('BEGIN; LOCK TABLE backup_run IN ACCESS EXCLUSIVE MODE');
 
-      await Promise.all(
-        Array.from({ length: 12 }, () => health().expect(503, { status: 'degraded' })),
+      let answered = 0;
+      const answers = Promise.all(
+        Array.from({ length: 12 }, () =>
+          health()
+            .expect(503, { status: 'degraded' })
+            .then(() => (answered += 1)),
+        ),
       );
+      // counted until the first answer, while all of them are held up
+      const waiting: number[] = [];
+      while (answered === 0) {
+        const { rows } = await admin.query(
+          `SELECT count(*)::int AS waiting FROM pg_stat_activity
+           WHERE wait_event_type = 'Lock' AND query LIKE '%backup_run%'`,
+        );
+        waiting.push(rows[0].waiting);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      await answers;
 
-      const { rows } = await admin.query(
-        `SELECT count(*)::int AS waiting FROM pg_stat_activity
-         WHERE wait_event_type = 'Lock' AND query LIKE '%backup_run%'`,
-      );
-      expect(rows[0].waiting).toBeLessThanOrEqual(1);
+      expect(Math.max(...waiting)).toBe(1);
     } finally {
       await blocker.query('ROLLBACK');
       blocker.release();

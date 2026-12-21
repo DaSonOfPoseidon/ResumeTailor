@@ -14,7 +14,7 @@ import { currentPeriod } from '../llm/budget.js';
 import { ModelBusyError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
 import { createLanguageModel } from '../llm/providers.js';
-import { runTask } from '../llm/run-task.js';
+import { runTask, type RunTaskOptions } from '../llm/run-task.js';
 import { describeTestFailure } from './settings.service.js';
 
 const XSRF = 'A'.repeat(43);
@@ -28,6 +28,8 @@ let app: INestApplication;
 let srv: ReturnType<INestApplication['getHttpServer']>;
 let token: string;
 let mockModel: MockLanguageModelV4;
+// what the service last passed to the model layer
+let lastRunOptions: RunTaskOptions | undefined;
 let n = 0;
 
 beforeAll(async () => {
@@ -45,8 +47,9 @@ beforeAll(async () => {
     database: true,
     configure: (builder) =>
       builder.overrideProvider(LlmService).useValue({
-        run: (task: never, input: never, opts: never) =>
-          runTask(
+        run: (task: never, input: never, opts: never) => {
+          lastRunOptions = opts;
+          return runTask(
             {
               db: appDb.db as Db,
               env,
@@ -58,7 +61,8 @@ beforeAll(async () => {
             task,
             input,
             opts,
-          ),
+          );
+        },
       }),
   });
   srv = app.getHttpServer();
@@ -434,6 +438,8 @@ describe('test connection', () => {
     expect(res.body).toMatchObject({ ok: true });
     expect(res.body.latencyMs).toBeGreaterThanOrEqual(0);
     expect(mockModel.doGenerateCalls).toHaveLength(1);
+    // it answers before a proxy gives up on the request, however busy the model is
+    expect(lastRunOptions?.maxWaitMs).toBeLessThanOrEqual(30_000);
     // a second test runs the model again: the cache is bypassed
     await post(`/api/settings/models/${model.id}/test`, {}).expect(200);
     expect(mockModel.doGenerateCalls).toHaveLength(2);

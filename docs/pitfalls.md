@@ -89,3 +89,6 @@ new class.
 - **A fake nothing uses any more.** Code moves to another dependency, and the test that overrides the old one still passes
   for a different reason. Assert that the fake, or the failure it stands for, was reached. Found by the gate on the
   settings API (`apps/api/src/health/health.e2e.spec.ts`).
+- **Measured after it was over.** A test counts waiting queries, open handles or running calls once everything has
+  finished, so it always finds few. Sample while the work is held up, and see the test fail with the limit removed. Found by
+  the gate on the settings API (`apps/api/src/health/health.spec.ts`).
