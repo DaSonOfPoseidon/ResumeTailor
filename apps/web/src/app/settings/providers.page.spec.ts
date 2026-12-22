@@ -16,5 +16,8 @@ describe('ProvidersPage', () => {
 
     expect(hint?.textContent).toMatch(/standard provider variables[^.]*in\s+\.env/);
     expect(hint?.textContent).toMatch(/RT_PROVIDER_KEY_[^.]*in\s+providers\.env/);
+    // a restart keeps the old environment
+    expect(hint?.textContent).toContain('docker compose up -d web');
+    expect(hint?.textContent).not.toContain('restart');
   });
 });

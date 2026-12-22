@@ -46,7 +46,9 @@ server such as vLLM add its path: `http://host.docker.internal:<port>/v1`. They 
 127.0.0.1, or the container can't reach them; for Ollama set `OLLAMA_HOST=0.0.0.0` and keep the port closed to the
 outside with a firewall.
 
-**Keys for other providers** go in `providers.env` as `RT_PROVIDER_KEY_<NAME>=...`.
+**Provider keys:** the standard ones go in `.env`. Any other goes in `providers.env` as `RT_PROVIDER_KEY_<NAME>=...`; run
+`chmod 600 providers.env` too. After changing either file run `docker compose up -d web`: `docker compose restart` would keep the
+old values.
 
 ## Stack
 

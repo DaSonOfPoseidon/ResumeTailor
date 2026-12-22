@@ -81,7 +81,7 @@ import {
       <p data-test="key-hint" class="note">
         Only the name of an environment variable is stored, never the key. Set the standard provider
         variables on the server in .env, and any other, whose name must start with RT_PROVIDER_KEY_,
-        in providers.env. Then restart the app.
+        in providers.env. Then run docker compose up -d web there.
       </p>
       <button type="submit">Add provider</button>
     </form>
