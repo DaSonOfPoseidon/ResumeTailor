@@ -158,7 +158,7 @@ export class RunStatus {
       case 'succeeded':
         return 'Done.';
       case 'cancelled':
-        return 'Cancelled. Nothing was saved.';
+        return 'Cancelled.';
       case 'failed':
         return `This did not work: ${run.steps.find((step) => step.error !== null)?.error ?? 'no reason was given'}`;
     }

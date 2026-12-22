@@ -1,0 +1,123 @@
+// the posting, its link and what a model says of it may hold words longer than the screen
+:host {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.company {
+  color: var(--quiet);
+}
+
+// the page's main statement
+.statement {
+  font-size: var(--step-2);
+  font-weight: 650;
+}
+
+section {
+  padding-top: var(--space-3);
+  margin-top: var(--space-4);
+  border-top: 2px solid var(--ink);
+
+  > h2 {
+    margin-top: 0;
+  }
+}
+
+.flags {
+  border-top-color: var(--waiting);
+}
+
+ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+li {
+  margin-bottom: var(--space-3);
+}
+
+blockquote {
+  padding-left: var(--space-3);
+  margin: 0 0 var(--space-2);
+  font-style: italic;
+  white-space: pre-line;
+}
+
+.group {
+  margin-bottom: var(--space-4);
+}
+
+// The margin of the proof sheet, as on the record: solid for met, dashed for partly, dotted for the rest
+.item {
+  --mark: var(--quiet);
+
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 60ch);
+  gap: var(--space-3);
+
+  > div {
+    padding-left: var(--space-3);
+    border-left: 4px dotted var(--mark);
+  }
+
+  p {
+    margin: 0 0 var(--space-1);
+  }
+}
+
+.mark {
+  color: var(--mark);
+  font-weight: 650;
+  text-align: right;
+}
+
+.met {
+  --mark: var(--in-use);
+
+  > div {
+    border-left-style: solid;
+  }
+}
+
+.partial {
+  --mark: var(--waiting);
+
+  > div {
+    border-left-style: dashed;
+  }
+}
+
+.not_met_confirmed {
+  --mark: var(--problem);
+}
+
+.term {
+  font-weight: 650;
+}
+
+.evidence {
+  margin-top: var(--space-2);
+}
+
+pre {
+  max-height: 30rem;
+  overflow: auto;
+  padding: var(--space-2);
+  background: var(--paper);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 48rem) {
+  .item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .mark {
+    padding-left: calc(var(--space-3) + 4px);
+    text-align: left;
+  }
+}

@@ -138,8 +138,10 @@ const orNull = (text: string) => (text.trim() === '' ? null : text.trim());
         <p role="alert" class="error">{{ message }}</p>
       }
       <div class="actions">
-        <button type="submit" class="primary" [disabled]="busy()">Save change</button>
-        <button type="button" [disabled]="busy()" (click)="cancelled.emit()">Discard change</button>
+        <button type="submit" class="primary" [disabled]="busy()">{{ saveLabel() }}</button>
+        <button type="button" data-test="discard" [disabled]="busy()" (click)="cancelled.emit()">
+          {{ discardLabel() }}
+        </button>
       </div>
     </form>
   `,
@@ -165,6 +167,8 @@ const orNull = (text: string) => (text.trim() === '' ? null : text.trim());
 export class FactEditor {
   readonly payload = input.required<FactPayload>();
   readonly busy = input(false);
+  readonly saveLabel = input('Save change');
+  readonly discardLabel = input('Discard change');
   // what the server said about the last save
   readonly error = input<string | null>(null);
   readonly save = output<FactPayload>();

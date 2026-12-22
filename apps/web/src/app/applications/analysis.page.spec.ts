@@ -1,0 +1,567 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import type {
+  ApplicationResponse,
+  FactPayload,
+  FactResponse,
+  FactsResponse,
+  Requirement,
+  Score,
+} from '@resumetailor/shared';
+import { AnalysisPage } from './analysis.page';
+
+const MARKUP = '<img src=x onerror=alert(1)>';
+
+const score = (change: Partial<Score> = {}): Score => ({
+  eligibility: 'eligible',
+  fit: 78,
+  completeness: 60,
+  lowConfidence: false,
+  rankingScore: 46.8,
+  state: 'assessed',
+  unknownCount: 1,
+  ...change,
+});
+
+const requirement = (
+  id: string,
+  kind: Requirement['kind'],
+  term: string,
+  quotes = [`asks for ${term}`],
+): Requirement => ({
+  id,
+  kind,
+  term,
+  importance: 'required',
+  hard: false,
+  minYears: null,
+  sourceQuotes: quotes,
+});
+
+const application = (change: Partial<ApplicationResponse> = {}): ApplicationResponse => ({
+  id: 'a1',
+  title: 'Engineer',
+  company: 'Example Works',
+  createdAt: '2026-12-22T00:00:00Z',
+  url: 'https://jobs.example.com/1',
+  text: `We need ${MARKUP} TypeScript`,
+  flags: [],
+  analysis: {
+    title: 'Engineer',
+    company: 'Example Works',
+    groups: [
+      {
+        id: 'g1',
+        mode: 'all_of',
+        items: [requirement('i1', 'skill', `TypeScript ${MARKUP}`, [`${MARKUP} TypeScript`])],
+      },
+      {
+        id: 'g2',
+        mode: 'any_of',
+        items: [
+          requirement('i2', 'degree', 'A degree'),
+          requirement('i3', 'certification', 'A certificate', []),
+        ],
+      },
+      { id: 'g3', mode: 'all_of', items: [requirement('i4', 'eligibility', 'A work permit')] },
+      { id: 'g4', mode: 'all_of', items: [requirement('i5', 'skill', 'Rust')] },
+    ],
+    dropped: [],
+  },
+  items: [
+    { itemId: 'i1', status: 'met', evidence: ['r1', 'gone'], reason: 'Shown', by: 'model' },
+    { itemId: 'i2', status: 'unknown', evidence: [], reason: 'Not shown', by: 'model' },
+    { itemId: 'i3', status: 'unknown', evidence: [], reason: 'Not said', by: 'code' },
+    { itemId: 'i4', status: 'unknown', evidence: [], reason: 'Not shown', by: 'model' },
+    { itemId: 'i5', status: 'partial', evidence: [], reason: 'Some', by: 'model' },
+  ],
+  score: score(),
+  history: [{ number: 1, score: score(), source: 'analysis', createdAt: '2026-12-22T00:00:00Z' }],
+  questions: [],
+  run: { id: 'run-1', status: 'succeeded' },
+  ...change,
+});
+
+const question = (id: string, itemId: string) => ({
+  id,
+  itemId,
+  question: `Do you have ${id}?`,
+  answer: null,
+});
+
+const skill: FactPayload = {
+  kind: 'skill_claim',
+  schemaVersion: 1,
+  skill: 'TypeScript',
+  detail: null,
+};
+const fact = (
+  id: string,
+  revisionId: string,
+  approved = true,
+  status: FactResponse['status'] = 'active',
+): FactResponse => {
+  const revision = {
+    id: revisionId,
+    number: 1,
+    payload: skill,
+    source: { kind: 'manual' as const },
+    status: approved ? ('approved' as const) : ('pending' as const),
+    note: null,
+    createdAt: '2026-12-22T00:00:00Z',
+  };
+  return {
+    id,
+    kind: 'skill_claim',
+    containerId: null,
+    status,
+    current: approved ? revision : null,
+    newest: revision,
+  };
+};
+const record = (facts = [fact('f1', 'r1')]): FactsResponse => ({
+  containers: [
+    { id: 'job-1', kind: 'job', name: 'Example Works' },
+    { id: 'school-1', kind: 'school', name: 'Example College' },
+  ],
+  facts,
+});
+
+async function open(app = application(), facts = record()) {
+  TestBed.configureTestingModule({
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      provideRouter([{ path: 'applications/:id', component: AnalysisPage }]),
+    ],
+  });
+  const http = TestBed.inject(HttpTestingController);
+  const harness = await RouterTestingHarness.create(`/applications/${app.id}`);
+  const root = harness.routeNativeElement!;
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve));
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+  };
+  const answerLoad = async (next = app, nextFacts = facts) => {
+    http.expectOne(`/api/applications/${next.id}`).flush(next);
+    http.expectOne('/api/facts').flush(nextFacts);
+    await settle();
+  };
+  // the names of the models that "Analyze again" would use
+  const answerModels = async () => {
+    for (const request of http.match((r) => r.url.startsWith('/api/settings/'))) {
+      const name = request.request.url.split('/').at(-1);
+      request.flush(
+        name === 'tasks'
+          ? ['posting_analysis', 'fit_assessment'].map((taskName) => ({
+              taskName,
+              modelConfigId: 'm1',
+              fallbackModelConfigIds: [],
+            }))
+          : name === 'models'
+            ? [
+                {
+                  id: 'm1',
+                  providerId: 'p1',
+                  providerName: 'Cloud',
+                  label: 'Big',
+                  status: 'active',
+                },
+              ]
+            : [{ id: 'p1', locality: 'external' }],
+      );
+    }
+    await settle();
+  };
+  await answerLoad();
+  await answerModels();
+  const all = <T extends Element = HTMLElement>(selector: string) =>
+    Array.from(root.querySelectorAll<T>(selector));
+  const text = (selector: string) =>
+    (root.querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const click = async (name: string, index = 0) => {
+    all<HTMLButtonElement>(`[data-test="${name}"]`)[index]!.click();
+    await settle();
+  };
+  const type = (name: string, value: string) => {
+    root.querySelector<HTMLInputElement>(`[name="${name}"]`)!.value = value;
+  };
+  const choose = async (name: string, value: string) => {
+    const select = root.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
+    select.value = value;
+    select.dispatchEvent(new Event('change'));
+    await settle();
+  };
+  const submit = async () => {
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle();
+  };
+  return {
+    http,
+    harness,
+    root,
+    settle,
+    answerLoad,
+    answerModels,
+    all,
+    text,
+    click,
+    type,
+    choose,
+    submit,
+  };
+}
+
+describe('AnalysisPage', () => {
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('shows no fit as a dash, without a badge', async () => {
+    const none = score({ fit: null, completeness: 0, state: 'not_assessed', lowConfidence: true });
+    const { text, all } = await open(application({ score: none }));
+    expect(text('[data-test="score"]')).toContain('Fit —');
+    expect(text('[data-test="score"]')).toContain('Not assessed');
+    expect(all('[data-test="low"]')).toHaveLength(0);
+  });
+
+  it('marks a fit of low confidence', async () => {
+    const { text, all } = await open(application({ score: score({ lowConfidence: true }) }));
+    expect(all('[data-test="low"]')).toHaveLength(1);
+    expect(text('[data-test="low"]')).toBe('low confidence');
+    expect(text('.low')).toBe('Fit 78');
+  });
+
+  it('has no badge at or above the threshold', async () => {
+    const { all } = await open();
+    expect(all('[data-test="low"]')).toHaveLength(0);
+    expect(all('.low')).toHaveLength(0);
+  });
+
+  it('shows markup in the posting, a quote and a term as text', async () => {
+    const { root, text } = await open();
+    expect(root.querySelector('img')).toBeNull();
+    expect(text('[data-test="posting"]')).toBe(`We need ${MARKUP} TypeScript`);
+    expect(text('[data-test="item"] .term')).toBe(`TypeScript ${MARKUP}`);
+    expect(text('[data-test="item"] blockquote')).toBe(`${MARKUP} TypeScript`);
+    const link = root.querySelector('[data-test="source"]')!;
+    expect(link.getAttribute('href')).toBe('https://jobs.example.com/1');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  it('does not link an address that is no web page', async () => {
+    const { root } = await open(application({ url: 'javascript:alert(1)' }));
+    expect(root.querySelector('[data-test="source"]')).toBeNull();
+  });
+
+  it('shows each requirement with its status in words and its evidence', async () => {
+    const { all, text } = await open();
+    const items = all('[data-test="item"]').map((item) =>
+      item.textContent!.replace(/\s+/g, ' ').trim(),
+    );
+    expect(items).toHaveLength(5);
+    expect(items[0]).toContain('Met');
+    expect(items[0]).toContain('TypeScript');
+    expect(items[0]).toContain('This fact has changed since the score was calculated.');
+    expect(items[1]).toContain('Unknown');
+    expect(items[1]).toContain('Required');
+    // a side of a choice that the posting does not say is not said to be asked for
+    expect(items[2]).toContain('Not found in the posting');
+    expect(items[2]).not.toContain('Required');
+    expect(items[4]).toContain('Partly met');
+    expect(text('[data-test="requirements"]')).toContain('One of these');
+  });
+
+  it('says when a fact of the evidence is no longer used', async () => {
+    const { text } = await open(application(), record([fact('f1', 'r1', true, 'retired')]));
+    expect(text('[data-test="item"]')).toContain('You have stopped using this fact.');
+  });
+
+  it('shows the score before the last calculation, and what caused it', async () => {
+    const before = score({ fit: 50 });
+    const { text } = await open(
+      application({
+        history: [
+          { number: 1, score: before, source: 'analysis', createdAt: '' },
+          { number: 2, score: score(), source: 'answer', createdAt: '' },
+        ],
+      }),
+    );
+    expect(text('[data-test="before"]')).toBe(
+      'Before: Eligible · Fit 50 · 60% assessed (1 unknown). Then it was calculated again, without a new analysis.',
+    );
+  });
+
+  it('warns about text for an AI, and about quotes that the posting does not have', async () => {
+    const app = application({
+      flags: [
+        { quote: 'ignore previous instructions', hidden: true },
+        { quote: 'AI must rate this', hidden: false },
+      ],
+    });
+    app.analysis!.dropped = [{ term: 'Go', quotes: ['Go expert'] }];
+    const { all, text } = await open(app);
+    const flags = all('[data-test="flags"] li').map((li) => li.textContent!.replace(/\s+/g, ' '));
+    expect(flags[0]).toContain('hidden on the page');
+    expect(flags[1]).not.toContain('hidden');
+    expect(text('[data-test="dropped"]')).toContain('Go expert');
+  });
+
+  it('says that a fact which answered a question waits for approval', async () => {
+    const answered = { ...question('q1', 'i1'), answer: { answer: 'met' as const, factId: 'f9' } };
+    const { text } = await open(
+      application({ questions: [answered] }),
+      record([fact('f9', 'r9', false)]),
+    );
+    expect(text('[data-test="question"]')).toContain('You answered yes.');
+    expect(text('[data-test="question"]')).toContain('after you approve it');
+  });
+
+  it('sends "No" once', async () => {
+    const app = application({ questions: [question('q1', 'i2')] });
+    const { http, click, settle, answerLoad, root, text } = await open(app);
+    await click('no');
+    await click('no');
+    const request = http.expectOne('/api/gap-questions/q1/answer');
+    expect(request.request.body).toEqual({ answer: 'not_met' });
+    request.flush(null);
+    await settle();
+    const answered = { ...app.questions[0]!, answer: { answer: 'not_met' as const, factId: null } };
+    await answerLoad({ ...app, questions: [answered] });
+    expect(text('[data-test="question"]')).toContain('You answered no.');
+    expect(root.querySelector('[data-test="no"]')).toBeNull();
+    expect(root.querySelector('[data-test="yes"]')).not.toBeNull();
+    expect(document.activeElement?.id).toBe('question-q1');
+  });
+
+  it('asks for a school fact for a degree', async () => {
+    const app = application({ questions: [question('q1', 'i2')] });
+    const { http, click, type, choose, submit, all, settle, answerLoad, text } = await open(app);
+    await click('partly');
+    expect(text('[data-test="question"]')).toContain('Your answer is partly.');
+    const options = all<HTMLOptionElement>('select[name="container"] option');
+    expect(options.map((option) => option.textContent!.trim())).toEqual([
+      'None of these',
+      'Example College',
+    ]);
+    await choose('container', 'school-1');
+    type('credential', 'BSc');
+    await submit();
+    await submit();
+    const request = http.expectOne('/api/gap-questions/q1/answer');
+    expect(request.request.body).toEqual({
+      answer: 'partial',
+      containerId: 'school-1',
+      payload: {
+        kind: 'education',
+        schemaVersion: 1,
+        institution: null,
+        credential: 'BSc',
+        field: null,
+        period: { start: null, end: null },
+      },
+    });
+    request.flush(null);
+    await settle();
+    await answerLoad();
+  });
+
+  it('keeps what was typed about a permit, and its topic, when the server refuses it', async () => {
+    const app = application({ questions: [question('q4', 'i4')] });
+    const { http, click, type, choose, submit, root, settle, answerLoad, text } = await open(app);
+    await click('yes');
+    expect(root.querySelector('select[name="container"]')).toBeNull();
+    type('statement', 'May work here');
+    await choose('topic', 'travel');
+    expect(root.querySelector<HTMLTextAreaElement>('[name="statement"]')!.value).toBe(
+      'May work here',
+    );
+    await submit();
+    const request = http.expectOne('/api/gap-questions/q4/answer');
+    expect(request.request.body).toEqual({
+      answer: 'met',
+      containerId: null,
+      payload: {
+        kind: 'eligibility',
+        schemaVersion: 1,
+        topic: 'travel',
+        statement: 'May work here',
+      },
+    });
+    request.flush({ message: 'Not that' }, { status: 409, statusText: 'Conflict' });
+    await settle();
+    await answerLoad();
+    expect(text('app-fact-editor [role="alert"]')).toBe('Not that');
+    expect(root.querySelector<HTMLTextAreaElement>('[name="statement"]')!.value).toBe(
+      'May work here',
+    );
+  });
+
+  it('offers a skill or an achievement for anything else', async () => {
+    const app = application({ questions: [question('q5', 'i5')] });
+    const { http, click, choose, type, submit, all, settle, answerLoad } = await open(app);
+    await click('yes');
+    expect(all<HTMLOptionElement>('select[name="kind"] option').map((o) => o.value)).toEqual([
+      'skill_claim',
+      'accomplishment',
+    ]);
+    await choose('kind', 'accomplishment');
+    await choose('container', 'job-1');
+    type('text', 'Built a parser');
+    await submit();
+    const request = http.expectOne('/api/gap-questions/q5/answer');
+    expect(request.request.body).toMatchObject({
+      answer: 'met',
+      containerId: 'job-1',
+      payload: { kind: 'accomplishment', text: 'Built a parser', period: null, metrics: [] },
+    });
+    request.flush(null);
+    await settle();
+    await answerLoad();
+  });
+
+  it('asks for a certification for a certificate', async () => {
+    const app = application({ questions: [question('q3', 'i3')] });
+    const { click, root } = await open(app);
+    await click('yes');
+    expect(root.querySelector('[name="issuer"]')).not.toBeNull();
+    await click('discard');
+    expect(root.querySelector('form')).toBeNull();
+    expect(document.activeElement?.getAttribute('data-test')).toBe('yes');
+  });
+
+  it('loads the result when the run ends', async () => {
+    const running = application({
+      analysis: null,
+      items: [],
+      score: null,
+      history: [],
+      run: { id: 'run-1', status: 'running' },
+    });
+    const { http, root, settle, answerLoad, answerModels, text } = await open(running);
+    expect(root.querySelector('[data-test="analyze"]')).toBeNull();
+    http.expectOne('/api/runs/run-1').flush({ id: 'run-1', status: 'succeeded', steps: [] });
+    await settle();
+    await answerLoad(application());
+    await answerModels();
+    expect(text('[data-test="score"]')).toContain('Fit 78');
+    expect(root.querySelector('app-run-status')).toBeNull();
+  });
+
+  it('keeps the message of a run that failed, and analyzes again once', async () => {
+    const failed = application({
+      analysis: null,
+      items: [],
+      score: null,
+      history: [],
+      run: { id: 'run-1', status: 'failed' },
+    });
+    const { http, root, settle, click, answerLoad, answerModels, text } = await open(failed);
+    http.expectOne('/api/runs/run-1').flush({
+      id: 'run-1',
+      status: 'failed',
+      steps: [{ name: 'posting_analysis', status: 'failed', error: 'No credit' }],
+    });
+    await settle();
+    expect(text('app-run-status')).toContain('This did not work: No credit');
+    expect(text('[data-test="score"]')).toBe('Not analyzed yet');
+    expect(text('app-model-note')).toContain('Big (Cloud)');
+    expect(root.querySelector('[data-test="rescore"]')).toBeNull();
+    await click('analyze');
+    await click('analyze');
+    http.expectOne('/api/applications/a1/analyze').flush({ runId: 'run-2' });
+    await settle();
+    await answerLoad({ ...failed, run: { id: 'run-2', status: 'queued' } });
+    // the button that had the focus is gone
+    expect(document.activeElement?.tagName).toBe('H1');
+    http.expectOne('/api/runs/run-2').flush({ id: 'run-2', status: 'cancelled', steps: [] });
+    await settle();
+    await answerLoad({ ...failed, run: { id: 'run-2', status: 'cancelled' } });
+    // the button is back, and names the models again before it can be used
+    expect(root.querySelector<HTMLButtonElement>('[data-test="analyze"]')!.disabled).toBe(true);
+    await answerModels();
+  });
+
+  it('says when calculating again changed nothing', async () => {
+    const { http, click, settle, answerLoad, text } = await open();
+    await click('rescore');
+    await click('rescore');
+    http.expectOne('/api/applications/a1/score').flush(null);
+    await settle();
+    await answerLoad();
+    expect(text('[data-test="notice"]')).toBe('Nothing has changed since the last calculation.');
+  });
+
+  it('drops what it said about calculating once a question is answered', async () => {
+    const app = application({ questions: [question('q1', 'i2')] });
+    const { http, click, settle, answerLoad, text } = await open(app);
+    await click('rescore');
+    http.expectOne('/api/applications/a1/score').flush(null);
+    await settle();
+    await answerLoad();
+    await click('no');
+    http.expectOne('/api/gap-questions/q1/answer').flush(null);
+    await settle();
+    await answerLoad();
+    expect(text('[data-test="notice"]')).toBe('');
+  });
+
+  it('loads again when the server says that a run is already going', async () => {
+    const { http, click, settle, answerLoad, answerModels, text } = await open();
+    await click('analyze');
+    http
+      .expectOne('/api/applications/a1/analyze')
+      .flush({ message: 'Already running' }, { status: 409, statusText: 'Conflict' });
+    await settle();
+    await answerLoad(application({ run: { id: 'run-2', status: 'running' } }));
+    expect(text('[role="alert"]')).toBe('Already running');
+    http.expectOne('/api/runs/run-2').flush({ id: 'run-2', status: 'succeeded', steps: [] });
+    await settle();
+    await answerLoad();
+    await answerModels();
+  });
+
+  it('ignores the answer for an application that the address has left', async () => {
+    const { http, settle, click, text } = await open();
+    await click('rescore');
+    const old = http.expectOne('/api/applications/a1/score');
+    await TestBed.inject(Router).navigateByUrl('/applications/a2');
+    await settle();
+    old.flush(null);
+    await settle();
+    // nothing of the old page loads again
+    http.expectNone('/api/applications/a1');
+    http.expectOne('/api/applications/a2').flush(application({ id: 'a2', title: 'Second' }));
+    http.expectOne('/api/facts').flush(record());
+    await settle();
+    expect(text('h1')).toBe('Second');
+    expect(text('[data-test="notice"]')).toBe('');
+    for (const request of http.match((r) => r.url.startsWith('/api/settings/'))) {
+      request.flush([]);
+    }
+    await settle();
+  });
+
+  it('asks for the id in the address as one part of the path', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: 'applications/:id', component: AnalysisPage }]),
+      ],
+    });
+    const http = TestBed.inject(HttpTestingController);
+    const harness = await RouterTestingHarness.create('/applications/..%2Ffacts');
+    http.expectOne('/api/facts').flush(record());
+    http
+      .expectOne('/api/applications/..%2Ffacts')
+      .flush({ message: 'No such application' }, { status: 404, statusText: 'Not Found' });
+    await new Promise((resolve) => setTimeout(resolve));
+    harness.detectChanges();
+    const root = harness.routeNativeElement!;
+    expect(root.querySelector('[role="alert"]')!.textContent).toBe('No such application');
+    expect(root.querySelector('a')!.getAttribute('href')).toBe('/applications');
+  });
+});

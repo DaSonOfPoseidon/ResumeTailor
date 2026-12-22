@@ -24,7 +24,7 @@ export function metricText({ value, unit, direction, subject, period, scope }: M
   return [`${amount}${change}${of}`, scope, period].filter(Boolean).join(', ');
 }
 
-const TOPICS = {
+export const TOPICS = {
   work_authorization: 'Work authorization',
   clearance: 'Clearance',
   location: 'Location',

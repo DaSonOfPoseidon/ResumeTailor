@@ -1,4 +1,7 @@
 import { Routes } from '@angular/router';
+import { AnalysisPage } from './applications/analysis.page';
+import { ApplicationsPage } from './applications/applications.page';
+import { NewApplicationPage } from './applications/new.page';
 import { BackupsPage } from './backups/backups.page';
 import { FactsPage } from './facts/facts.page';
 import { ImportPage } from './facts/import.page';
@@ -10,6 +13,9 @@ export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'facts' },
   { path: 'facts', title: 'Your record', component: FactsPage },
   { path: 'import', title: 'Import a resume', component: ImportPage },
+  { path: 'applications', title: 'Applications', component: ApplicationsPage },
+  { path: 'applications/new', title: 'Add a posting', component: NewApplicationPage },
+  { path: 'applications/:id', title: 'Application', component: AnalysisPage },
   { path: 'settings/providers', title: 'Providers', component: ProvidersPage },
   { path: 'settings/models', title: 'Models', component: ModelsPage },
   { path: 'settings/tasks', title: 'Tasks', component: TasksPage },
