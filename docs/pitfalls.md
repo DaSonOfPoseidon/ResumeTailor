@@ -169,5 +169,6 @@ new class.
   content inherited "met". What a user confirms is one version: count it only while that version is the one in use. Found
   by Codex on PR #47 (`apps/api/src/postings/applications.service.ts`).
 - **A name cut at its punctuation.** A whole-word check took any character but a letter or digit as the end of a word, so
-  "C" was found in "C++" and "C#". Test matching with names that hold punctuation. Found by Codex on PR #47
+  "C" was found in "C++" and "C#". Test matching with names that hold punctuation, and with the same marks used to join
+  words ("Java+Spring"), which must not drop a real match. Found by Codex on PR #47 and the gate
   (`apps/api/src/postings/requirements.ts`).
