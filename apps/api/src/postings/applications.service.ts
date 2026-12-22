@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -41,7 +42,7 @@ import { orNull } from '../llm/tasks/fields.js';
 import { type AssessedFit, fitAssessmentTask, type FitInput } from '../llm/tasks/fit-assessment.js';
 import { type AnalyzedPosting, postingAnalysisTask } from '../llm/tasks/posting-analysis.js';
 import { compareScores, scoreApplication } from '../scoring/score.js';
-import { type Answer, settleItems } from '../scoring/settle.js';
+import { type Answer, canShow, settleItems } from '../scoring/settle.js';
 import { normalizePosting } from './normalize.js';
 import { checkQuotes, dedupeRequirements } from './requirements.js';
 
@@ -179,13 +180,21 @@ export class ApplicationsService implements OnModuleInit {
       }
       const { applicationId } = found;
       // answers and scores of one application come one after another
-      await this.lock(tx, applicationId);
+      const { analysis } = await this.lock(tx, applicationId);
       const question = (await this.questions(tx, applicationId)).find(
         ({ id }) => id === questionId,
       );
       if (question?.factId) {
         throw new ConflictException(
           'You answered this with a fact. Change or reject that fact in your record.',
+        );
+      }
+      const asked = analysis?.groups
+        .flatMap(({ items }) => items)
+        .find(({ id }) => id === question?.itemId);
+      if (request.answer !== 'not_met' && asked && !canShow(asked.kind, request.payload.kind)) {
+        throw new BadRequestException(
+          `A fact of kind "${request.payload.kind}" can't show a requirement of kind "${asked.kind}"`,
         );
       }
       const factId =

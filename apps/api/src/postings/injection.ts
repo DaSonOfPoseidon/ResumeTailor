@@ -1,4 +1,5 @@
 import type { PostingFlag } from '@resumetailor/shared';
+import { storableText } from '../db/storable.js';
 
 // Phrases that talk to an AI and not to an applicant. Only a warning for the user: what keeps an instruction
 // from doing harm is that a claim without a fact is never accepted.
@@ -19,7 +20,7 @@ export function findInjection(text: string, hidden: boolean): PostingFlag[] {
     const at = PATTERNS.map((pattern) => pattern.exec(line)?.index).find((i) => i !== undefined);
     if (at !== undefined) {
       const from = line.length > MAX_QUOTE ? Math.max(0, at - 50) : 0;
-      flags.push({ quote: line.slice(from, from + MAX_QUOTE).trim(), hidden });
+      flags.push({ quote: storableText(line.slice(from, from + MAX_QUOTE)).trim(), hidden });
     }
   }
   return flags;

@@ -81,7 +81,7 @@ const isHidden = ({ gone, invisible, tiny, color, background }: Look) =>
 const MAX_STYLE = 2_000;
 const INHERITED = /^(?:inherit|unset|revert|currentcolor)/;
 
-// Moved so far that it can't be on any screen. Smaller shifts are ordinary layout.
+// So far away that it can't be on any screen. Layouts shift things too, but by less.
 const isFar = (value: string | undefined) => /^-(?:\d{4,}px|\d{3,}r?em)/.test(value ?? '');
 
 // How an element looks, as far as its own attributes tell
@@ -110,7 +110,13 @@ function lookOf(name: string, attributes: Record<string, string>, outer: Look): 
   const background = own(
     style.get('background-color') ?? style.get('background') ?? attributes.bgcolor?.toLowerCase(),
   );
-  const painted = background === undefined ? 'transparent' : parseColor(background);
+  const image = own(style.get('background-image') ?? attributes.background);
+  const painted =
+    image !== undefined && image !== 'none'
+      ? 'unknown'
+      : background === undefined
+        ? 'transparent'
+        : parseColor(background);
 
   const size = own(style.get('font-size'));
   const [, amount = '', unit = ''] = /^([\d.]+)([a-z%]*)/.exec(size ?? '') ?? [];

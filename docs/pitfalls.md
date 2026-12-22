@@ -146,3 +146,7 @@ new class.
 - **A guess where the answer is unknown.** A style that the code could not read was replaced by a default, and text on a
   colored banner was removed. Give "unknown" a value of its own, and let it do the lesser harm. Found by the gate on the
   posting cleanup (`apps/api/src/postings/normalize.ts`).
+- **A cut through a character.** `slice` can split an emoji, and Postgres refuses the half that is left. Pass text that was
+  shortened through `storableText`. Found by the gate on the posting cleanup (`apps/api/src/postings/injection.ts`).
+- **Evidence of the wrong kind.** A permit counted as met because of an unrelated fact. Check that a fact can show the
+  requirement, and not only that it exists. Found by the gate on the scoring (`apps/api/src/scoring/settle.ts`).

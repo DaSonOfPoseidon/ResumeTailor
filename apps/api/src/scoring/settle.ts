@@ -1,4 +1,4 @@
-import type { ItemAssessment, PostingAnalysis, Requirement } from '@resumetailor/shared';
+import type { FactKind, ItemAssessment, PostingAnalysis, Requirement } from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
 import { backingSkill, monthsBackedBy } from './experience.js';
 import type { SkillEntry } from './terms.js';
@@ -9,6 +9,15 @@ export type Answer = {
   answer: 'met' | 'partial' | 'not_met';
   factId: string | null;
 };
+
+// The kind of fact that can show a permit, a degree or a certificate. Anything may show the rest.
+const SHOWN_BY: Partial<Record<Requirement['kind'], FactKind>> = {
+  eligibility: 'eligibility',
+  degree: 'education',
+  certification: 'certification',
+};
+export const canShow = (requirement: Requirement['kind'], fact: FactKind) =>
+  (SHOWN_BY[requirement] ?? fact) === fact;
 
 function yearsText(months: number): string {
   const years = Math.floor(months / 12);
@@ -29,7 +38,7 @@ export function settleItems(
   skills: readonly SkillEntry[],
   now: Date,
 ): ItemAssessment[] {
-  const approved = new Set(facts.map(({ revisionId }) => revisionId));
+  const kindOf = new Map(facts.map(({ revisionId, payload }) => [revisionId, payload.kind]));
   const revisionOf = new Map(facts.map(({ factId, revisionId }) => [factId, revisionId]));
 
   const settle = (item: Requirement): ItemAssessment => {
@@ -56,7 +65,10 @@ export function settleItems(
     const said = fromModel.find(({ itemId }) => itemId === item.id);
     const evidence = [
       ...new Set(said === undefined || said.status === 'unknown' ? [] : said.evidence),
-    ].filter((id) => approved.has(id));
+    ].filter((id) => {
+      const kind = kindOf.get(id);
+      return kind !== undefined && canShow(item.kind, kind);
+    });
     if (item.minYears !== null) {
       const backing = new Set([...evidence, ...backingSkill(facts, item.term, skills)]);
       const found = monthsBackedBy(facts, backing, now);

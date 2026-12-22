@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ItemAssessment, PostingAnalysis } from '@resumetailor/shared';
+import type { ItemAssessment, PostingAnalysis, Requirement } from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
 import { settleItems } from './settle.js';
 
@@ -27,7 +27,11 @@ const job = fact(
 const facts = [job, goWork];
 
 const ITEM = randomUUID();
-const posting = (minYears: number | null = null, term = 'Golang'): PostingAnalysis => ({
+const posting = (
+  minYears: number | null = null,
+  term = 'Golang',
+  kind: Requirement['kind'] = minYears === null ? 'skill' : 'years',
+): PostingAnalysis => ({
   title: null,
   company: null,
   dropped: [],
@@ -38,7 +42,7 @@ const posting = (minYears: number | null = null, term = 'Golang'): PostingAnalys
       items: [
         {
           id: ITEM,
-          kind: minYears === null ? 'skill' : 'years',
+          kind,
           term,
           importance: 'required',
           hard: false,
@@ -86,6 +90,40 @@ describe('settleItems', () => {
       expect(settle(said)).toMatchObject({ status: 'unknown', evidence: [] });
     }
   });
+
+  it.each([
+    ['eligibility', { kind: 'eligibility', topic: 'work_authorization', statement: 'US citizen' }],
+    [
+      'degree',
+      {
+        kind: 'education',
+        institution: null,
+        credential: 'BSc',
+        field: null,
+        period: { start: null, end: null },
+      },
+    ],
+    [
+      'certification',
+      { kind: 'certification', name: 'CPA', issuer: null, issued: null, expires: null },
+    ],
+  ] as const)(
+    'takes only a fact of the right kind for a requirement of kind %s',
+    (kind, payload) => {
+      const right = fact(payload);
+      const statusWith = (revisionId: string) =>
+        settleItems(
+          posting(null, 'x', kind),
+          says('met', [revisionId]),
+          [],
+          [...facts, right],
+          [],
+          now,
+        )[0]!.status;
+      expect(statusWith(right.revisionId)).toBe('met');
+      expect(statusWith(job.revisionId)).toBe('unknown');
+    },
+  );
 
   it('counts the years itself, and never takes a shortfall for a no', () => {
     expect(settle([], { minYears: 3 })).toMatchObject({

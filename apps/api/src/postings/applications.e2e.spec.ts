@@ -280,6 +280,20 @@ describe('applications', () => {
     expect((await detail(before.id)).history).toHaveLength(3);
   });
 
+  it('takes no skill as the answer to a question about a permit', async () => {
+    const { id } = questionOn(await analyzed(), 'US work authorization');
+    const permit = {
+      kind: 'eligibility',
+      schemaVersion: 1,
+      topic: 'work_authorization',
+      statement: 'US citizen',
+    };
+    const answer = (payload: object) =>
+      send(`gap-questions/${id}/answer`, { answer: 'met', containerId: null, payload });
+    await answer(claim('SQL')).expect(400);
+    await answer(permit).expect(204);
+  });
+
   it('asks again when the fact of an answer was rejected', async () => {
     const before = await analyzed();
     const { id } = questionOn(before, 'SQL');
