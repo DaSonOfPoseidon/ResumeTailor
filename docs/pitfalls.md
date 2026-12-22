@@ -136,3 +136,39 @@ new class.
   Found by the gate on the facts page (`apps/web/src/app/facts/facts.page.ts`).
 - **A form built on an old version.** A save was refused because the data had changed, and the page kept the old version, so
   every further save was refused too. After a conflict, load again and keep what was typed. Found by the gate on the facts page.
+- **A filter that takes a requirement with it.** A sentence was removed as boilerplate for one phrase, though it also asked
+  for something. Before text is dropped, test it with a sentence that holds both. Found by the gate on the posting cleanup
+  (`apps/api/src/postings/normalize.ts`).
+- **Hidden in another notation.** A check for invisible text knew one way to write a value and not another. List the
+  notations, and test both directions: what is taken for hidden, and what isn't. Found by the gate on the posting cleanup.
+- **An order that is right by accident.** A sorting test created its rows in the order it expected. Create them in the
+  opposite order. Found by the gate on the applications (`applications.e2e.spec.ts`).
+- **A guess where the answer is unknown.** How a page looks was worked out from its source alone, with defaults for what
+  the code could not read, and shown text was removed. Act only on what the input proves, and let the rest do the lesser
+  harm. Found by the gate on the posting cleanup (`apps/api/src/postings/normalize.ts`).
+- **A cut through a character.** `slice` can split an emoji, and Postgres refuses the half that is left. Pass text that was
+  shortened through `storableText`. Found by the gate on the posting cleanup (`apps/api/src/postings/injection.ts`).
+- **Evidence of the wrong kind.** A permit counted as met because of an unrelated fact. Check that a fact can show the
+  requirement, and not only that it exists. Found by the gate on the scoring (`apps/api/src/scoring/settle.ts`).
+- **A fact that doesn't hold now.** An expired certification still showed a certification requirement as met: only its
+  kind was checked. A fact with dates can be over or not yet true; compare them with `now` in code, on every path that
+  accepts it as evidence, the user's own answer included, and for every kind of requirement that it can show. Found by the
+  gate on the scoring (`apps/api/src/scoring/settle.ts`).
+- **A choice that lost a side.** A check dropped one alternative of "A or B", and the other one became a strict
+  requirement. When a part is removed from a group, test what the group then means. A part that stays unverified gets no
+  credit, and the user is not told that the source says it. Found by the gate on the quote check
+  (`apps/api/src/postings/requirements.ts`).
+- **A limit that a right answer breaks.** A model was asked for every related fact, and its schema refused more than 100.
+  Compare each limit of a schema with what the prompt asks and with how much input there can be: derive it from the same
+  constant, state it in the prompt, or drop it. Found by the gate on the fit assessment (`fit-assessment.ts`).
+- **An encoding that hides from the redaction.** `<` was written as `\u003c` before the prompt was redacted, and the
+  letter at its end hid the contact detail after it. Whatever changes text on its way into a prompt puts no letter or
+  digit next to it. Test the redactor on the finished prompt. Found by the gate on the fit assessment
+  (`apps/api/src/llm/tasks/fit-assessment.ts`).
+- **A click that follows the record.** A user's answer was stored as the id of its fact, so a later version with other
+  content inherited "met". What a user confirms is one version: count it only while that version is the one in use. Found
+  by Codex on PR #47 (`apps/api/src/postings/applications.service.ts`).
+- **A name cut at its punctuation.** A whole-word check took any character but a letter or digit as the end of a word, so
+  "C" was found in "C++" and "C#". Test matching with names that hold punctuation, and with the same marks used to join
+  words ("Java+Spring"), which must not drop a real match. Found by Codex on PR #47 and the gate
+  (`apps/api/src/postings/requirements.ts`).

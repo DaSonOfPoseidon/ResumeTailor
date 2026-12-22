@@ -1,4 +1,5 @@
 import { RESUME_LINES } from '../../test/support/documents.js';
+import { isStorable } from '../db/storable.js';
 import { detectContact } from './contact-block.js';
 
 describe('detectContact', () => {
@@ -73,6 +74,14 @@ describe('detectContact', () => {
       addressLines: [],
       urls: ['RobinSample.dev', 'example.net'],
     });
+  });
+
+  it('cuts a long line without leaving half a character', () => {
+    for (const pad of ['', 'a']) {
+      const found = detectContact(`12 Example Street ${pad}${'😀'.repeat(300)}`);
+      expect(found.addressLines).toHaveLength(1);
+      expect(isStorable(found.addressLines!.join())).toBe(true);
+    }
   });
 
   it('looks for the address only at the top', () => {

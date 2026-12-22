@@ -280,10 +280,17 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   a `source_quote`.
   - Code checks that each `source_quote` really appears in the posting, which catches invented
     requirements.
+  - A side of an `any_of` group whose quote is not found stays in it without a quote, so the other sides are not
+    asked for more strictly than in the posting. It stays `unknown`: nothing, the user's answer included, makes it
+    met, it gets no gap question, and its `hard` and `required` count for nothing. Such a choice can be met by
+    another side, but not confirmed as not met.
   - Code also **removes duplicates**: items match on normalized term plus synonyms plus kind. The strongest
     importance wins, and all source quotes are kept.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
+  - Code checks the dates of the evidence. A fact that has not started yet (a certification not issued, a period
+    that begins later) is no evidence, nor is a certification that may have expired (a year alone counts as its
+    January). What only a degree still being earned shows is `partial` at most.
   - `not_met_confirmed` is set **only** by the user's gap answer or a contradiction code can see (for
     example, the recorded degree level is lower). The AI can never label something a confirmed deficiency.
 - **Skill-specific experience:** the date ranges of employment and projects whose revisions back the skill
@@ -291,6 +298,10 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   reported separately.
   - Because these years are a lower bound, a shortfall gives `unknown` plus a gap question, not a confirmed
     deficiency.
+  - An answer to that question is counted the same way. With too few dated years it gives `partial`, never
+    `met`.
+  - An answer counts for the version of the fact it was given with. Once a later version of that fact is
+    approved, the question is open again.
 - **Three separate outputs:**
   - **Eligibility:** eligible, ineligible or unconfirmed, from the hard eligibility and credential
     requirements against `eligibility` facts. It is not a number.
@@ -422,7 +433,10 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
   - The posting and resume text are passed as clearly delimited, untrusted data, with instructions that
     say so.
   - The models get **no tools**, and output is limited by the schema.
-  - Code removes hidden HTML text (zero-width characters, `display:none`, white-on-white).
+  - Code removes zero-width characters, and HTML text under the `hidden` attribute or an inline `display:none`.
+  - Text hidden in other ways (color, size, position) is read like the rest, so its injection phrases are flagged
+    too, and the truth pipeline stays the safeguard. The pasted source can't tell what a page does with these, and a
+    lost requirement does more harm than a hidden sentence that is read.
   - Phrases that look like injection are flagged in the UI.
   - The truth pipeline is the final safeguard: an injected "claim X" has no evidence, so it fails.
 - **Uploads:**

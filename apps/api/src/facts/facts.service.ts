@@ -170,8 +170,8 @@ export class FactService {
   }
 
   // The only facts that may be used as evidence
-  async approvedFacts(): Promise<ApprovedFact[]> {
-    return this.db
+  async approvedFacts(db: Db | Tx = this.db): Promise<ApprovedFact[]> {
+    return db
       .select({
         factId: fact.id,
         revisionId: factRevision.id,

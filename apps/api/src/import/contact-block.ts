@@ -1,5 +1,6 @@
 import type { ContactInfo } from '@resumetailor/shared';
 import { searchPhoneNumbersInText } from 'libphonenumber-js';
+import { storableText } from '../db/storable.js';
 
 // Contact details stand at the top of a resume. Only that much is searched, and only so much of a line,
 // because the text is not trusted to be a resume.
@@ -53,7 +54,7 @@ function isAddress(part: string): boolean {
 export function detectContact(text: string): ContactInfo {
   const lines = text
     .split('\n')
-    .map((line) => line.trim().slice(0, LINE_LENGTH))
+    .map((line) => storableText(line.trim().slice(0, LINE_LENGTH)))
     .filter((line) => line !== '')
     .slice(0, TOP_LINES);
   const all = lines.join('\n');

@@ -36,6 +36,20 @@
       "when": 1797951439716,
       "tag": "0004_talented_jimmy_woo",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797953720204,
+      "tag": "0005_wealthy_quentin_quire",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797953720980,
+      "tag": "0006_seed_scoring",
+      "breakpoints": true
     }
   ]
 }
