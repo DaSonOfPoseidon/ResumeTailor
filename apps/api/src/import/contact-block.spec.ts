@@ -32,6 +32,29 @@ describe('detectContact', () => {
     expect(found).toEqual({ emails: [], phones: [], addressLines: [], urls: [] });
   });
 
+  it.each([
+    ['Robin Sample, RN', []],
+    // a state's letters too, but the first line is the name
+    ['Robin Sample, MD', ['Springfield, MA']],
+  ])('takes the credentials in "%s" for no address', (first, addressLines) => {
+    const place = addressLines[0] ?? 'Nurse';
+    expect(detectContact(`Resume\n${first}\n${place}`)).toMatchObject({
+      name: first,
+      addressLines,
+    });
+  });
+
+  it('takes no skills for an address or a link', () => {
+    const found = detectContact(
+      'Robin Sample\nPython, Go, ML\nSenior developer: ASP.NET and Socket.io\nRobinSample.dev, example.net',
+    );
+    expect(found).toMatchObject({
+      name: 'Robin Sample',
+      addressLines: [],
+      urls: ['RobinSample.dev', 'example.net'],
+    });
+  });
+
   it('looks for the address only at the top', () => {
     const text = `${'Robin Sample\n'}${'line of text\n'.repeat(30)}Moved the office to Springfield, IL 62701`;
     expect(detectContact(text).addressLines).toEqual([]);

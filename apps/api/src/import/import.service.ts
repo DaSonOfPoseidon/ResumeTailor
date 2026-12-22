@@ -105,21 +105,22 @@ export class ImportService implements OnModuleInit {
   async start(fileId: string, contact: ConfirmedContact): Promise<string> {
     return this.db.transaction(async (tx) => {
       const [file] = await tx
-        .select({ extraction: storedFile.extraction })
+        .select({ extraction: storedFile.extraction, sha256: storedFile.sha256 })
         .from(storedFile)
-        .where(and(eq(storedFile.id, fileId), eq(storedFile.kind, 'import_source')))
-        // two requests for one file come one after another
-        .for('update');
+        .where(and(eq(storedFile.id, fileId), eq(storedFile.kind, 'import_source')));
       if (!file?.extraction) {
         throw new NotFoundException(`No uploaded resume ${fileId}`);
       }
+      // two requests for the same content come one after another, also when it was uploaded twice
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${file.sha256}, 0))`);
       const earlier = await tx
         .select({ id: workflowRun.id })
         .from(workflowRun)
+        .innerJoin(storedFile, eq(storedFile.id, workflowRun.subjectId))
         .where(
           and(
             eq(workflowRun.kind, WORKFLOW),
-            eq(workflowRun.subjectId, fileId),
+            eq(storedFile.sha256, file.sha256),
             inArray(workflowRun.status, ['queued', 'running', 'awaiting_user', 'succeeded']),
           ),
         )

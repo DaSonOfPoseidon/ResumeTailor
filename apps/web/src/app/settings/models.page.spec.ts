@@ -195,7 +195,7 @@ describe('ModelsPage', () => {
     http.expectOne('/api/settings/budgets').flush([]);
   });
 
-  it.each(['1,000', '25 USD', '-5'])(
+  it.each(['1,000', '25 USD', '-5', '1e303'])(
     'an amount that is not a number of dollars (%s) is refused, never sent as "no budget"',
     async (amount) => {
       const { fixture, http, root } = await render();

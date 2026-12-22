@@ -139,8 +139,11 @@ const confirmed = {
   urls: ['linkedin.com/in/robin-sample'],
 };
 
+// each call gives another file, because the same one is imported once only
+let files = 0;
 async function uploaded(): Promise<string> {
-  const res = await upload(docx(RESUME_LINES)).expect(201);
+  files += 1;
+  const res = await upload(docx([...RESUME_LINES, `Copy ${files}`])).expect(201);
   return (res.body as UploadResponse).fileId;
 }
 async function start(fileId: string): Promise<string> {
@@ -304,6 +307,23 @@ describe('POST /api/import', () => {
     const started = both.find(({ status }) => status === 201)!.body as { runId: string };
     expect((await settled(started.runId)).status).toBe('succeeded');
     await send('import').send(again).expect(409);
+  });
+
+  it('refuses a file that was uploaded again after its import', async () => {
+    await seedModel(pg.db, TASK);
+    const file = docx([...RESUME_LINES, 'The same twice']);
+    const ids = [];
+    for (let i = 0; i < 2; i += 1) {
+      ids.push(((await upload(file).expect(201)).body as UploadResponse).fileId);
+    }
+    const both = await Promise.all(
+      ids.map((fileId) => send('import').send({ fileId, contact: confirmed })),
+    );
+    expect(both.map(({ status }) => status).sort()).toEqual([201, 409]);
+    await settled((both.find(({ status }) => status === 201)!.body as { runId: string }).runId);
+    for (const fileId of ids) {
+      await send('import').send({ fileId, contact: confirmed }).expect(409);
+    }
   });
 
   it('imports a job without a title and a school without a degree as they are', async () => {
