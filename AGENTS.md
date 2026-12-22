@@ -55,3 +55,8 @@ against them. An entry is `- **Title.** body` or a `## Title` heading with its b
 
 Findings past reviews raised that were judged wrong are in [`docs/false-positives.md`](docs/false-positives.md);
 the gate shows them to its reviewers. Add an entry when a finding is answered "not valid" or waived.
+
+## PR loop
+
+- checks: `npm run lint && npm run format:check && npm run build && npm test`
+- merge: yes
