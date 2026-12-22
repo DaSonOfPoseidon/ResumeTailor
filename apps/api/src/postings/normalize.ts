@@ -25,161 +25,43 @@ const INLINE = new Set(
   ),
 );
 
-type Rgb = [number, number, number];
-const WHITE: Rgb = [255, 255, 255];
-const BLACK: Rgb = [0, 0, 0];
+// The code of the page is neither shown nor hidden text, and hidden text takes everything inside it along
+type State = 'shown' | 'hidden' | 'code';
 
-type Color = Rgb | 'transparent' | 'unknown';
-
-// The color in a style's value. Whatever can't be read for certain is "unknown", and hides nothing: a lost
-// requirement does more harm than a hidden sentence that is read.
-function parseColor(value: string): Color {
-  if (/(?:url|gradient|var)\(/.test(value)) {
-    return 'unknown';
-  }
-  const hex = /#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/.exec(value)?.[1];
-  if (hex !== undefined) {
-    const full = hex.length < 6 ? hex.replace(/./g, '$&$&') : hex;
-    const [red, green, blue, alpha = 255] = [0, 2, 4, 6]
-      .filter((at) => at < full.length)
-      .map((at) => parseInt(full.slice(at, at + 2), 16));
-    return see(alpha / 255) ?? [red!, green!, blue!];
-  }
-  const [, model, inner] = /(rgb|hsl)a?\(([^)]*)\)/.exec(value) ?? [];
-  if (inner !== undefined) {
-    const parts = inner.split(/[\s,/]+/).filter(Boolean);
-    const [one, two, three] = parts.map(parseFloat);
-    const through = see(fraction(parts[3] ?? '1'));
-    if (through) {
-      return through;
+// Whether an inline style declares "display: none". The last declaration counts, unless an earlier one is
+// "!important". A comment that is never closed runs to the end of the style.
+function isDisplayNone(style: string): boolean {
+  let display = '';
+  let isImportant = false;
+  for (const declaration of style.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' ').split(';')) {
+    const [property, ...rest] = declaration.toLowerCase().split(':');
+    const value = rest.join(':');
+    const important = /!\s*important/.test(value);
+    const own = value.replace(/!\s*important/, '').trim();
+    if (property!.trim() === 'display' && own !== '' && (important || !isImportant)) {
+      display = own;
+      isImportant = important;
     }
-    if (model === 'rgb') {
-      return parts.length < 3 || parts[0]!.endsWith('%') ? 'unknown' : [one!, two!, three!];
-    }
-    return three! >= 97 ? WHITE : three! <= 3 ? BLACK : 'unknown';
   }
-  const name = /(?:^|\s)(white|black|transparent)(?=\s|$)/.exec(value)?.[1];
-  return name === 'white' ? WHITE : name === 'black' ? BLACK : name ? 'transparent' : 'unknown';
+  return display === 'none';
 }
 
-// What shows through a color depends on what is behind it
-const see = (alpha: number) => (alpha < 0.1 ? 'transparent' : alpha < 0.95 ? 'unknown' : null);
-
-// "0.5" and "50%"
-const fraction = (value: string) => parseFloat(value) / (value.endsWith('%') ? 100 : 1);
-
-const looksSame = (a: Color, b: Color) =>
-  Array.isArray(a) && Array.isArray(b) && a.every((channel, i) => Math.abs(channel - b[i]!) < 24);
-
-type Look = {
-  // code of the page, which is neither shown nor hidden text
-  code: boolean;
-  // hidden with everything in it
-  gone: boolean;
-  // hidden unless an inner element sets it again
-  invisible: boolean;
-  tiny: boolean;
-  color: Color;
-  background: Color;
-};
-const PLAIN: Look = {
-  code: false,
-  gone: false,
-  invisible: false,
-  tiny: false,
-  color: BLACK,
-  background: WHITE,
-};
-const isHidden = ({ gone, invisible, tiny, color, background }: Look) =>
-  gone ||
-  invisible ||
-  tiny ||
-  // transparent letters can let a picture through
-  (color === 'transparent' && background !== 'unknown') ||
-  looksSame(color, background);
-
-const MAX_STYLE = 2_000;
-const INHERITED = /^(?:inherit|unset|revert|currentcolor)/;
-
-// So far away that it can't be on any screen. Layouts shift things too, but by less.
-const isFar = (value: string | undefined) => /^-(?:\d{4,}px|\d{3,}r?em)/.test(value ?? '');
-
-// How an element looks, as far as its own attributes tell
-function lookOf(name: string, attributes: Record<string, string>, outer: Look): Look {
-  // a class or an id can stand for any style, so what is inherited is no longer certain
-  const parent: Look =
-    'class' in attributes || 'id' in attributes
-      ? {
-          code: outer.code,
-          gone: outer.gone,
-          invisible: false,
-          tiny: false,
-          color: 'unknown',
-          background: 'unknown',
-        }
-      : outer;
-  const style = new Map(
-    (attributes.style ?? '')
-      .slice(0, MAX_STYLE)
-      .toLowerCase()
-      .split(';')
-      .map((declaration) => {
-        const [property, ...value] = declaration.split(':');
-        return [property!.trim(), value.join(':').replace('!important', '').trim()] as const;
-      }),
-  );
-  // a value that is taken from the parent is the same as none
-  const own = (value: string | undefined) =>
-    value === undefined || value === '' || INHERITED.test(value) ? undefined : value;
-
-  const visibility = own(style.get('visibility'));
-  const color = own(style.get('color') ?? attributes.color?.toLowerCase());
-  const background = own(
-    style.get('background-color') ?? style.get('background') ?? attributes.bgcolor?.toLowerCase(),
-  );
-  const image = own(style.get('background-image') ?? attributes.background);
-  const painted =
-    image !== undefined && image !== 'none'
-      ? 'unknown'
-      : background === undefined
-        ? 'transparent'
-        : parseColor(background);
-
-  const size = own(style.get('font-size'));
-  const [, amount = '', unit = ''] = /^([\d.]+)([a-z%]*)/.exec(size ?? '') ?? [];
-  // a share of nothing is still nothing
-  const isShare = unit === 'em' || unit === '%';
-  const isTiny =
-    amount !== '' &&
-    (Number(amount) === 0 ||
-      (['px', 'pt'].includes(unit) && Number(amount) < 2) ||
-      (isShare && parent.tiny));
-  return {
-    code: parent.code || NOT_CONTENT.has(name),
-    gone:
-      parent.gone ||
-      'hidden' in attributes ||
-      style.get('display')?.startsWith('none') === true ||
-      fraction(style.get('opacity') || '1') < 0.05 ||
-      isFar(style.get('text-indent')) ||
-      isFar(style.get('margin-left')) ||
-      (/^(?:absolute|fixed)/.test(style.get('position') ?? '') &&
-        (isFar(style.get('left')) || isFar(style.get('top')))),
-    invisible: visibility ? /^(?:hidden|collapse)/.test(visibility) : parent.invisible,
-    tiny: size ? isTiny : parent.tiny,
-    color: color === undefined ? parent.color : parseColor(color),
-    // the parent shows through a transparent background
-    background: painted === 'transparent' ? parent.background : painted,
-  };
+// Only what the element's own markup proves. Color, size and position depend on stylesheets that a pasted
+// source doesn't have, and a lost requirement does more harm than a hidden sentence that is read.
+function stateOf(name: string, attributes: Record<string, string>, outer: State): State {
+  if (outer === 'code' || NOT_CONTENT.has(name)) {
+    return 'code';
+  }
+  return outer === 'hidden' || 'hidden' in attributes || isDisplayNone(attributes.style ?? '')
+    ? 'hidden'
+    : 'shown';
 }
 
 // The text a reader of the page sees, and the text they don't
 function readHtml(html: string): { text: string; hidden: string } {
   let text = '';
   let hidden = '';
-  // a stylesheet is not read, so with one the page may have any background
-  const isStyled = /<(?:style|link)\b/i.test(html);
-  const looks: Look[] = [{ ...PLAIN, background: isStyled ? 'unknown' : WHITE }];
+  const states: State[] = ['shown'];
   const breakLine = (name: string) => {
     if (!INLINE.has(name)) {
       text += '\n';
@@ -189,23 +71,20 @@ function readHtml(html: string): { text: string; hidden: string } {
   const parser = new Parser({
     onopentag(name, attributes) {
       breakLine(name);
-      looks.push(lookOf(name, attributes, looks.at(-1)!));
+      states.push(stateOf(name, attributes, states.at(-1)!));
     },
     ontext(data) {
       // a line break in the source is no line break on the page
       const shown = data.replace(INVISIBLE, '').replace(/\s+/g, ' ');
-      const look = looks.at(-1)!;
-      if (look.code) {
-        return;
-      }
-      if (isHidden(look)) {
-        hidden += shown;
-      } else {
+      const state = states.at(-1)!;
+      if (state === 'shown') {
         text += shown;
+      } else if (state === 'hidden') {
+        hidden += shown;
       }
     },
     onclosetag(name) {
-      looks.pop();
+      states.pop();
       breakLine(name);
     },
   });

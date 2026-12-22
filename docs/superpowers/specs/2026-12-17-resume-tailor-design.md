@@ -422,7 +422,10 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
   - The posting and resume text are passed as clearly delimited, untrusted data, with instructions that
     say so.
   - The models get **no tools**, and output is limited by the schema.
-  - Code removes hidden HTML text (zero-width characters, `display:none`, white-on-white).
+  - Code removes zero-width characters, and HTML text under the `hidden` attribute or an inline `display:none`.
+  - Text hidden in other ways (color, size, position) is read like the rest, so its injection phrases are flagged
+    too, and the truth pipeline stays the safeguard. The pasted source can't tell what a page does with these, and a
+    lost requirement does more harm than a hidden sentence that is read.
   - Phrases that look like injection are flagged in the UI.
   - The truth pipeline is the final safeguard: an injected "claim X" has no evidence, so it fails.
 - **Uploads:**

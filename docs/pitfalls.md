@@ -139,13 +139,13 @@ new class.
 - **A filter that takes a requirement with it.** A sentence was removed as boilerplate for one phrase, though it also asked
   for something. Before text is dropped, test it with a sentence that holds both. Found by the gate on the posting cleanup
   (`apps/api/src/postings/normalize.ts`).
-- **Hidden in another notation.** A check for invisible text knew `transparent` and not `rgba(…, 0)`, and took a visible
-  child of a hidden parent for hidden. List the notations, and test both directions. Found by the gate on the posting cleanup.
+- **Hidden in another notation.** A check for invisible text knew one way to write a value and not another. List the
+  notations, and test both directions: what is taken for hidden, and what isn't. Found by the gate on the posting cleanup.
 - **An order that is right by accident.** A sorting test created its rows in the order it expected. Create them in the
   opposite order. Found by the gate on the applications (`applications.e2e.spec.ts`).
-- **A guess where the answer is unknown.** A style that the code could not read was replaced by a default, and text on a
-  colored banner was removed. Give "unknown" a value of its own, and let it do the lesser harm. Found by the gate on the
-  posting cleanup (`apps/api/src/postings/normalize.ts`).
+- **A guess where the answer is unknown.** How a page looks was worked out from its source alone, with defaults for what
+  the code could not read, and shown text was removed. Act only on what the input proves, and let the rest do the lesser
+  harm. Found by the gate on the posting cleanup (`apps/api/src/postings/normalize.ts`).
 - **A cut through a character.** `slice` can split an emoji, and Postgres refuses the half that is left. Pass text that was
   shortened through `storableText`. Found by the gate on the posting cleanup (`apps/api/src/postings/injection.ts`).
 - **Evidence of the wrong kind.** A permit counted as met because of an unrelated fact. Check that a fact can show the
