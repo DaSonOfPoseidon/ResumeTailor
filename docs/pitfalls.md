@@ -113,3 +113,13 @@ new class.
   command of a document as written, in one shell and in order. Found by the gate on the deployment and backup files.
 - **A backup whose key is only on the server.** The restore needs a secret that is lost with the machine. The setup, not only
   the runbook, has to say what to keep elsewhere. Found by the gate on the backup files (`ops/backup/install.sh`).
+- **Two readers of one untrusted file.** Limits checked with one library don't bind another that opens the file again and
+  counts differently. Check and use with the same reader. Found by the gate on the resume import (`extract-child.ts`).
+- **Extraction that glues lines together.** Text lost its line breaks, so a phone number stuck to its neighbour and the
+  redaction could not see it. Test an extractor with every kind of break. Found by the gate on the resume import.
+- **A pattern that tries every start.** `/\s+$/` and `/<\s*\/?\s*x/` take quadratic time on a long blank run, and they block
+  the whole app. Test each pattern that sees untrusted text with a long run of what it skips. Found by the gate on the resume import.
+- **A bad answer in the cache.** The caller refused a result that the cache had already taken, so every retry got it again.
+  Put such checks in the task's schema. Found by the gate on the resume import (`import.service.ts`).
+- **A schema the provider refuses.** Structured output has limits of its own, such as 16 union parameters at Anthropic. Use
+  no unions and no length keywords in what a model returns. Found by the gate on the resume import (`import-resume.ts`).

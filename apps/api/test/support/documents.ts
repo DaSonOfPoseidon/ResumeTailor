@@ -8,7 +8,7 @@ export type ZipEntry = {
 };
 
 // A minimal zip writer: enough for a DOCX, and for archives no honest tool would write
-export function zip(entries: ZipEntry[]): Buffer {
+export function zip(entries: ZipEntry[], claimedEntries = entries.length): Buffer {
   const locals: Buffer[] = [];
   const central: Buffer[] = [];
   let offset = 0;
@@ -33,8 +33,8 @@ export function zip(entries: ZipEntry[]): Buffer {
   const directory = Buffer.concat(central);
   const end = Buffer.alloc(22);
   end.write('PK\x05\x06', 0, 'latin1');
-  end.writeUInt16LE(entries.length, 8);
-  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt16LE(claimedEntries, 8);
+  end.writeUInt16LE(claimedEntries, 10);
   end.writeUInt32LE(directory.length, 12);
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, directory, end]);
@@ -43,9 +43,22 @@ export function zip(entries: ZipEntry[]): Buffer {
 const escapeXml = (text: string) =>
   text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
+const WORD = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+const paragraphs = (lines: string[]) =>
+  lines.map((line) => `<w:p><w:r><w:t>${escapeXml(line)}</w:t></w:r></w:p>`).join('');
+
 export function docx(lines: string[], extra: ZipEntry[] = []): Buffer {
+  return docxOf(paragraphs(lines), extra);
+}
+
+export const docxHeader = (lines: string[]): ZipEntry => ({
+  name: 'word/header1.xml',
+  data: `<w:hdr ${WORD}>${paragraphs(lines)}</w:hdr>`,
+});
+
+// A DOCX with the given WordprocessingML as its body
+export function docxOf(body: string, extra: ZipEntry[] = []): Buffer {
   const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
-  const body = lines.map((line) => `<w:p><w:r><w:t>${escapeXml(line)}</w:t></w:r></w:p>`).join('');
   return zip([
     {
       name: '[Content_Types].xml',
@@ -57,7 +70,7 @@ export function docx(lines: string[], extra: ZipEntry[] = []): Buffer {
     },
     {
       name: 'word/document.xml',
-      data: `${xml}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`,
+      data: `${xml}<w:document ${WORD}><w:body>${body}</w:body></w:document>`,
     },
     ...extra,
   ]);

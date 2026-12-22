@@ -35,20 +35,20 @@ const RESUME = {
     {
       employer: 'Example Works',
       title: 'Senior Engineer',
-      location: null,
+      location: '',
       period: { start: '2020-03', end: 'present' },
       accomplishments: [
         {
           text: 'Cut page load time by 30% for the store with TypeScript',
           skills: ['TypeScript'],
-          period: null,
+          period: { start: '', end: '' },
           metrics: [
             {
               value: 30,
               unit: '%',
               direction: 'decrease',
               subject: 'page load time',
-              period: null,
+              period: '',
               scope: 'the store',
             },
           ],
@@ -59,7 +59,14 @@ const RESUME = {
   projects: [
     {
       name: 'Sample Tool',
-      accomplishments: [{ text: 'Wrote a sample tool', skills: [], period: null, metrics: [] }],
+      accomplishments: [
+        {
+          text: 'Wrote a sample tool',
+          skills: [],
+          period: { start: '2022', end: '' },
+          metrics: [],
+        },
+      ],
     },
   ],
   education: [
@@ -67,7 +74,7 @@ const RESUME = {
       institution: 'Example College',
       credential: 'BSc',
       field: 'Computer Science',
-      period: { start: null, end: '2016' },
+      period: { start: '', end: '2016' },
     },
   ],
   certifications: [],
@@ -279,21 +286,66 @@ describe('POST /api/import', () => {
 
   it('imports a file once, but again after a failed or cancelled run', async () => {
     await seedModel(pg.db, TASK);
-    const empty = Object.fromEntries(Object.keys(RESUME).map((key) => [key, []]));
-    local.doGenerate = async () => textReply(JSON.stringify(empty));
+    local.doGenerate = async () => {
+      throw new APICallError({
+        message: 'not allowed',
+        url: 'http://localhost',
+        requestBodyValues: {},
+        statusCode: 401,
+      });
+    };
     const fileId = await uploaded();
-    const failed = await settled(await start(fileId));
-    expect(failed.status).toBe('failed');
-    expect(failed.steps[0]?.error).toBe('The model found no facts in this resume');
+    expect((await settled(await start(fileId))).status).toBe('failed');
 
     local.doGenerate = async () => textReply(JSON.stringify(RESUME));
-    await pg.pool.query('DELETE FROM ai_call_cache');
     const again = { fileId, contact: confirmed };
     const both = await Promise.all([send('import').send(again), send('import').send(again)]);
     expect(both.map(({ status }) => status).sort()).toEqual([201, 409]);
     const started = both.find(({ status }) => status === 201)!.body as { runId: string };
     expect((await settled(started.runId)).status).toBe('succeeded');
     await send('import').send(again).expect(409);
+  });
+
+  it('asks the model again when it found nothing, and never reuses that answer', async () => {
+    await seedModel(pg.db, TASK);
+    const empty = JSON.stringify(Object.fromEntries(Object.keys(RESUME).map((key) => [key, []])));
+    let calls = 0;
+    local.doGenerate = async () => {
+      calls += 1;
+      return textReply(calls === 1 ? empty : JSON.stringify(RESUME));
+    };
+    const runId = await start(await uploaded());
+    expect((await settled(runId)).status).toBe('succeeded');
+    expect(calls).toBe(2);
+    expect((await factsOf(runId)).facts).toHaveLength(6);
+  });
+
+  it('does not reuse an answer that could not be saved', async () => {
+    // the placeholder of the long name fits in the text, the name itself doesn't
+    const name = `Robin ${'Sample'.repeat(30)}`;
+    await seedModel(pg.db, TASK, { provider: { locality: 'external' } });
+    const text = `[[CONTACT_NAME]] ${'x'.repeat(970)}`;
+    const long = {
+      ...RESUME,
+      projects: [
+        {
+          name: 'P',
+          accomplishments: [{ text, skills: [], period: { start: '', end: '' }, metrics: [] }],
+        },
+      ],
+    };
+    external.doGenerate = async () => textReply(JSON.stringify(long));
+    const file = docx([...RESUME_LINES, name]);
+    const run = async () => {
+      const { fileId } = (await upload(file).expect(201)).body as UploadResponse;
+      const res = await send('import')
+        .send({ fileId, contact: { ...confirmed, name } })
+        .expect(201);
+      return settled((res.body as { runId: string }).runId);
+    };
+    expect((await run()).steps[0]?.error).toBe('The facts of this resume could not be saved');
+    external.doGenerate = async () => textReply(JSON.stringify(RESUME));
+    expect((await run()).status).toBe('succeeded');
   });
 
   it('cancels a run and saves nothing of it', async () => {

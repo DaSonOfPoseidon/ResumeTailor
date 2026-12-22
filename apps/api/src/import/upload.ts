@@ -29,6 +29,8 @@ export class UnreadableFileError extends Error {
   }
 }
 
+// how prlimit exits when it can't start the command
+const NOT_STARTED = new Set([126, 127]);
 const TOO_LONG = `This file is too long: a resume can have ${MAX_PAGES} pages and ${MAX_TEXT} characters`;
 
 // By its first bytes, whatever its name or type says
@@ -84,12 +86,15 @@ export async function runLimited(
   }
   try {
     const code = await new Promise<number | null>((resolve, reject) => {
-      // the program is missing: a broken installation, not a bad file
       child.on('error', reject);
       child.on('close', resolve);
     });
     if (failure !== undefined) {
       throw failure;
+    }
+    if (code !== null && NOT_STARTED.has(code)) {
+      // a broken installation, not a bad file
+      throw new Error(`${command} is not installed`);
     }
     if (code !== 0) {
       throw new UnreadableFileError();
@@ -98,6 +103,18 @@ export async function runLimited(
   } finally {
     clearTimeout(timer);
   }
+}
+
+// No trailing blanks and no more than one empty line in a row. Line by line, because a pattern for blanks at the
+// end of a line takes quadratic time on a long run of them in the middle of one.
+export function tidy(text: string): string {
+  return storableText(text)
+    .replace(/\r\n?|\f/g, '\n')
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 // extract-child.ts in development and tests, extract-child.js in the build
@@ -133,11 +150,7 @@ export async function extractText(file: Buffer): Promise<ExtractedText> {
   }
   // pdftotext ends every page with a form feed
   const pageCount = kind === 'pdf' ? output.split('\f').length - 1 : null;
-  const text = storableText(output.replaceAll('\f', '\n'))
-    .replace(/\r\n?/g, '\n')
-    .replace(/[^\S\n]+$/gm, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const text = tidy(output);
   if ((pageCount ?? 0) > MAX_PAGES || text.length > MAX_TEXT) {
     throw new UnreadableFileError(TOO_LONG);
   }

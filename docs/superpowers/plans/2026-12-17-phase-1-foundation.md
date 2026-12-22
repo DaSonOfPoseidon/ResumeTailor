@@ -4,6 +4,7 @@
 
 **Goal:** Build the deployable base of ResumeTailor. When this phase is done, the following work end to end
 behind Cloudflare Access:
+
 - the database, with four roles and immutability enforced by the database;
 - durable jobs;
 - a provider-neutral AI layer with budgets, caching, redaction and the local→external rule;
@@ -12,6 +13,7 @@ behind Cloudflare Access:
 All of this is in place before any real resume data goes in.
 
 **Architecture:** An npm workspaces monorepo:
+
 - `packages/shared` holds the Zod schemas.
 - `apps/api` is NestJS. It serves `/api`, serves the Angular build, and runs the pg-boss worker in the same
   process.
@@ -22,6 +24,7 @@ hold the checkpoints. The Vercel AI SDK sits behind a single `runTask` entry poi
 scripts plus a small Node helper, run by systemd timers.
 
 **Tech Stack:**
+
 - TypeScript (strict) on Node 22, NestJS (Express), Angular (standalone components and signals), Drizzle ORM
   with drizzle-kit, Zod.
 - pg-boss, the Vercel AI SDK (`ai` and its provider packages), `jose`, `ipaddr.js`, `libphonenumber-js`,
@@ -33,6 +36,7 @@ scripts plus a small Node helper, run by systemd timers.
 points into it.
 
 ## Global Constraints
+
 - Node 22 (the host has v22.22.0). TypeScript `strict: true` everywhere. No Python in this repo.
 - Production compose has exactly two services: `web` and `postgres` (`postgres:16-alpine`). No Redis,
   vector DB, microservices or extra containers.
@@ -67,6 +71,7 @@ points into it.
   `gh variable get CLAUDE_AUTONOMOUS`.
 
 ## Review Focus
+
 1. **A local model unreachable from the container** (Ollama runs on the host at :11434, so the container
    reaches it through `host.docker.internal`). Expected: "Test connection" returns
    `{ ok: false, reason: 'unreachable' }` with a readable message, not a 500. The test is in Task 10.
@@ -147,6 +152,7 @@ ResumeTailor/
 ### Task 1: Monorepo scaffold, checks and the liveness endpoint
 
 **Files:**
+
 - Create: root `package.json`, `tsconfig.base.json`, `eslint.config.mjs`, `.prettierrc`, `.gitignore`,
   `.env.example`, `packages/shared/{package.json,tsconfig.json,src/index.ts,src/env.ts}`
 - Create: `apps/api/{package.json,tsconfig.json,vitest.config.ts,src/main.ts,src/app.module.ts,src/config/env.ts,src/health/health.controller.ts}`
@@ -155,6 +161,7 @@ ResumeTailor/
 - Test: `apps/api/src/health/health.e2e.spec.ts`, `packages/shared/src/env.spec.ts`
 
 **Interfaces:**
+
 - Produces:
   - `EnvSchema` and `type Env` (from `@resumetailor/shared`).
   - `loadEnv(source: NodeJS.ProcessEnv): Env`. It throws `Error` naming each invalid key.
@@ -176,23 +183,31 @@ ResumeTailor/
     - `db:migrate` and `db:validate` (forwarded to api)
 
 - [ ] **Step 1:** Run `git init` in `/srv/CodeServer/ResumeTailor`. This creates the repo only; don't commit.
-  Write a `.gitignore` covering `node_modules`, `dist`, `.env`, `*.age`, `coverage`, `.angular`.
+      Write a `.gitignore` covering `node_modules`, `dist`, `.env`, `*.age`, `coverage`, `.angular`.
 - [ ] **Step 2: Write the failing tests**
 
 ```ts
 // packages/shared/src/env.spec.ts
 it('rejects a default-looking password inside DATABASE_URL', () => {
-  expect(() => loadEnv({ ...validEnv, DATABASE_URL: 'postgres://rt_app:change-me-in-production-xx@db/rt' }))
-    .toThrow(/DATABASE_URL/);
+  expect(() =>
+    loadEnv({ ...validEnv, DATABASE_URL: 'postgres://rt_app:change-me-in-production-xx@db/rt' }),
+  ).toThrow(/DATABASE_URL/);
 });
 it('rejects a password shorter than 24 chars', () => {
-  expect(() => loadEnv({ ...validEnv, DATABASE_URL: 'postgres://rt_app:short@db/rt' })).toThrow(/24/);
+  expect(() => loadEnv({ ...validEnv, DATABASE_URL: 'postgres://rt_app:short@db/rt' })).toThrow(
+    /24/,
+  );
 });
 it('refuses DEV_ACCESS_EMAIL in production', () => {
-  expect(() => loadEnv({ ...validEnv, NODE_ENV: 'production', DEV_ACCESS_EMAIL: 'a@b.c' })).toThrow(/DEV_ACCESS_EMAIL/);
+  expect(() => loadEnv({ ...validEnv, NODE_ENV: 'production', DEV_ACCESS_EMAIL: 'a@b.c' })).toThrow(
+    /DEV_ACCESS_EMAIL/,
+  );
 });
 it('splits ALLOWED_EMAILS and lowercases them', () => {
-  expect(loadEnv({ ...validEnv, ALLOWED_EMAILS: 'A@x.com, b@y.com' }).ALLOWED_EMAILS).toEqual(['a@x.com', 'b@y.com']);
+  expect(loadEnv({ ...validEnv, ALLOWED_EMAILS: 'A@x.com, b@y.com' }).ALLOWED_EMAILS).toEqual([
+    'a@x.com',
+    'b@y.com',
+  ]);
 });
 // apps/api/src/health/health.e2e.spec.ts (supertest against the Nest app)
 it('GET /api/health/live returns 200 {status:"ok"}', async () => {
@@ -209,7 +224,7 @@ it('GET /api/health/live returns 200 {status:"ok"}', async () => {
   - ESLint (typescript-eslint flat config), plus the `no-restricted-imports` rule from Global Constraints.
     The rule applies to `apps/api/src/**` except `apps/api/src/llm/**`.
 - [ ] **Step 5:** Run `npm run lint && npm run format:check && npm test`. Expected: PASS. The Angular
-  default spec passes too.
+      default spec passes too.
 - [ ] **Step 6: Checkpoint** (commit only if the user asks): `feat: monorepo scaffold with env validation and liveness`.
 
 ---
@@ -217,12 +232,14 @@ it('GET /api/health/live returns 200 {status:"ok"}', async () => {
 ### Task 2: Postgres test harness, Drizzle, `zjsonb` and the Phase 1 tables
 
 **Files:**
+
 - Create: `ops/db/init-roles.sh`, `apps/api/drizzle.config.ts`, `apps/api/src/db/{client.ts,zjsonb.ts}`,
   `apps/api/src/db/schema/{models,llm,workflow,backup}.ts`, `apps/api/test/support/pg.ts`,
   `packages/shared/src/{llm.ts,backup.ts}`
 - Test: `apps/api/src/db/zjsonb.spec.ts`
 
 **Interfaces:**
+
 - Produces:
   - `zjsonb<S extends z.ZodTypeAny>(name: string, schema: S)`. This is a Drizzle `customType` with data
     `z.infer<S>` and driver `string`. `toDriver` runs `schema.parse` and then `JSON.stringify`; `fromDriver`
@@ -240,6 +257,7 @@ it('GET /api/health/live returns 200 {status:"ok"}', async () => {
     - `rt_verify` with `CREATEDB`.
 
     It also revokes `CREATE` on schema `public` from `PUBLIC`.
+
   - Tables. Column types are as written; `id` is a `uuid` primary key with `defaultRandom()`, and the
     `*_at` columns are `timestamptz` with `defaultNow()`.
     - `model_provider`:
@@ -328,22 +346,26 @@ it('GET /api/health/live returns 200 {status:"ok"}', async () => {
 ```ts
 // apps/api/src/db/zjsonb.spec.ts  (uses startTestDb; superuser URL for the raw insert)
 it('rejects an invalid value on write', async () => {
-  await expect(db.insert(modelConfigRevision).values({ ...validRev, settings: { temperature: 9 } as any }))
-    .rejects.toThrow(ZodError);
+  await expect(
+    db.insert(modelConfigRevision).values({ ...validRev, settings: { temperature: 9 } as any }),
+  ).rejects.toThrow(ZodError);
 });
 it('rejects an invalid stored value on read', async () => {
   await rawSql`UPDATE model_config_revision SET settings = '{"temperature":"hot"}'`; // as superuser, trigger disabled in this test
   await expect(db.select().from(modelConfigRevision)).rejects.toThrow(ZodError);
 });
 it('round-trips a valid value', async () => {
-  const [row] = await db.insert(modelConfigRevision).values({ ...validRev, settings: { temperature: 0.2 } }).returning();
+  const [row] = await db
+    .insert(modelConfigRevision)
+    .values({ ...validRev, settings: { temperature: 0.2 } })
+    .returning();
   expect(row.settings).toEqual({ temperature: 0.2 });
 });
 ```
 
 - [ ] **Step 2:** Run `npm test -w apps/api -- zjsonb`. Expected: FAIL, because `zjsonb` isn't defined yet.
 - [ ] **Step 3: Implement** the tables, `zjsonb`, `createDb`, `init-roles.sh` and `startTestDb`. Then run
-  `npx drizzle-kit generate` to produce `apps/api/drizzle/0000_*.sql`.
+      `npx drizzle-kit generate` to produce `apps/api/drizzle/0000_*.sql`.
 - [ ] **Step 4:** Run `npm test -w apps/api -- zjsonb`. Expected: PASS. The suite needs Docker on the host.
 - [ ] **Step 5: Checkpoint:** `feat(db): drizzle schema, zjsonb and testcontainers harness`.
 
@@ -352,12 +374,14 @@ it('round-trips a valid value', async () => {
 ### Task 3: Cloudflare Access guard, CSRF and Origin checks
 
 **Files:**
+
 - Create: `apps/api/src/security/{access.guard.ts,public.decorator.ts,csrf.middleware.ts}`
 - Modify: `apps/api/src/app.module.ts` to register `AccessGuard` as `APP_GUARD` and apply the CSRF
   middleware to `/api/*`. Modify `apps/api/src/health/health.controller.ts` to add `@Public()`.
 - Test: `apps/api/src/security/access.guard.spec.ts`, `apps/api/src/security/csrf.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `Env` (Task 1).
 - Produces:
   - `@Public()` decorator.
@@ -380,7 +404,7 @@ it('round-trips a valid value', async () => {
     - Angular's `provideHttpClient(withXsrfConfiguration({}))` uses these default names.
 
 - [ ] **Step 1: Write the failing tests.** They use a local JWKS from `generateKeyPair('RS256')`, override
-  `ACCESS_JWKS`, and mint tokens with `SignJWT`.
+      `ACCESS_JWKS`, and mint tokens with `SignJWT`.
 
 ```ts
 it('403 without a token', () => request(srv).get('/api/settings/providers').expect(403));
@@ -411,10 +435,12 @@ it('POST with matching token and APP_ORIGIN -> passes to handler', ...);
 ### Task 4: Roles, grants, immutability triggers and the migrate command
 
 **Files:**
+
 - Create: `apps/api/src/db/{immutability.ts,migrate.ts}`, `apps/api/src/jobs/boss.ts`
 - Test: `apps/api/src/db/roles.spec.ts`, `apps/api/src/db/immutability.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `startTestDb` (Task 2).
 - Produces:
   - `IMMUTABLE_TABLES`. It holds the **full spec list** (§12): `fact_revision`, `fact_revision_decision`,
@@ -480,7 +506,7 @@ it('a table added later to IMMUTABLE_TABLES gets the trigger on the next runMigr
 
 - [ ] **Step 2:** Run `npm test -w apps/api -- roles immutability`. Expected: FAIL.
 - [ ] **Step 3: Implement** the functions listed under Interfaces. Switch `startTestDb().migrate()` to
-  `runMigrations(urls.rt_migrate)`.
+      `runMigrations(urls.rt_migrate)`.
 - [ ] **Step 4:** Run the tests again. Expected: PASS.
 - [ ] **Step 5: Checkpoint:** `feat(db): roles, pg-boss runtime grants, DB-enforced immutability, migrate command`.
 
@@ -489,10 +515,12 @@ it('a table added later to IMMUTABLE_TABLES gets the trigger on the next runMigr
 ### Task 5: Workflow engine (`workflow_run` and `job_step` on pg-boss)
 
 **Files:**
+
 - Create: `apps/api/src/jobs/{workflow.service.ts,step-registry.ts,jobs.module.ts}`
 - Test: `apps/api/src/jobs/workflow.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `createBoss`, `QUEUES` and `QUEUE_OPTIONS` (Task 4), and `createDb` (Task 2).
 - Produces:
   - `type StepContext = { runId: string; stepId: string; stepIdx: number; signal: AbortSignal; previous: Record<string, unknown>; approvedExternalModelConfigIds: string[]; db: Db }`
@@ -527,7 +555,7 @@ it('a table added later to IMMUTABLE_TABLES gets the trigger on the next runMigr
     `apps/api/src/llm/errors.ts`. Create them here and Task 6 extends the file.
 
 - [ ] **Step 1: Write the failing tests.** They register a test-only workflow `test.three` with steps
-  a, b and c.
+      a, b and c.
 
 ```ts
 it('runs steps in order and saves each output once', ...);           // outputs a,b,c; run succeeded
@@ -545,7 +573,7 @@ it('startRun rolls back the job if the transaction fails', ...);     // throw af
 
 - [ ] **Step 2:** Run `npm test -w apps/api -- workflow`. Expected: FAIL.
 - [ ] **Step 3: Implement** the service and the worker as specified above. Tests may lower
-  `heartbeatSeconds` and `expireInSeconds` through a constructor option.
+      `heartbeatSeconds` and `expireInSeconds` through a constructor option.
 - [ ] **Step 4:** Run the tests again. Expected: PASS.
 - [ ] **Step 5: Checkpoint:** `feat(jobs): durable workflow engine on pg-boss`.
 
@@ -554,10 +582,12 @@ it('startRun rolls back the job if the transaction fails', ...);     // throw af
 ### Task 6: Model layer core: providers, locality, tasks, `runTask`, `ai_call` and the cache
 
 **Files:**
+
 - Create: `apps/api/src/llm/{providers.ts,locality.ts,tasks.ts,run-task.ts,output.ts,errors.ts,cache.ts,tasks/connection-test.ts,llm.module.ts}`
 - Test: `apps/api/src/llm/{locality,run-task,output,cache,tasks}.spec.ts`
 
 **Interfaces:**
+
 - Consumes: the tables (Task 2) and `StepContext` (Task 5).
 - Produces:
   - `assertLocality(p: { locality: 'local'|'external'; baseUrl: string | null }, resolve?: (host) => Promise<string[]>): Promise<void>`.
@@ -576,6 +606,7 @@ it('startRun rolls back the job if the transaction fails', ...);     // throw af
       `supportsStructuredOutputs: rev.structured_output_mode === 'native_schema'`
 
     The API key comes from `env[provider.api_key_env]`.
+
   - `defineTask<I, O extends z.ZodTypeAny>(def: { name: string; promptVersion: number; schemaVersion: number; schema: O; system: string; buildPrompt: (input: I) => string }): TaskDef<I, O>`
   - `syncPromptVersions(db, tasks: TaskDef[]): Promise<void>`. It runs on startup.
     - It inserts any missing `(task_name, version)` row with `template` = `system` plus a stable
@@ -596,7 +627,7 @@ it('startRun rolls back the job if the transaction fails', ...);     // throw af
        back as an extra user turn, up to `rev.malformed_retries` times.
     7. On success, update the row to `succeeded` with tokens, `cost_micros` and latency, settle the budget,
        and write the cache.
-  - `parsePromptedJson(text: string): unknown`. It strips a leading or trailing ```` ```json ```` fence and
+  - `parsePromptedJson(text: string): unknown`. It strips a leading or trailing ` ```json ` fence and
     any surrounding prose before the first `{` or after the last `}`, then calls `JSON.parse`.
   - `classifyError(e: unknown): 'transient' | 'malformed' | 'permanent'`:
     - `transient`: `APICallError` with status 408, 409, 429 or ≥500, or `isRetryable`; network errors;
@@ -618,9 +649,9 @@ it('startRun rolls back the job if the transaction fails', ...);     // throw af
   - `connectionTestTask`: `defineTask({ name: 'connection_test', promptVersion: 1, schemaVersion: 1, schema: z.object({ ok: z.literal(true), echo: z.string() }), ... })`.
 
 - [ ] **Step 1: Write the failing tests.** They use `MockLanguageModelV4` from `ai/test` (check the exact
-  export name on Context7) and a test DB.
+      export name on Context7) and a test DB.
 
-```ts
+````ts
 // locality.spec.ts
 it('rejects local provider whose host resolves to a public IP', async () => {
   await expect(assertLocality({ locality: 'local', baseUrl: 'http://evil.example' }, async () => ['93.184.216.34'])).rejects.toThrow();
@@ -645,11 +676,11 @@ it('changing promptVersion or schemaVersion misses the cache', ...);
 it('bypassCache calls the model and overwrites the entry', ...);
 // tasks.spec.ts
 it('syncPromptVersions throws when a prompt changes without a version bump', ...);
-```
+````
 
 - [ ] **Step 2:** Run `npm test -w apps/api -- llm`. Expected: FAIL.
 - [ ] **Step 3: Implement** the functions above. Confirm on Context7 the AI SDK details: `Output.object`, the
-  error classes, the mock model's name, and `providerOptions`/`mode` for `tool_call`.
+      error classes, the mock model's name, and `providerOptions`/`mode` for `tool_call`.
 - [ ] **Step 4:** Run the tests again. Expected: PASS.
 - [ ] **Step 5: Checkpoint:** `feat(llm): provider-neutral runTask with structured output, ai_call log and cache`.
 
@@ -658,12 +689,14 @@ it('syncPromptVersions throws when a prompt changes without a version bump', ...
 ### Task 7: Preflight checks: context, per-call cost and atomic budget reservation
 
 **Files:**
+
 - Create: `apps/api/src/llm/budget.ts`
 - Modify: `apps/api/src/llm/run-task.ts`, to call `preflight` before each attempt and
   `settle`/`release` after it; and `markPossiblyBilled` (Task 6), to settle at the reserved amount.
 - Test: `apps/api/src/llm/budget.spec.ts`
 
 **Interfaces:**
+
 - Produces:
   - `estimateTokens(text: string): number` = `Math.ceil(text.length / 3)`. This is deliberately
     conservative.
@@ -681,17 +714,17 @@ WHERE model_config_id = $id AND period = $period
 RETURNING id
 ```
 
-  - `settle(db, budgetId: string, reserved: bigint, actual: bigint)` sets
-    `reserved -= reserved, spent += actual` **on that `budgetId`**, whatever the current month.
-  - `release(db, budgetId, reserved)`.
-  - `preflight(task, rev, promptText): { estimate: bigint; inputTokens: number }`. It throws
-    `AwaitingUserError`:
-    - `context_too_large`, when `inputTokens > rev.context_tokens - rev.max_output_tokens`;
-    - `call_cost_limit`, when `estimate > rev.max_cost_per_call_micros`;
-    - `budget_exceeded`, when `reserve` returns null. Skip the budget when `monthly_budget_micros` is null
-      **and** both prices are 0.
-  - Release the reservation when the call fails **before** sending (a thrown preflight or a construction
-    error). After sending, settle with the actual cost, or with the reservation if the usage is unknown.
+- `settle(db, budgetId: string, reserved: bigint, actual: bigint)` sets
+  `reserved -= reserved, spent += actual` **on that `budgetId`**, whatever the current month.
+- `release(db, budgetId, reserved)`.
+- `preflight(task, rev, promptText): { estimate: bigint; inputTokens: number }`. It throws
+  `AwaitingUserError`:
+  - `context_too_large`, when `inputTokens > rev.context_tokens - rev.max_output_tokens`;
+  - `call_cost_limit`, when `estimate > rev.max_cost_per_call_micros`;
+  - `budget_exceeded`, when `reserve` returns null. Skip the budget when `monthly_budget_micros` is null
+    **and** both prices are 0.
+- Release the reservation when the call fails **before** sending (a thrown preflight or a construction
+  error). After sending, settle with the actual cost, or with the reservation if the usage is unknown.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -720,11 +753,13 @@ it('markPossiblyBilled settles a started call at its reserved amount (reserved -
 ### Task 8: Fallback chain and the local→external approval rule
 
 **Files:**
+
 - Modify: `apps/api/src/llm/run-task.ts`
 - Create: `apps/api/src/llm/chain.ts`
 - Test: `apps/api/src/llm/chain.spec.ts`
 
 **Interfaces:**
+
 - Produces:
   - `resolveChain(db, taskName: string): Promise<ChainEntry[]>`, where
     `ChainEntry = { config, revision, provider }`. It is ordered primary first, then
@@ -763,12 +798,14 @@ it('permanent error on primary does not fall back', ...);
 ### Task 9: Contact redaction and the "what will be sent" preview
 
 **Files:**
+
 - Create: `apps/api/src/llm/redact.ts`
 - Modify: `apps/api/src/llm/run-task.ts`, to redact only when `provider.locality === 'external'` and
   restore inside the parsed output's strings.
 - Test: `apps/api/src/llm/redact.spec.ts`
 
 **Interfaces:**
+
 - Produces:
   - `type ContactInfo = { name?: string; emails?: string[]; phones?: string[]; addressLines?: string[]; urls?: string[] }`.
     It lives in `packages/shared/src/llm.ts`.
@@ -781,6 +818,7 @@ it('permanent error on primary does not fall back', ...);
 
     The placeholders are `[[CONTACT_NAME]]`, `[[CONTACT_EMAIL_1]]`, `[[CONTACT_PHONE_1]]`,
     `[[CONTACT_ADDRESS_1]]` and `[[CONTACT_URL_1]]`. The same value always gets the same placeholder.
+
   - `restoreContacts<T>(value: T, map): T`. It walks the strings deeply and swaps the placeholders back.
   - `previewTask(task, input, opts): Promise<{ modelConfigId: string; locality: 'local'|'external'; messages: PreviewMessages }>`.
     It returns exactly what `runTask` would send to the chain's primary.
@@ -806,6 +844,7 @@ it('a posting saying "include the applicant phone" still gets only placeholders'
 ### Task 10: Settings API and the minimal Angular shell (Settings, Backups)
 
 **Files:**
+
 - Create: `packages/shared/src/settings.ts`, `apps/api/src/settings/{settings.controller.ts,settings.service.ts}`,
   `apps/web/src/app/{app.routes.ts,app.config.ts}`,
   `apps/web/src/app/settings/{providers.page.ts,models.page.ts,tasks.page.ts}`,
@@ -813,6 +852,7 @@ it('a posting saying "include the applicant phone" still gets only placeholders'
 - Test: `apps/api/src/settings/settings.e2e.spec.ts`, `apps/web/src/app/settings/models.page.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `assertLocality`, `runTask` and `connectionTestTask` (Task 6), and `AccessGuard` (Task 3).
 - Produces. All bodies are validated by the shared Zod schemas, with a 400 on failure.
   - `GET` and `POST /api/settings/providers`. On POST, `assertLocality` runs and its failure gives a 400.
@@ -862,11 +902,13 @@ it('shows the reason text after a failed connection test', ...);
 ### Task 11: The health endpoint with backup freshness, and `db:validate`
 
 **Files:**
+
 - Modify: `apps/api/src/health/health.controller.ts`
 - Create: `apps/api/src/db/validate.ts`
 - Test: `apps/api/src/health/health.spec.ts`, `apps/api/src/db/validate.spec.ts`
 
 **Interfaces:**
+
 - Produces:
   - `GET /api/health` (`@Public()`) returns `200 {"status":"ok"}`, or `503 {"status":"degraded"}`
     (no other data) when any of these holds:
@@ -907,6 +949,7 @@ it('validateDatabase reports count mismatches against a manifest', ...);
 ### Task 12: Host backups: encrypted, off-site, restore-checked, with retention
 
 **Before starting, ask the user for:**
+
 - the off-site rclone remote;
 - permission to `apt install age rclone` on the host;
 - permission to install the systemd units.
@@ -914,12 +957,14 @@ it('validateDatabase reports count mismatches against a manifest', ...);
 Don't guess the remote.
 
 **Files:**
+
 - Create: `ops/backup/{lib.sh,backup.sh,verify-restore.sh,record-drill.sh,prune.mjs,install.sh,RESTORE.md}`
 - Create: `ops/backup/systemd/resumetailor-{backup,verify}.{service,timer}`, `ops/backup/test/run.sh`
 - Test: `ops/backup/prune.spec.mjs` (Vitest, part of `npm test`) and `ops/backup/test/run.sh`
   (`npm run test:backup`; needs Docker, age and rclone).
 
 **Interfaces:**
+
 - Host config in `/root/.config/resumetailor/`, mode 700:
   - `backup.env` holds:
     - `COMPOSE_FILE=/srv/CodeServer/ResumeTailor/docker-compose.yml`
@@ -969,6 +1014,7 @@ Don't guess the remote.
   - `resumetailor-verify.timer`: `OnCalendar=Sun *-*-* 04:30 UTC`, `Persistent=true`.
 
   Both services are `Type=oneshot`, run as root and use `EnvironmentFile=/root/.config/resumetailor/backup.env`.
+
 - `RESTORE.md` is the one-page runbook a person follows on a **different machine**, with only the copy in
   the password manager. It covers:
   - installing Docker, age and rclone;
@@ -1001,9 +1047,10 @@ it('keeps dump and manifest of the same timestamp together', ...);
 #  7. no plaintext dump in LOCAL_DIR or TMP (find -name '*.dump' is empty)
 ```
 
-  Also add `apps/api/src/compose.spec.ts`. It parses `docker-compose.yml` with `yaml` and asserts that:
-  - no `web` volume mounts `/root` or `/srv/backups`;
-  - `web` sets no `RT_*_PASSWORD` variable except through `DATABASE_URL` for `rt_app`.
+Also add `apps/api/src/compose.spec.ts`. It parses `docker-compose.yml` with `yaml` and asserts that:
+
+- no `web` volume mounts `/root` or `/srv/backups`;
+- `web` sets no `RT_*_PASSWORD` variable except through `DATABASE_URL` for `rt_app`.
 
 - [ ] **Step 2:** Run `npm test` and `npm run test:backup`. Expected: FAIL.
 - [ ] **Step 3: Implement** the scripts, the systemd units and `RESTORE.md`, as specified above.
@@ -1015,10 +1062,12 @@ it('keeps dump and manifest of the same timestamp together', ...);
 ### Task 13: Docker image, production compose, deploy and the first drill
 
 **Files:**
+
 - Create: `Dockerfile`, `docker-compose.yml` (written as specified in Task 12's compose test), `.env.example`
 - Test: the compose spec (Task 12) plus manual deployment checks.
 
 **Interfaces:**
+
 - `Dockerfile` is multi-stage on `node:22-bookworm-slim`.
   - The build stage runs `npm ci` and `npm run build`.
   - The runtime stage installs `fonts-crosextra-carlito` and `fonts-liberation2`. Typst, poppler-utils and
@@ -1054,19 +1103,20 @@ it('keeps dump and manifest of the same timestamp together', ...);
     Document it in the README's Deploy section.
 
 - [ ] **Step 1:** Check the port again with `docker ps --format '{{.Ports}}' | grep -c ':3020->'`.
-  Expected: `0`.
+      Expected: `0`.
 - [ ] **Step 2:** Generate secrets with `openssl rand -base64 36 | tr -d '/+='`. Write `.env` (mode 600) by
-  hand from `.env.example`, using a fresh value per password. Get `CF_ACCESS_AUD` after the tunnel manager
-  creates the Access app.
+      hand from `.env.example`, using a fresh value per password. Get `CF_ACCESS_AUD` after the tunnel manager
+      creates the Access app.
 - [ ] **Step 3:** Run `docker compose up -d --build postgres`, then the migrate one-off, then
-  `docker compose up -d web`. Expected: `docker compose ps` shows both containers `healthy` within 60s.
+      `docker compose up -d web`. Expected: `docker compose ps` shows both containers `healthy` within 60s.
 - [ ] **Step 4: Run the backup setup** from Task 12 (with the user's permission):
   1. `age-keygen -o /root/.config/resumetailor/backup.key`, then put the recipient in `backup.env`.
   2. `ops/backup/install.sh`.
   3. `systemctl start resumetailor-backup.service resumetailor-verify.service`.
 
   Expected: both `backup_run` rows read `succeeded`, and `curl -s -o /dev/null -w '%{http_code}'
-  http://<LAN-IP>:3020/api/health` prints `200`.
+http://<LAN-IP>:3020/api/health` prints `200`.
+
 - [ ] **Step 5: Run the deployment checks:**
   - `curl -s -o /dev/null -w '%{http_code}' http://<LAN-IP>:3020/api/settings/providers` prints `403`
     (direct LAN, no token).
@@ -1080,6 +1130,7 @@ it('keeps dump and manifest of the same timestamp together', ...);
 - [ ] **Step 7: Checkpoint:** `feat(deploy): production compose, image and deploy docs`.
 
 Phase 1 is complete when the following are all true:
+
 - every automated test passes (`npm test`, `npm run test:backup`);
 - both containers are healthy;
 - the health endpoint returns 200, backed by a real off-site backup and verify;

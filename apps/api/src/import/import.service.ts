@@ -24,7 +24,7 @@ import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
 import { PermanentTaskError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
-import { type ImportedResume, importResumeTask } from '../llm/tasks/import-resume.js';
+import { type ImportedResume, importResumeTask, orNull } from '../llm/tasks/import-resume.js';
 import { detectContact } from './contact-block.js';
 import { extractText, MIME, UnreadableFileError } from './upload.js';
 
@@ -32,11 +32,22 @@ const WORKFLOW = 'import';
 
 type Accomplishment = ImportedResume['jobs'][number]['accomplishments'][number];
 
-const accomplishmentFact = ({ metrics, ...fields }: Accomplishment): FactPayload => ({
+const periodOf = ({ start, end }: { start: string; end: string }) => ({
+  start: orNull(start),
+  end: orNull(end),
+});
+
+const accomplishmentFact = ({ metrics, period, ...fields }: Accomplishment): FactPayload => ({
   kind: 'accomplishment',
   schemaVersion: 1,
   ...fields,
-  metrics: metrics.map((metric) => ({ ...metric, id: randomUUID() })),
+  period: period.start === '' && period.end === '' ? null : periodOf(period),
+  metrics: metrics.map((metric) => ({
+    ...metric,
+    id: randomUUID(),
+    period: orNull(metric.period),
+    scope: orNull(metric.scope),
+  })),
 });
 
 // Reads an uploaded resume, and turns it into pending facts once the user confirmed their contact details
@@ -128,7 +139,7 @@ export class ImportService implements OnModuleInit {
 
   private async readFacts(ctx: StepContext): Promise<ImportedResume> {
     const [file] = await this.db
-      .select({ extraction: storedFile.extraction })
+      .select({ extraction: storedFile.extraction, sha256: storedFile.sha256 })
       .from(storedFile)
       .where(eq(storedFile.id, ctx.subjectId ?? ''));
     if (!file?.extraction) {
@@ -143,12 +154,28 @@ export class ImportService implements OnModuleInit {
         signal: ctx.signal,
         approvedExternalModelConfigIds: ctx.approvedExternalModelConfigIds,
         redaction: contact,
+        // an answer whose facts could not be saved is in the cache too
+        bypassCache: await this.failedBefore(file.sha256),
       },
     );
-    if (Object.values(output).every((items) => items.length === 0)) {
-      throw new PermanentTaskError('The model found no facts in this resume');
-    }
     return output;
+  }
+
+  // Whether an import of the same file failed, also when it was uploaded again since
+  private async failedBefore(sha256: string): Promise<boolean> {
+    const failed = await this.db
+      .select({ id: workflowRun.id })
+      .from(workflowRun)
+      .innerJoin(storedFile, eq(storedFile.id, workflowRun.subjectId))
+      .where(
+        and(
+          eq(workflowRun.kind, WORKFLOW),
+          eq(workflowRun.status, 'failed'),
+          eq(storedFile.sha256, sha256),
+        ),
+      )
+      .limit(1);
+    return failed.length > 0;
   }
 
   private async saveFacts(tx: Tx, output: unknown, ctx: StepContext): Promise<void> {
@@ -164,7 +191,13 @@ export class ImportService implements OnModuleInit {
 
     for (const { accomplishments, ...job } of resume.jobs) {
       const { id } = await this.facts.createContainer('job', job.employer, tx);
-      await add(id, { kind: 'employment', schemaVersion: 1, ...job });
+      await add(id, {
+        kind: 'employment',
+        schemaVersion: 1,
+        ...job,
+        location: orNull(job.location),
+        period: periodOf(job.period),
+      });
       for (const accomplishment of accomplishments) {
         await add(id, accomplishmentFact(accomplishment));
       }
@@ -177,10 +210,23 @@ export class ImportService implements OnModuleInit {
     }
     for (const education of resume.education) {
       const { id } = await this.facts.createContainer('school', education.institution, tx);
-      await add(id, { kind: 'education', schemaVersion: 1, ...education });
+      await add(id, {
+        kind: 'education',
+        schemaVersion: 1,
+        ...education,
+        field: orNull(education.field),
+        period: periodOf(education.period),
+      });
     }
     for (const certification of resume.certifications) {
-      await add(null, { kind: 'certification', schemaVersion: 1, ...certification });
+      await add(null, {
+        kind: 'certification',
+        schemaVersion: 1,
+        ...certification,
+        issuer: orNull(certification.issuer),
+        issued: orNull(certification.issued),
+        expires: orNull(certification.expires),
+      });
     }
     const skills = new Map(resume.skills.map((skill) => [skill.toLowerCase(), skill]));
     for (const skill of skills.values()) {
