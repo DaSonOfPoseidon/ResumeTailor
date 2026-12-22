@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, ElementRef, inject, input, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type {
@@ -11,6 +10,7 @@ import type {
 } from '@resumetailor/shared';
 import { FactEditor } from '../facts/fact-editor';
 import { TOPICS } from '../facts/fact-text';
+import { FactsApi } from '../facts/facts-api';
 import { errorText } from '../shared/error-text';
 import { ApplicationsApi } from './applications-api';
 
@@ -137,11 +137,17 @@ type Draft = { answer: 'met' | 'partial'; payload: FactPayload; containerId: str
           </select>
         </label>
       }
-      @if (places().length > 0) {
+      @if (places().length > 0 || d.payload.kind === 'education') {
         <label>
           Listed in your record under
           <select name="container" (change)="setContainer(placeBox.value)" #placeBox>
-            <option value="">None of these</option>
+            <option value="">
+              {{
+                d.payload.kind === 'education'
+                  ? 'A new school, named under “School” below'
+                  : 'None of these'
+              }}
+            </option>
             @for (place of places(); track place.id) {
               <option [value]="place.id" [selected]="place.id === d.containerId">
                 {{ place.name }}
@@ -180,6 +186,7 @@ type Draft = { answer: 'met' | 'partial'; payload: FactPayload; containerId: str
 })
 export class GapQuestion {
   private readonly api = inject(ApplicationsApi);
+  private readonly factsApi = inject(FactsApi);
 
   readonly question = input.required<GapQuestionResponse>();
   readonly requirement = input.required<RequirementKind>();
@@ -251,33 +258,52 @@ export class GapQuestion {
   }
 
   protected deny(): Promise<void> {
-    return this.send({ answer: 'not_met' });
+    return this.send(() => Promise.resolve({ answer: 'not_met' }));
   }
 
   protected save(payload: FactPayload): Promise<void> {
     const draft = this.draft();
-    return draft
-      ? this.send({ answer: draft.answer, containerId: draft.containerId, payload })
-      : Promise.resolve();
+    if (!draft) {
+      return Promise.resolve();
+    }
+    const { answer, containerId } = draft;
+    // the API takes a degree only in a school
+    if (payload.kind !== 'education' || containerId !== null) {
+      return this.send(() => Promise.resolve({ answer, containerId, payload }));
+    }
+    const school = payload.institution;
+    if (school === null) {
+      this.error.set('Enter the name of the school under “School”, or choose a listed one.');
+      return Promise.resolve();
+    }
+    return this.send(async () => ({ answer, containerId: await this.schoolFor(school), payload }));
   }
 
-  private async send(request: GapAnswerRequest): Promise<void> {
+  private async schoolFor(name: string): Promise<string> {
+    const listed = this.containers().find(
+      (c) => c.kind === 'school' && c.name.toLowerCase() === name.toLowerCase(),
+    );
+    const id = listed?.id ?? (await this.factsApi.createContainer('school', name)).id;
+    // another try, after the answer was refused, uses the same school
+    this.draft.update((draft) => draft && { ...draft, containerId: id });
+    return id;
+  }
+
+  private async send(request: () => Promise<GapAnswerRequest>): Promise<void> {
     if (this.busy()) {
       return;
     }
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.api.answer(this.question().id, request);
+      await this.api.answer(this.question().id, await request());
       this.draft.set(null);
       await this.reload()();
       this.heading().nativeElement.focus();
     } catch (error) {
-      // the form stays open with what was typed
+      // the form stays open with what was typed, beside what the server has now
       this.error.set(errorText(error));
-      if (error instanceof HttpErrorResponse && error.status === 409) {
-        await this.reload()();
-      }
+      await this.reload()();
     }
     this.busy.set(false);
   }

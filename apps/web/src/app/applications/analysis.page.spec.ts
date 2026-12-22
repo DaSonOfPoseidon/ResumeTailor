@@ -343,7 +343,7 @@ describe('AnalysisPage', () => {
     expect(text('[data-test="question"]')).toContain('Your answer is partly.');
     const options = all<HTMLOptionElement>('select[name="container"] option');
     expect(options.map((option) => option.textContent!.trim())).toEqual([
-      'None of these',
+      'A new school, named under “School” below',
       'Example College',
     ]);
     await choose('container', 'school-1');
@@ -363,6 +363,50 @@ describe('AnalysisPage', () => {
         period: { start: null, end: null },
       },
     });
+    request.flush(null);
+    await settle();
+    await answerLoad();
+  });
+
+  // the server takes a degree only in a school
+  it('adds the school of a degree that is not listed yet, once', async () => {
+    const app = application({ questions: [question('q1', 'i2')] });
+    const noSchool = { containers: [], facts: [] };
+    const { http, click, type, submit, settle, answerLoad, text } = await open(app, noSchool);
+    await click('yes');
+    type('credential', 'BSc');
+    await submit();
+    expect(text('app-fact-editor [role="alert"]')).toContain('Enter the name of the school');
+    type('institution', 'Example University');
+    await submit();
+    await submit();
+    const school = http.expectOne('/api/facts/containers');
+    expect(school.request.body).toEqual({ kind: 'school', name: 'Example University' });
+    const created = { id: 'school-2', kind: 'school' as const, name: 'Example University' };
+    school.flush(created);
+    await settle();
+    const refused = http.expectOne('/api/gap-questions/q1/answer');
+    expect(refused.request.body).toMatchObject({ containerId: 'school-2' });
+    refused.flush({ message: 'No' }, { status: 400, statusText: 'Bad Request' });
+    await settle();
+    await answerLoad(app, { containers: [created], facts: [] });
+    await submit();
+    http.expectNone('/api/facts/containers');
+    const request = http.expectOne('/api/gap-questions/q1/answer');
+    expect(request.request.body).toMatchObject({ containerId: 'school-2' });
+    request.flush(null);
+    await settle();
+    await answerLoad();
+  });
+
+  it('uses a listed school of the same name instead of a second one', async () => {
+    const app = application({ questions: [question('q1', 'i2')] });
+    const { http, click, type, submit, settle, answerLoad } = await open(app);
+    await click('yes');
+    type('institution', 'example college');
+    await submit();
+    const request = http.expectOne('/api/gap-questions/q1/answer');
+    expect(request.request.body).toMatchObject({ containerId: 'school-1' });
     request.flush(null);
     await settle();
     await answerLoad();
