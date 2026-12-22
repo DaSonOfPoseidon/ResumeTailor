@@ -153,3 +153,6 @@ new class.
 - **A fact that doesn't hold now.** An expired certification still showed a certification requirement as met: only its
   kind was checked. A fact with dates can be over or not yet true; compare them with `now` in code, on every path that
   accepts it as evidence. Found by the gate on the scoring (`apps/api/src/scoring/settle.ts`).
+- **A choice that lost a side.** A check dropped one alternative of "A or B", and the other one became a strict
+  requirement. When a part is removed from a group, test what the group then means. Found by the gate on the quote check
+  (`apps/api/src/postings/requirements.ts`).

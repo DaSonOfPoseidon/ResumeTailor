@@ -29,7 +29,7 @@ export const RequirementFields = z.object({
 export const Requirement = RequirementFields.extend({
   id: z.uuid(),
   minYears: z.number().positive().nullable(),
-  // the places in the posting that say so, word for word
+  // the places in the posting that say so, word for word; none for a side of a choice that has no such place
   sourceQuotes: list(line(1000), 40),
 });
 export type Requirement = z.infer<typeof Requirement>;

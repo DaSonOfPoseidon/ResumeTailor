@@ -30,23 +30,23 @@ function contains(text: string, quote: string): boolean {
 
 const withItems = (group: RequirementGroup, items: Requirement[]) => ({ ...group, items });
 
-// Drops the quotes that the posting doesn't have, and the requirements that are left without one
+// Drops the quotes that the posting doesn't have, and the requirements that are left without one. A choice
+// is different: without one of its sides, the others would be asked for more strictly than the posting does.
+// So a side without a quote stays, without quotes, as long as another side has one.
 export function checkQuotes(analysis: PostingAnalysis, postingText: string): PostingAnalysis {
   const text = comparable(postingText);
   const dropped = [...analysis.dropped];
-  const groups = analysis.groups.map((group) =>
-    withItems(
-      group,
-      group.items.flatMap((item) => {
-        const sourceQuotes = item.sourceQuotes.filter((quote) => contains(text, comparable(quote)));
-        if (sourceQuotes.length === 0) {
-          dropped.push({ term: item.term, quotes: item.sourceQuotes });
-          return [];
-        }
-        return [{ ...item, sourceQuotes }];
-      }),
-    ),
-  );
+  const groups = analysis.groups.map((group) => {
+    const items = group.items.map((item) => {
+      const sourceQuotes = item.sourceQuotes.filter((quote) => contains(text, comparable(quote)));
+      if (sourceQuotes.length === 0) {
+        dropped.push({ term: item.term, quotes: item.sourceQuotes });
+      }
+      return { ...item, sourceQuotes };
+    });
+    const quoted = items.filter(({ sourceQuotes }) => sourceQuotes.length > 0);
+    return withItems(group, group.mode === 'any_of' && quoted.length > 0 ? items : quoted);
+  });
   return { ...analysis, groups: groups.filter(({ items }) => items.length > 0), dropped };
 }
 

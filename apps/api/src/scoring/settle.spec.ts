@@ -142,6 +142,20 @@ describe('settleItems', () => {
     );
   });
 
+  it('leaves a requirement that the posting has no quote for to the user', () => {
+    for (const minYears of [null, 1]) {
+      const analysis = posting(minYears);
+      analysis.groups[0]!.items[0]!.sourceQuotes = [];
+      const item = (answers: Parameters<typeof settleItems>[2]) =>
+        settleItems(analysis, says('met', [goWork.revisionId]), answers, facts, [], now)[0];
+      expect(item([])).toMatchObject({ status: 'unknown', evidence: [], by: 'code' });
+      expect(item([{ itemId: ITEM, answer: 'met', factId: job.factId }])).toMatchObject({
+        status: 'met',
+        by: 'user',
+      });
+    }
+  });
+
   it('puts the answer of the user first, once its fact is approved', () => {
     const answer = (value: 'met' | 'partial' | 'not_met', factId: string | null) => ({
       answers: [{ itemId: ITEM, answer: value, factId }],

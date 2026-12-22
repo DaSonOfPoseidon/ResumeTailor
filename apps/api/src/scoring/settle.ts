@@ -101,6 +101,16 @@ export function settleItems(
         by: 'user',
       };
     }
+    // its quote is not in the posting, so it may be invented: it keeps a choice open, and no more
+    if (item.sourceQuotes.length === 0) {
+      return {
+        itemId: item.id,
+        status: 'unknown',
+        evidence: [],
+        reason: 'The posting does not say this word for word.',
+        by: 'code',
+      };
+    }
     const said = fromModel.find(({ itemId }) => itemId === item.id);
     const evidence = [
       ...new Set(said === undefined || said.status === 'unknown' ? [] : said.evidence),

@@ -39,11 +39,31 @@ describe('checkQuotes', () => {
     );
     expect(
       checked.groups.map(({ items }) => items.map(({ sourceQuotes }) => sourceQuotes)),
-    ).toEqual([[['You  know “Go”']], [['SQL']]]);
+    ).toEqual([[['You  know “Go”']], [[], ['SQL']]]);
     expect(checked.dropped).toEqual([
       { term: 'Rust', quotes: ['Rust is a must'] },
       { term: 'Perl', quotes: ['Perl'] },
     ]);
+  });
+
+  it('keeps a choice a choice when the posting has no quote for one side', () => {
+    const choice = group('any_of', item('Java'), item('C#', { sourceQuotes: ['C# experience'] }));
+    const checked = dedupeRequirements(checkQuotes(analysis(choice), 'Java or C#'), skills);
+    expect(shape(checked)).toEqual([['Java:required', 'C#:required']]);
+    expect(checked.groups[0]!.items.map(({ sourceQuotes }) => sourceQuotes)).toEqual([
+      ['Java'],
+      [],
+    ]);
+    expect(checked.dropped).toEqual([{ term: 'C#', quotes: ['C# experience'] }]);
+  });
+
+  it('drops a choice when the posting has a quote for no side', () => {
+    const checked = checkQuotes(
+      analysis(group('any_of', item('Java'), item('C#'))),
+      'We use Python',
+    );
+    expect(checked.groups).toEqual([]);
+    expect(checked.dropped.map(({ term }) => term)).toEqual(['Java', 'C#']);
   });
 
   it.each([

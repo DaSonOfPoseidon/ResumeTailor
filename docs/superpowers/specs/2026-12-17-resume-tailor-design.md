@@ -280,6 +280,8 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   a `source_quote`.
   - Code checks that each `source_quote` really appears in the posting, which catches invented
     requirements.
+  - A side of an `any_of` group whose quote is not found stays in it without a quote, so the other sides are not
+    asked for more strictly than in the posting. Only the user's answer can count it as met.
   - Code also **removes duplicates**: items match on normalized term plus synonyms plus kind. The strongest
     importance wins, and all source quotes are kept.
 - **`FitAssessment`** gives each item a status:
