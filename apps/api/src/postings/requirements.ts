@@ -21,6 +21,10 @@ const comparable = (text: string) =>
 const isWordPart = (char: string | undefined) =>
   char !== undefined && /[\p{L}\p{N}]/u.test(char) && !UNSPACED.test(char);
 
+// "+" and "#" belong to a name: "C" is not found in "C++" or "C#". After a number they don't: "Java 17+".
+const cutsName = (last: string | undefined, next: string | undefined) =>
+  /[\p{L}+#]/u.test(last ?? '') && /[+#]/.test(next ?? '');
+
 // Whether the text holds the quote as whole words, so "Go" is not found in "Google"
 function contains(text: string, quote: string): boolean {
   if (quote === '') {
@@ -29,7 +33,9 @@ function contains(text: string, quote: string): boolean {
   for (let at = text.indexOf(quote); at !== -1; at = text.indexOf(quote, at + 1)) {
     const cutsStart = isWordPart(quote[0]) && isWordPart(text[at - 1]);
     const end = at + quote.length;
-    if (!cutsStart && !(isWordPart(quote.at(-1)) && isWordPart(text[end]))) {
+    const cutsEnd =
+      (isWordPart(quote.at(-1)) && isWordPart(text[end])) || cutsName(quote.at(-1), text[end]);
+    if (!cutsStart && !cutsEnd) {
       return true;
     }
   }

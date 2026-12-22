@@ -168,3 +168,6 @@ new class.
 - **A click that follows the record.** A user's answer was stored as the id of its fact, so a later version with other
   content inherited "met". What a user confirms is one version: count it only while that version is the one in use. Found
   by Codex on PR #47 (`apps/api/src/postings/applications.service.ts`).
+- **A name cut at its punctuation.** A whole-word check took any character but a letter or digit as the end of a word, so
+  "C" was found in "C++" and "C#". Test matching with names that hold punctuation. Found by Codex on PR #47
+  (`apps/api/src/postings/requirements.ts`).

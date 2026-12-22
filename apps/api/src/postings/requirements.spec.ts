@@ -70,6 +70,12 @@ describe('checkQuotes', () => {
     ['Go', 'We use Google', 0],
     ['Go', 'We use Google and Go.', 1],
     ['C++', 'C++, C#', 1],
+    ['C', 'C++ required', 0],
+    ['C', 'C# required', 0],
+    ['F', 'F# and SQL', 0],
+    ['C', 'C++, C# and C.', 1],
+    ['C#', 'We use C#.', 1],
+    ['Java 17', 'Java 17+ required', 1],
     ['a team', 'be a\nteam lead', 1],
     ['Java', 'We use JavaScript', 0],
     // no spaces between the words, or particles written onto them
