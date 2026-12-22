@@ -187,6 +187,10 @@ describe('normalizePosting', () => {
     'CPA holders are welcome at this equal opportunity employer.',
     'Fluent French is wanted, and applicants are considered regardless of race.',
     'You must hold a CPA, and we are an equal opportunity employer.',
+    'CPA preferred and Example Corp is an equal opportunity employer.',
+    'Fluent French and Example Corp is an equal opportunity employer.',
+    'A CPA is a plus - we are an equal opportunity employer.',
+    'CPA preferred - Example Corp is an equal opportunity employer.',
   ])('keeps the requirement in "%s"', (line) => {
     expect(normalizePosting(line).text).toBe(line);
   });

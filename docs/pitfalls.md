@@ -161,3 +161,7 @@ new class.
 - **A limit that a right answer breaks.** A model was asked for every related fact, and its schema refused more than 100.
   Compare each limit of a schema with what the prompt asks and with how much input there can be: derive it from the same
   constant, state it in the prompt, or drop it. Found by the gate on the fit assessment (`fit-assessment.ts`).
+- **An encoding that hides from the redaction.** `<` was written as `\u003c` before the prompt was redacted, and the
+  letter at its end hid the contact detail after it. Whatever changes text on its way into a prompt puts no letter or
+  digit next to it. Test the redactor on the finished prompt. Found by the gate on the fit assessment
+  (`apps/api/src/llm/tasks/fit-assessment.ts`).

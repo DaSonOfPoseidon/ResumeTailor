@@ -24,6 +24,8 @@ export const orEmpty = (field: z.ZodType) =>
       }
     });
 
-// Untrusted text between tags of its own, which it can't end itself
-export const block = (tag: string, text: string) =>
-  `<${tag}>\n${text.replace(new RegExp(`<(?=[\\s/]*${tag}\\b)`, 'gi'), '(')}\n</${tag}>`;
+// Untrusted text between tags of its own, which it can't end itself. `others` are the tags of further blocks
+// in the same prompt, which it can't start either. A "(" and no escape such as "\u003c" takes the place of the
+// "<": the redaction runs over the finished prompt, and a letter in front of a contact detail would hide it.
+export const block = (tag: string, text: string, ...others: string[]) =>
+  `<${tag}>\n${text.replace(new RegExp(`<(?=[\\s/]*(?:${[tag, ...others].join('|')})\\b)`, 'gi'), '(')}\n</${tag}>`;

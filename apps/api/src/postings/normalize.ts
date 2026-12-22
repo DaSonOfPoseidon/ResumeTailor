@@ -119,13 +119,14 @@ const GROUNDS =
   'citizenship|age|disability|protected|veteran|marital|status|pregnancy|genetic|information|or|and|their|any|' +
   'other|legally|characteristics?';
 const BOILERPLATE = [
-  /^(?:(?:we|[\p{L}\p{N}.&' -]{1,60}) (?:is|are) (?:proud to be )?)?(?:an? )?equal (?:employment )?opportunity employer[.!]?$/iu,
+  // a name with "and" in it is kept, since what stands before the "and" may be asked for
+  /^(?:(?:we|(?:(?!\band\b)[\p{L}\p{N}.&' -]){1,60}) (?:is|are) (?:proud to be )?)?(?:an? )?equal (?:employment )?opportunity employer[.!]?$/iu,
   new RegExp(
     `^(?:all )?(?:qualified )?(?:applicants|candidates) (?:are considered|will be considered|will receive consideration)(?: for employment)? (?:without regard to|regardless of) (?:(?:${GROUNDS})(?:[,/ ]+|(?=[.!]?$)))+[.!]?$`,
     'i',
   ),
 ];
-const ASKS = /\b(?:and we|you|must|required?|requires|needs?|hold|holders?)\b/i;
+const ASKS = /\b(?:and we|you|must|preferred|plus|required?|requires|needs?|hold|holders?)\b/i;
 
 function trimBoilerplate(text: string): string {
   return text

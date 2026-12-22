@@ -142,7 +142,7 @@ export class ApplicationsService implements OnModuleInit {
   }
 
   // Compares the facts again, for example after more of them were approved. The posting is not read again
-  // once it was, so its requirements and the user's answers stay.
+  // once requirements were found in it, so they and the user's answers stay.
   async analyze(applicationId: string): Promise<string> {
     return this.db.transaction(async (tx) => {
       await this.lock(tx, applicationId);
@@ -315,7 +315,8 @@ export class ApplicationsService implements OnModuleInit {
       .from(application)
       .innerJoin(jobPostingRevision, eq(jobPostingRevision.id, application.jobPostingRevisionId))
       .where(eq(application.id, ctx.subjectId!));
-    if (row!.analysis !== null) {
+    // one without a requirement may be a failed reading, and no answer hangs on it, so it is made again
+    if (row!.analysis !== null && row!.analysis.groups.length > 0) {
       return row!.analysis;
     }
     const { output } = await this.llm.run(

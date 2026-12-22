@@ -1,3 +1,4 @@
+import { redactContacts } from '../redact.js';
 import { fitAssessmentTask } from './fit-assessment.js';
 import { postingAnalysisTask } from './posting-analysis.js';
 
@@ -65,5 +66,30 @@ describe('the fit prompt', () => {
       '<facts>',
       '</facts>',
     ]);
+  });
+});
+
+// the redaction runs over the finished prompt, so nothing before it may glue a letter onto a detail
+describe('the fit prompt and the redaction', () => {
+  it.each(['<', '>', '"', '\\', '&'])('leaves a contact detail after "%s" to be found', (mark) => {
+    const text = `${mark}Robin Sample ${mark}robin@example.com`;
+    const prompt = fitAssessmentTask.buildPrompt({
+      requirements: [{ ref: 'R1', kind: 'skill', term: text, sourceQuotes: [text] }],
+      facts: [
+        {
+          ref: 'F1',
+          group: null,
+          payload: { kind: 'skill_claim', schemaVersion: 1, skill: text, detail: null },
+        },
+      ],
+    });
+    const contact = {
+      name: 'Robin Sample',
+      emails: ['robin@example.com'],
+      phones: [],
+      addressLines: [],
+      urls: [],
+    };
+    expect(redactContacts(prompt, contact).text).not.toMatch(/robin|sample/i);
   });
 });

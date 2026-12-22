@@ -360,6 +360,25 @@ describe('applications', () => {
     expect(now.score).toMatchObject({ fit: null, unknownCount: 1 });
   });
 
+  it('reads a posting again when no requirement was found in it', async () => {
+    reading = {
+      title: '',
+      company: '',
+      groups: [{ mode: 'all_of', items: [item('Go', 'These words are not in it')] }],
+    };
+    const before = await analyzed();
+    expect(before.analysis!.groups).toEqual([]);
+
+    // as another model would be asked
+    await pg.pool.query('DELETE FROM ai_call_cache');
+    reading = ANALYSIS;
+    const { runId } = (await send(`applications/${before.id}/analyze`).expect(201)).body as {
+      runId: string;
+    };
+    await finished(runId);
+    expect((await detail(before.id)).analysis!.groups).not.toEqual([]);
+  });
+
   it('lists the best application first', async () => {
     await goJob('2020-01');
     fit = [{ requirement: 'R1', status: 'met', evidence: ['F2'], reason: 'Go' }];
