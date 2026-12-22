@@ -64,6 +64,12 @@ export type ProviderResponse = z.infer<typeof ProviderResponse>;
 // Money is integer USD micros (1 USD = 1_000_000), as plain JSON numbers
 const micros = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
+// Together these bound how long one task can take. The job that runs it must not expire before (QUEUE_OPTIONS
+// in apps/api/src/jobs/boss.ts).
+export const MAX_MODEL_TIMEOUT_MS = 30 * 60_000;
+export const MAX_MALFORMED_RETRIES = 5;
+export const MAX_FALLBACK_MODELS = 3;
+
 export const RevisionInput = z
   .strictObject({
     modelId: z.string().trim().min(1),
@@ -71,13 +77,13 @@ export const RevisionInput = z
     supportsSystemPrompt: z.boolean(),
     contextTokens: z.number().int().min(1),
     maxOutputTokens: z.number().int().min(1),
-    timeoutMs: z.number().int().min(1000),
+    timeoutMs: z.number().int().min(1000).max(MAX_MODEL_TIMEOUT_MS),
     maxConcurrency: z.number().int().min(1),
     inputPriceMicrosPerMtok: micros,
     outputPriceMicrosPerMtok: micros,
     maxCostPerCallMicros: micros,
     monthlyBudgetMicros: micros.nullable(),
-    malformedRetries: z.number().int().min(0).max(5),
+    malformedRetries: z.number().int().min(0).max(MAX_MALFORMED_RETRIES),
     settings: GenerationSettings,
   })
   .refine((rev) => rev.maxOutputTokens < rev.contextTokens, {
@@ -125,7 +131,7 @@ export type ModelResponse = z.infer<typeof ModelResponse>;
 
 export const SetTaskModelRequest = z.strictObject({
   modelConfigId: z.uuid(),
-  fallbackModelConfigIds: z.array(z.uuid()).default([]),
+  fallbackModelConfigIds: z.array(z.uuid()).max(MAX_FALLBACK_MODELS).default([]),
 });
 export type SetTaskModelRequest = z.infer<typeof SetTaskModelRequest>;
 

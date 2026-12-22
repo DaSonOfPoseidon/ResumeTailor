@@ -208,10 +208,13 @@ The label is assigned conservatively:
     `max_output_tokens`, at the model's prices. It succeeds only if the spending so far plus everything
     reserved plus this estimate stays within the limit:
     `UPDATE model_budget SET reserved = reserved + :est WHERE id = :id AND spent + reserved + :est <= limit
-    RETURNING …`.
+    RETURNING …`. The limit is the one in the revision being used, so a changed budget applies from the next
+    call on.
   - If no row is updated, the call doesn't happen and the job goes to `awaiting_user`.
-  - When the call finishes, the reservation becomes the actual cost. When it fails before sending, the
-    reservation is released.
+  - When the call finishes, the reservation becomes the actual cost. When it fails before sending, or
+    the provider refuses it with an HTTP error, the reservation is released. When it is unknown whether the
+    model generated anything (a timeout, a dropped connection, an unreadable answer), the reservation is
+    charged.
   - A call left "possibly billed" by a crash keeps its reserved cost and is settled from it.
   - The per-call cost limit is checked against the same estimate.
 - **AI result cache (`ai_call_cache`):** the key is a hash of the task name, **prompt template version**,

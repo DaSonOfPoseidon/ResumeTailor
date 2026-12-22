@@ -1,4 +1,12 @@
-import { CreateProviderRequest, describeAwaitingReason, isAllowedKeyVar } from './settings.js';
+import {
+  CreateProviderRequest,
+  MAX_FALLBACK_MODELS,
+  MAX_MODEL_TIMEOUT_MS,
+  RevisionInput,
+  SetTaskModelRequest,
+  describeAwaitingReason,
+  isAllowedKeyVar,
+} from './settings.js';
 
 describe('isAllowedKeyVar', () => {
   it.each(['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'RT_PROVIDER_KEY_LOCAL_VLLM'])(
@@ -30,6 +38,28 @@ describe('CreateProviderRequest', () => {
       baseUrl: null,
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('the limits that bound how long one task can run', () => {
+  const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+
+  it('refuses a longer model timeout', () => {
+    const timeout = RevisionInput.shape.timeoutMs;
+
+    expect(timeout.safeParse(MAX_MODEL_TIMEOUT_MS).success).toBe(true);
+    expect(timeout.safeParse(MAX_MODEL_TIMEOUT_MS + 1).success).toBe(false);
+  });
+
+  it('refuses more fallbacks', () => {
+    const request = (fallbacks: number) =>
+      SetTaskModelRequest.safeParse({
+        modelConfigId: id(9),
+        fallbackModelConfigIds: Array.from({ length: fallbacks }, (_, i) => id(i)),
+      });
+
+    expect(request(MAX_FALLBACK_MODELS).success).toBe(true);
+    expect(request(MAX_FALLBACK_MODELS + 1).success).toBe(false);
   });
 });
 

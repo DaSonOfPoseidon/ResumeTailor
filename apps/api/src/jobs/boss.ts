@@ -12,7 +12,9 @@ export const QUEUE_OPTIONS = {
   // pg-boss treats 0 as 1s under backoff; 5s spaces retries ~5-10s, 10-20s, 20-40s (rides out 429s).
   retryDelay: 5,
   retryDelayMax: 300,
-  expireInSeconds: 900,
+  // Longer than the slowest chain of model calls that Settings allows (12 hours), because an expired job is
+  // run and paid for again. A worker that died is noticed by its heartbeat, not by this.
+  expireInSeconds: 24 * 3600,
   heartbeatSeconds: 60,
   deadLetter: QUEUES.workflowFailed,
 } satisfies Omit<Queue, 'name'>;

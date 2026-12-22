@@ -11,3 +11,72 @@ new class.
   reach the same rows. Postgres row triggers don't fire on `TRUNCATE`, including one that cascades through a foreign
   key. For every protected table, test UPDATE, DELETE and TRUNCATE, both as `rt_app` and as the owner. Found by the gate
   in the foundation branch (`apps/api/src/db/immutability.ts`).
+- **A copied setting that goes stale.** A row stores a copy of a setting when it is first created, and later code checks
+  the copy, so changing the setting has no effect. Check against the setting in use and keep the copy as a record only.
+  Found by the gate in the model layer branch (`reserve` in `apps/api/src/llm/budget.ts` checked the limit stored when
+  the month began).
+- **A detail matched only the way it is stored.** Redaction looks for the stored form of a contact detail, but resumes
+  write it differently: "DOE, JANE", a name without its accents or with a curly apostrophe, a national phone number with
+  its leading 0. Match on a folded copy of the text, and test the forms people and PDFs use. Found by the gate in the model layer branch
+  (`apps/api/src/llm/redact.ts`).
+- **A failed call charged wrongly.** Whether a failed model call costs money depends on how far it got: never connected or
+  refused with an HTTP error (nothing), answered but unusable (its real tokens), cut off or unknown (the reservation).
+  Check each case, an empty reply and an unreadable 200 included, and count everything the request sends, the schema
+  too. Found by the gate in the model layer branch (`apps/api/src/llm/run-task.ts`).
+- **An error that skips the fallback.** An outage is thrown past the code that would try the next model, or is classed as
+  permanent. Check that every passing failure, DNS lookups and empty replies included, reaches the chain. Found by the
+  gate in the model layer branch (`runEntry` in `apps/api/src/llm/run-task.ts`).
+- **One slot for something there can be several of.** A second approval overwrote the first, so the user was asked for the
+  two in turn forever. When a loop can ask for more than one, store them all. Found by the gate in the model layer branch
+  (`job_step`'s approved external model).
+- **An option a library drops without an error.** The OpenAI-compatible provider ignored the output schema and only warned,
+  and the Ollama one sent the token limits where Ollama doesn't read them.
+  Check in the library's source, or by looking at the request, that what is passed is really sent. Found by the gate in
+  the model layer branch (`apps/api/src/llm/providers.ts`).
+- **Cleanup only on the retry path.** Work left open by a dead worker was closed when the step was picked up again, but not
+  when it was given up on, cancelled, or belonged to no step. List every way the work can end and clean up in each.
+  Found by the gate in the model layer branch (`apps/api/src/jobs/workflow.service.ts`).
+- **A search loop that may not move on.** A loop continues from where the last match ended, and an odd match (here, a phone
+  number in full-width digits) ends where it began, so it never finishes. Make every pass advance by at least one. Found
+  by the gate in the model layer branch (`findPhones` in `apps/api/src/llm/redact.ts`).
+- **Locks taken in two orders.** Two transactions update the same two rows in opposite orders and deadlock when they
+  meet. In `apps/api/src/jobs/workflow.service.ts`, lock the run before its steps. Found by the gate in the model layer
+  branch.
+- **A regex that is slow on hostile text.** Postings and resumes are untrusted, and a pattern such as `x+@` or `x+$` takes
+  quadratic time on a long run that doesn't match, which blocks the whole process. A loop that searches the
+  rest of the text again for every match is as slow. Anchor the start, trim with a loop, read one match at a time, and
+  time it on 200,000 characters. Found by the gate in the model layer branch (`apps/api/src/llm/redact.ts`).
+- **Valid JSON that Postgres refuses.** `jsonb` takes neither NUL characters nor unpaired surrogates, so model output with
+  one fails when it is saved, after it was paid for. Check it with the schema. Found by the gate in the model layer branch
+  (`apps/api/src/llm/run-task.ts`).
+- **A fragment taken for the whole.** A lenient parser that fails on the full reply digs out a smaller valid piece, such as
+  an object nested in a truncated one, and that piece passes validation. Only accept a candidate that isn't inside a
+  broken one. Found by the gate in the model layer branch (`apps/api/src/llm/output.ts`).
+- **Replacing text that can't be put back.** Text is swapped for a placeholder and restored later, but the match took more
+  than the value (a slash after a URL), or the input already held the placeholder's own text, which then comes back as a
+  contact detail. Check that redacting and restoring gives back the same text, hostile input included. Found by the gate
+  in the model layer branch (`apps/api/src/llm/redact.ts`).
+- **Text the database refuses.** Postgres rejects NUL characters and unpaired surrogates in `jsonb`. A posting, a provider's
+  error or a model's reply that holds one makes the write that saves it fail, often after the call was paid for. Pass
+  outside text through `storableText` (`apps/api/src/db/storable.ts`) before it is stored. Found by the gate in the model
+  layer branch.
+- **Treating every script like Latin.** Stripping "accents" from all text turns a Korean syllable or a Japanese kana into
+  another letter, so different words compare equal. Strip marks only in scripts where they are optional, and test with a
+  word that differs by one mark. Found by the gate in the model layer branch (`apps/api/src/llm/redact.ts`).
+- **A deadline shorter than the work it covers.** A job expires while the longest work it may legitimately do is still
+  running, and is run and paid for again. Bound every part of the work in its schema, and test the deadline against the
+  product of those bounds. Look for limits nobody set, too: Node's `fetch` waits only 300 s for an answer. Found by the gate in the model layer branch (`apps/api/src/jobs/boss.ts`).
+- **A check on the first address only.** The configured URL is checked (local, allowed), and then the HTTP client follows a
+  redirect to one that isn't, with the request's body. Refuse redirects wherever the address matters. Found by Codex on
+  PR #3 (`apps/api/src/llm/providers.ts`).
+- **A lost worker that still writes.** A job is given to a second worker, but the first is slow, not dead, and its late
+  result passes a `status = 'running'` guard that the second one satisfies. Number the claims and guard every write with
+  the number. Found by Codex on PR #3 (`apps/api/src/jobs/workflow.service.ts`).
+- **Money held by nothing.** An amount is reserved in one transaction and the row that explains it is written in the next;
+  a crash in between leaves a hold no recovery can find. Write both in one transaction. Found by Codex on PR #3
+  (`apps/api/src/llm/run-task.ts`).
+- **Checked one lookup, connected with another.** A hostname is resolved and checked, then the HTTP client resolves it
+  again and may get a different address. Do the check inside the lookup that the connection uses. Found by Codex on PR #3
+  (`apps/api/src/llm/locality.ts`).
+- **A setting nothing reads.** A limit is validated, stored and shown, but no code enforces it. For every setting, test
+  what it changes. Found by Codex on PR #3 (`maxConcurrency`, now in `apps/api/src/llm/slots.ts`).

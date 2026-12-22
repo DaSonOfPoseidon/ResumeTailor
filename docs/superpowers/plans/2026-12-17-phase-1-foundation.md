@@ -300,7 +300,7 @@ it('GET /api/health/live returns 200 {status:"ok"}', async () => {
       - `status` enum: `pending|running|done|failed|awaiting_user|cancelled`
       - `input_hash text null`, `output zjsonb(z.unknown()) null`
       - `boss_job_id text null`
-      - `approved_external_model_config_id uuid null`
+      - `approved_external_model_config_ids uuid[] not null default '{}'`
       - `error zjsonb(StepError) null`
       - `started_at null`, `finished_at null`
       - unique (`workflow_run_id`, `idx`)
@@ -447,7 +447,7 @@ it('POST with matching token and APP_ORIGIN -> passes to handler', ...);
   - CLI `apps/api/src/db/migrate.ts`, which reads `MIGRATE_DATABASE_URL` (exposed as
     `npm run db:migrate`).
   - `QUEUES = { workflowAdvance: 'workflow.advance' } as const` and
-    `QUEUE_OPTIONS = { retryLimit: 3, retryBackoff: true, retryDelayMax: 300, expireInSeconds: 900, heartbeatSeconds: 60 }`.
+    `QUEUE_OPTIONS = { retryLimit: 3, retryBackoff: true, retryDelayMax: 300, expireInSeconds: 24 * 3600, heartbeatSeconds: 60 }`.
   - `createBoss(appUrl: string): PgBoss`, with `migrate: false`.
   - **Rule:** a later migration that deliberately rewrites rows in an immutable table must run
     `ALTER TABLE … DISABLE TRIGGER rt_immutable` and `ENABLE` again inside the same migration file. Put this
@@ -495,7 +495,7 @@ it('a table added later to IMMUTABLE_TABLES gets the trigger on the next runMigr
 **Interfaces:**
 - Consumes: `createBoss`, `QUEUES` and `QUEUE_OPTIONS` (Task 4), and `createDb` (Task 2).
 - Produces:
-  - `type StepContext = { runId: string; stepId: string; stepIdx: number; signal: AbortSignal; previous: Record<string, unknown>; approvedExternalModelConfigId: string | null; db: Db }`
+  - `type StepContext = { runId: string; stepId: string; stepIdx: number; signal: AbortSignal; previous: Record<string, unknown>; approvedExternalModelConfigIds: string[]; db: Db }`
   - `type StepHandler = (ctx: StepContext) => Promise<unknown>`. It returns the step output.
   - `registerWorkflow(kind: string, steps: { name: string; handler: StepHandler }[]): void`
   - The `WorkflowService` methods:
@@ -505,7 +505,7 @@ it('a table added later to IMMUTABLE_TABLES gets the trigger on the next runMigr
     - `cancelRun(runId: string): Promise<void>`. It marks the run and the pending or running steps
       `cancelled` and calls `boss.cancel(QUEUES.workflowAdvance, stepBossJobId)`.
     - `resumeRun(runId: string, opts?: { approveExternalModelConfigId?: string }): Promise<void>`. It applies
-      only when the run is `awaiting_user`. It sets the step's `approved_external_model_config_id` if given,
+      only when the run is `awaiting_user`. It adds to the step's `approved_external_model_config_ids` if given,
       sets the run back to `queued`, and enqueues the advance in the same transaction.
   - The worker `boss.work(QUEUES.workflowAdvance, handler)`. For each job, the handler:
     1. Loads the run, which must be `queued` or `running`, and takes the first step that isn't `done`.
@@ -582,7 +582,7 @@ it('startRun rolls back the job if the transaction fails', ...);     // throw af
       serialization of `buildPrompt.toString()`, and its sha256.
     - If the row exists **with a different sha**, it throws
       `Prompt for <task> changed without bumping promptVersion`.
-  - `runTask<I, O>(task: TaskDef<I, O>, input: I, opts: { stepId?: string; signal?: AbortSignal; bypassCache?: boolean; approvedExternalModelConfigId?: string | null; redaction?: ContactInfo | null }): Promise<{ output: z.infer<O>; cached: boolean; aiCallIds: string[] }>`
+  - `runTask<I, O>(task: TaskDef<I, O>, input: I, opts: { stepId?: string; signal?: AbortSignal; bypassCache?: boolean; approvedExternalModelConfigIds?: readonly string[]; redaction?: ContactInfo | null }): Promise<{ output: z.infer<O>; cached: boolean; aiCallIds: string[] }>`
   - The flow for each model attempt:
     1. Resolve the chain (Task 8). Phase 1 tests use the primary only.
     2. Look up the cache unless `bypassCache` is set.
@@ -732,7 +732,7 @@ it('markPossiblyBilled settles a started call at its reserved amount (reserved -
   - `runTask` walks the chain. It moves on to the next entry only after the current one fails with
     `transient` or runs out of malformed retries. A `permanent` error doesn't fall back.
   - When the **primary** is `local` and the next entry is `external`:
-    - If `opts.approvedExternalModelConfigId === next.config.id`, continue.
+    - If `opts.approvedExternalModelConfigIds` includes `next.config.id`, continue.
     - Otherwise throw `AwaitingUserError({ kind: 'external_fallback_approval', fromModelConfigId, toModelConfigId, preview })`.
       `preview` is the exact `{ system, prompt }` that would be sent, **after redaction** (Task 9).
   - Moves from local to local, or external to external, happen automatically, each logged at `warn` with
@@ -748,7 +748,7 @@ it('local primary fails -> external fallback is NEVER called without approval', 
   expect(external.doGenerate).not.toHaveBeenCalled();
 });
 it('the awaiting reason carries the redacted preview', ...);
-it('with approvedExternalModelConfigId the external fallback runs', ...);
+it('with its config approved, the external fallback runs', ...);
 it('end-to-end through the workflow: park -> resumeRun(approve) -> succeeds', ...);
 it('permanent error on primary does not fall back', ...);
 ```
