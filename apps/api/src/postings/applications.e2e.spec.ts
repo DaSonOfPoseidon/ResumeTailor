@@ -316,6 +316,9 @@ describe('applications', () => {
     const [pending] = await facts.history(factId!);
     await facts.decide(pending!.id, 'rejected');
     expect(questionOn(await detail(before.id), 'SQL').answer).toBeNull();
+    // a later version of the fact does not bring the rejected answer back
+    await facts.proposeRevision(factId!, claim('SQL'), { kind: 'manual' });
+    expect(questionOn(await detail(before.id), 'SQL').answer).toBeNull();
     await send(`gap-questions/${id}/answer`, answer).expect(204);
   });
 

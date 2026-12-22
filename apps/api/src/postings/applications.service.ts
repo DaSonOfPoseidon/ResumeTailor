@@ -466,7 +466,8 @@ export class ApplicationsService implements OnModuleInit {
   }
 
   // The questions in the order of the posting. An answer counts for the version of the fact that it was
-  // given with: no longer once that was rejected, the fact retired or a later version approved.
+  // given with: no longer once that was rejected, the fact retired or a later version approved, and not while
+  // the newest version is rejected and none is in use.
   private async questions(db: Db | Tx, applicationId: string) {
     const [row] = await db
       .select({ analysis: application.analysis })
@@ -488,15 +489,22 @@ export class ApplicationsService implements OnModuleInit {
       .leftJoin(factRevisionDecision, eq(factRevisionDecision.revisionId, factRevision.id))
       .where(inArray(factRevision.factId, factIds))
       .orderBy(factRevision.factId, desc(factRevision.number));
-    const rejected = new Set(
-      newest.filter(({ decision }) => decision === 'rejected').map(({ factId }) => factId),
-    );
     // an answer makes its fact, so the first version is the one the user answered with
     const firsts = await db
-      .select({ id: factRevision.id })
+      .select({
+        id: factRevision.id,
+        factId: factRevision.factId,
+        decision: factRevisionDecision.decision,
+      })
       .from(factRevision)
+      .leftJoin(factRevisionDecision, eq(factRevisionDecision.revisionId, factRevision.id))
       .where(and(inArray(factRevision.factId, factIds), eq(factRevision.number, 1)));
     const answeredWith = new Set(firsts.map(({ id }) => id));
+    const rejected = new Set(
+      [...newest, ...firsts]
+        .filter(({ decision }) => decision === 'rejected')
+        .map(({ factId }) => factId),
+    );
     return rows
       .map(({ gap_question: question, fact: shown }) => {
         const gone =
