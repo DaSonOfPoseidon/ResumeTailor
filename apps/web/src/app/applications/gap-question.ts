@@ -56,6 +56,9 @@ function starter(kind: AnswerKind): FactPayload {
   }
 }
 
+// the API keeps a name with each run of blanks as one space
+const nameKey = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase();
+
 type Draft = { answer: 'met' | 'partial'; payload: FactPayload; containerId: string | null };
 
 // One gap question and the answer to it. It keeps what was typed while the page around it loads again.
@@ -207,6 +210,7 @@ export class GapQuestion {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   private opener: HTMLElement | null = null;
+  private readonly added: ContainerResponse[] = [];
 
   protected readonly kinds = computed(
     (): AnswerKind[] => SHOWN_BY[this.requirement()] ?? ['skill_claim', 'accomplishment'],
@@ -279,14 +283,19 @@ export class GapQuestion {
     return this.send(async () => ({ answer, containerId: await this.schoolFor(school), payload }));
   }
 
+  // the listed school of that name, or a new one. The answer keeps the name that was typed, so another
+  // try after a correction looks again.
   private async schoolFor(name: string): Promise<string> {
-    const listed = this.containers().find(
-      (c) => c.kind === 'school' && c.name.toLowerCase() === name.toLowerCase(),
+    const listed = [...this.containers(), ...this.added].find(
+      (c) => c.kind === 'school' && nameKey(c.name) === nameKey(name),
     );
-    const id = listed?.id ?? (await this.factsApi.createContainer('school', name)).id;
-    // another try, after the answer was refused, uses the same school
-    this.draft.update((draft) => draft && { ...draft, containerId: id });
-    return id;
+    if (listed) {
+      return listed.id;
+    }
+    const school = await this.factsApi.createContainer('school', name);
+    // known here even when the list can't be loaded again
+    this.added.push(school);
+    return school.id;
   }
 
   private async send(request: () => Promise<GapAnswerRequest>): Promise<void> {
