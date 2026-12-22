@@ -1,9 +1,14 @@
-<nav>
+<nav aria-label="Main">
   <strong>ResumeTailor</strong>
-  <a routerLink="/settings/providers" routerLinkActive="active">Providers</a>
-  <a routerLink="/settings/models" routerLinkActive="active">Models</a>
-  <a routerLink="/settings/tasks" routerLinkActive="active">Tasks</a>
-  <a routerLink="/backups" routerLinkActive="active">Backups</a>
+  <a routerLink="/facts" routerLinkActive="active" ariaCurrentWhenActive="page">Your record</a>
+  <a routerLink="/import" routerLinkActive="active" ariaCurrentWhenActive="page">Import</a>
+  <span class="gap"></span>
+  <a routerLink="/settings/providers" routerLinkActive="active" ariaCurrentWhenActive="page"
+    >Providers</a
+  >
+  <a routerLink="/settings/models" routerLinkActive="active" ariaCurrentWhenActive="page">Models</a>
+  <a routerLink="/settings/tasks" routerLinkActive="active" ariaCurrentWhenActive="page">Tasks</a>
+  <a routerLink="/backups" routerLinkActive="active" ariaCurrentWhenActive="page">Backups</a>
 </nav>
 <main>
   <router-outlet />

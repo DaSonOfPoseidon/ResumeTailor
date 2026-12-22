@@ -1,0 +1,244 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import type { FactPayload, FactResponse, FactRevisionResponse } from '@resumetailor/shared';
+import { FactsPage } from './facts.page';
+
+const result = (text: string): FactPayload => ({
+  kind: 'accomplishment',
+  schemaVersion: 1,
+  text,
+  skills: ['TypeScript'],
+  period: null,
+  metrics: [
+    {
+      id: '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a01',
+      value: 30,
+      unit: '%',
+      direction: 'decrease',
+      subject: 'page load time',
+      period: null,
+      scope: null,
+    },
+  ],
+});
+const revision = (
+  id: string,
+  text: string,
+  status: FactRevisionResponse['status'],
+  number = 1,
+): FactRevisionResponse => ({
+  id,
+  number,
+  payload: result(text),
+  source: { kind: 'manual' },
+  status,
+  note: null,
+  createdAt: '2026-12-22T00:00:00Z',
+});
+const factOf = (
+  id: string,
+  newest: FactRevisionResponse,
+  current: FactRevisionResponse | null = null,
+  status: FactResponse['status'] = 'active',
+): FactResponse => ({ id, kind: 'accomplishment', containerId: 'job', status, current, newest });
+
+async function settle(fixture: ComponentFixture<unknown>): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve));
+  await fixture.whenStable();
+  fixture.detectChanges();
+}
+
+async function render(facts: FactResponse[]) {
+  TestBed.configureTestingModule({
+    providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+  });
+  const http = TestBed.inject(HttpTestingController);
+  const fixture = TestBed.createComponent(FactsPage);
+  fixture.detectChanges();
+  const answer = async (list = facts) => {
+    http
+      .expectOne('/api/facts')
+      .flush({ containers: [{ id: 'job', kind: 'job', name: 'Example Works' }], facts: list });
+    await settle(fixture);
+  };
+  await answer();
+  const root = fixture.nativeElement as HTMLElement;
+  const click = async (name: string, index = 0) => {
+    root.querySelectorAll<HTMLButtonElement>(`[data-test="${name}"]`)[index]!.click();
+    await settle(fixture);
+  };
+  const versions = () =>
+    Array.from(root.querySelectorAll('[data-test="version"]'), (version) => [
+      version.querySelector('.mark')!.textContent,
+      version.querySelector('.main')!.textContent,
+    ]);
+  return { fixture, http, root, answer, click, versions };
+}
+
+describe('FactsPage', () => {
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('shows the version in use and the changed one side by side', async () => {
+    const { versions, root } = await render([
+      factOf('f', revision('r2', 'New text', 'pending', 2), revision('r1', 'Old text', 'approved')),
+    ]);
+    expect(versions()).toEqual([
+      ['In use', 'Old text'],
+      ['Waiting', 'New text'],
+    ]);
+    expect(root.querySelector('[data-test="summary"]')!.textContent).toContain(
+      '1 in use, 1 waiting for you',
+    );
+    expect(root.querySelector('h2')!.textContent).toBe('Example Works');
+    expect(root.textContent).toContain('30% decrease in page load time');
+  });
+
+  it('approves the version that is shown, and loads the result', async () => {
+    const { http, click, answer, versions, fixture } = await render([
+      factOf('f', revision('r1', 'Text', 'pending')),
+    ]);
+    await click('approve');
+    // a second click while it is saved sends nothing
+    await click('approve');
+    const req = http.expectOne('/api/facts/revisions/r1/decision');
+    expect(req.request.body).toEqual({ decision: 'approved' });
+    req.flush(null);
+    await settle(fixture);
+    const approved = revision('r1', 'Text', 'approved');
+    await answer([factOf('f', approved, approved)]);
+    expect(versions()).toEqual([['In use', 'Text']]);
+  });
+
+  it('approves a whole group, and says where it stopped', async () => {
+    const { http, click, answer, root, fixture } = await render([
+      factOf('a', revision('r1', 'One', 'pending')),
+      factOf('b', revision('r2', 'Two', 'pending')),
+      factOf('c', revision('r3', 'Three', 'pending')),
+    ]);
+    await click('approve-all');
+    http.expectOne('/api/facts/revisions/r1/decision').flush(null);
+    await settle(fixture);
+    http
+      .expectOne('/api/facts/revisions/r2/decision')
+      .flush({ message: 'This fact was changed since' }, { status: 409, statusText: 'Conflict' });
+    await settle(fixture);
+    http.expectNone('/api/facts/revisions/r3/decision');
+    await answer();
+    expect(root.querySelector('[role="alert"]')!.textContent).toContain('changed since');
+  });
+
+  it('sends an edit with its numbers as fields, and keeps the form open when it is refused', async () => {
+    const { http, click, root, fixture, answer } = await render([
+      factOf('f', revision('r1', 'Text', 'pending')),
+    ]);
+    await click('edit');
+    const field = (name: string) => root.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+    const type = (name: string, value: string) => {
+      field(name).value = value;
+      field(name).dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const save = async () => {
+      root
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await settle(fixture);
+    };
+    type('text', 'Better text');
+    type('value', 'thirty');
+    await save();
+    expect(root.querySelector('[role="alert"]')!.textContent).toContain('as a number');
+
+    type('value', '35.5');
+    type('scope', 'the store');
+    type('skills', 'TypeScript, , SQL');
+    await save();
+    const refused = http.expectOne('/api/facts/f/revisions');
+    const payload = result('Better text') as Extract<FactPayload, { kind: 'accomplishment' }>;
+    expect(refused.request.body).toEqual({
+      basedOnRevisionId: 'r1',
+      payload: {
+        ...payload,
+        skills: ['TypeScript', 'SQL'],
+        metrics: [{ ...payload.metrics[0], value: 35.5, scope: 'the store' }],
+      },
+    });
+    refused.flush({ message: 'Too long' }, { status: 400, statusText: 'Bad Request' });
+    await settle(fixture);
+    expect(root.querySelector('[role="alert"]')!.textContent).toContain('Too long');
+    expect([field('text').value, field('value').value]).toEqual(['Better text', '35.5']);
+
+    await save();
+    http.expectOne('/api/facts/f/revisions').flush({ revisionId: 'r2' });
+    await settle(fixture);
+    await answer();
+    expect(root.querySelector('form')).toBeNull();
+  });
+
+  it('keeps what is typed while another fact is decided', async () => {
+    const facts = () => [
+      factOf('a', revision('r1', 'One', 'pending')),
+      factOf('b', revision('r2', 'Two', 'pending')),
+    ];
+    const { http, click, root, fixture, answer } = await render(facts());
+    await click('edit');
+    const value = () => root.querySelector<HTMLInputElement>('[name="value"]')!;
+    value().value = '77';
+    value().dispatchEvent(new Event('input', { bubbles: true }));
+    await settle(fixture);
+    // the first fact shows its form, so this is the button of the second
+    await click('approve');
+    http.expectOne('/api/facts/revisions/r2/decision').flush(null);
+    await settle(fixture);
+    await answer(facts());
+    expect(value().value).toBe('77');
+  });
+
+  it('goes back to the version in use once a change is rejected', async () => {
+    const { versions, click, root } = await render([
+      factOf(
+        'f',
+        revision('r2', 'New text', 'rejected', 2),
+        revision('r1', 'Old text', 'approved'),
+      ),
+    ]);
+    expect(versions()).toEqual([['In use', 'Old text']]);
+    await click('edit');
+    expect(root.querySelector<HTMLTextAreaElement>('[name="text"]')!.value).toBe('Old text');
+  });
+
+  it('hides what was rejected or retired until it is asked for', async () => {
+    const old = revision('r9', 'Retired one', 'approved');
+    const { root, versions, fixture } = await render([
+      factOf('a', revision('r1', 'Rejected one', 'rejected')),
+      factOf('b', old, old, 'retired'),
+    ]);
+    expect(versions()).toEqual([]);
+    const box = root.querySelector<HTMLInputElement>('input[name="all"]')!;
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    await settle(fixture);
+    expect(versions()).toEqual([
+      ['Rejected', 'Rejected one'],
+      ['Retired', 'Retired one'],
+    ]);
+    // a rejected fact can be edited again, a retired one can't
+    expect(root.querySelectorAll('[data-test="edit"]')).toHaveLength(1);
+  });
+
+  it('shows the history of a fact', async () => {
+    const current = revision('r2', 'Now', 'approved', 2);
+    const { http, click, root, fixture } = await render([factOf('f', current, current)]);
+    await click('history');
+    http.expectOne('/api/facts/f/revisions').flush([current, revision('r1', 'Before', 'rejected')]);
+    await settle(fixture);
+    const list = root.querySelector('[data-test="history-list"]')!.textContent!;
+    expect(list).toMatch(/Version 2, Approved\s+Now[^]*Version 1, Rejected\s+Before/);
+  });
+
+  it('leads to the import when there is nothing yet', async () => {
+    const { root } = await render([]);
+    expect(root.querySelector('a.button')!.getAttribute('href')).toBe('/import');
+  });
+});

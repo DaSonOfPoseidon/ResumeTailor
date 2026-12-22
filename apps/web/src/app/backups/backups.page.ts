@@ -1,10 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
-import {
-  errorText,
-  SettingsApi,
-  type BackupStatus,
-  type RunStatus,
-} from '../settings/settings-api';
+import { errorText } from '../shared/error-text';
+import { SettingsApi, type BackupStatus, type RunStatus } from '../settings/settings-api';
 
 @Component({
   selector: 'app-backups-page',

@@ -1,0 +1,187 @@
+import { Component, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import type { RunResponse, UploadResponse } from '@resumetailor/shared';
+import { map } from 'rxjs';
+import { errorText } from '../shared/error-text';
+import { RunStatus } from '../shared/run-status';
+import { FactsApi } from './facts-api';
+
+const LISTS = [
+  { key: 'emails', label: 'Emails' },
+  { key: 'phones', label: 'Phone numbers' },
+  { key: 'addressLines', label: 'Address' },
+  { key: 'urls', label: 'Profile links' },
+] as const;
+
+const linesOf = (text: string) =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+
+// Upload a resume, confirm the contact details, follow the import
+@Component({
+  selector: 'app-import-page',
+  imports: [RouterLink, RunStatus],
+  template: `
+    <h1>Import a resume</h1>
+    @if (error()) {
+      <p role="alert" class="error">{{ error() }}</p>
+    }
+    @if (runId(); as id) {
+      <app-run-status [runId]="id" (ended)="outcome.set($event)" />
+      @if (outcome() === 'succeeded') {
+        <p>Nothing is used until you approve it.</p>
+        <a routerLink="/facts" class="button primary" data-test="review">Review the facts</a>
+      } @else if (outcome()) {
+        <a routerLink="/import" class="button">Import a resume</a>
+      }
+    } @else if (uploaded(); as file) {
+      <form (submit)="start($event, file)">
+        <h2>Your contact details</h2>
+        <p class="note">
+          These are removed from the text before a model outside your network sees it. Check that
+          everything from your resume is here. Put each one on its own line.
+        </p>
+        <label>
+          Name
+          <input name="name" [value]="file.contact.name ?? ''" autocomplete="off" />
+        </label>
+        @for (list of lists; track list.key) {
+          <label>
+            {{ list.label }}
+            <textarea
+              [name]="list.key"
+              rows="2"
+              [value]="(file.contact[list.key] ?? []).join('\\n')"
+            ></textarea>
+          </label>
+        }
+        <details>
+          <summary>Show the text that was read from the file</summary>
+          <pre tabindex="0">{{ file.text }}</pre>
+        </details>
+        <label class="check">
+          <input
+            type="checkbox"
+            name="confirmed"
+            [checked]="confirmed()"
+            (change)="confirmed.set(box.checked)"
+            #box
+          />
+          These are all the contact details in my resume
+        </label>
+        <div class="actions">
+          <button type="submit" class="primary" [disabled]="!confirmed() || busy()">
+            Import resume
+          </button>
+          <button type="button" [disabled]="busy()" (click)="reset()">Choose another file</button>
+        </div>
+      </form>
+    } @else {
+      <p>
+        Its jobs, results, education and skills become separate facts. You review each one before it
+        is used in an application.
+      </p>
+      <label class="file">
+        PDF or Word document, up to 10 MB
+        <input
+          type="file"
+          name="file"
+          accept=".pdf,.docx"
+          [disabled]="busy()"
+          (change)="upload(picker)"
+          #picker
+        />
+      </label>
+      @if (busy()) {
+        <p role="status">Reading the file.</p>
+      }
+    }
+  `,
+  styles: `
+    :host {
+      display: block;
+      max-width: 42rem;
+    }
+    pre {
+      max-height: 20rem;
+      overflow: auto;
+      padding: var(--space-2);
+      background: var(--paper);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .file {
+      padding: var(--space-4) var(--space-3);
+      background: var(--paper);
+      border: 2px dashed var(--line);
+    }
+  `,
+})
+export class ImportPage {
+  private readonly api = inject(FactsApi);
+  private readonly router = inject(Router);
+
+  protected readonly lists = LISTS;
+  // in the address, so a reload goes on following the run
+  protected readonly runId = toSignal(
+    inject(ActivatedRoute).queryParamMap.pipe(map((params) => params.get('run'))),
+    { initialValue: null },
+  );
+  protected readonly uploaded = signal<UploadResponse | null>(null);
+  protected readonly confirmed = signal(false);
+  protected readonly busy = signal(false);
+  protected readonly outcome = signal<RunResponse['status'] | null>(null);
+  protected readonly error = signal<string | null>(null);
+
+  protected reset(): void {
+    this.uploaded.set(null);
+    this.confirmed.set(false);
+    this.error.set(null);
+  }
+
+  protected async upload(picker: HTMLInputElement): Promise<void> {
+    const file = picker.files?.[0];
+    if (!file) {
+      return;
+    }
+    this.reset();
+    this.busy.set(true);
+    try {
+      this.uploaded.set(await this.api.upload(file));
+    } catch (error) {
+      this.error.set(errorText(error));
+      // so that choosing the same file again is a change
+      picker.value = '';
+    }
+    this.busy.set(false);
+  }
+
+  protected async start(event: Event, file: UploadResponse): Promise<void> {
+    event.preventDefault();
+    if (!this.confirmed() || this.busy()) {
+      return;
+    }
+    const data = new FormData(event.target as HTMLFormElement);
+    const text = (name: string) => String(data.get(name) ?? '');
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      const { runId } = await this.api.startImport(file.fileId, {
+        name: text('name').trim(),
+        emails: linesOf(text('emails')),
+        phones: linesOf(text('phones')),
+        addressLines: linesOf(text('addressLines')),
+        urls: linesOf(text('urls')),
+      });
+      this.reset();
+      this.outcome.set(null);
+      await this.router.navigate(['/import'], { queryParams: { run: runId } });
+    } catch (error) {
+      this.error.set(errorText(error));
+    }
+    this.busy.set(false);
+  }
+}

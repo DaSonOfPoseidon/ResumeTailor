@@ -1,5 +1,6 @@
+import { errorText } from '../shared/error-text';
 import { HttpErrorResponse } from '@angular/common/http';
-import { errorText } from './settings-api';
+import {} from './settings-api';
 
 describe('errorText', () => {
   it.each([
