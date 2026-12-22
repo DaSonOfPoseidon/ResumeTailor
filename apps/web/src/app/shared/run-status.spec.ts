@@ -110,7 +110,8 @@ describe('RunStatus', () => {
     });
     http.expectOne('/api/runs/r').flush(waiting);
     await tick();
-    http.expectOne('/api/settings/models').flush(null, { status: 502, statusText: 'Bad gateway' });
+    // a list from before the model was added
+    http.expectOne('/api/settings/models').flush(models.slice(0, 1));
     await tick();
     expect(button('approve')!.disabled).toBe(true);
     expect(root.textContent).toContain('name could not be loaded');

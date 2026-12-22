@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type {
@@ -302,6 +303,12 @@ export class FactsPage {
     } catch (error) {
       // the form stays open with what was typed
       this.editError.set(errorText(error));
+      if (error instanceof HttpErrorResponse && error.status === 409) {
+        // shows the newer version above the form, so saving again is the user's choice
+        await this.load();
+        const newest = this.data()?.facts.find(({ id }) => id === edited.factId)?.newest;
+        this.editing.set({ ...edited, basedOn: newest?.id ?? edited.basedOn });
+      }
     }
     this.busy.set(false);
   }

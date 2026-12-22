@@ -195,6 +195,39 @@ describe('FactsPage', () => {
     expect(value().value).toBe('77');
   });
 
+  it('saves over the newer version once it was shown, with what was typed', async () => {
+    const { http, click, root, fixture, answer, versions } = await render([
+      factOf('f', revision('r1', 'Text', 'pending')),
+    ]);
+    await click('edit');
+    const text = () => root.querySelector<HTMLTextAreaElement>('[name="text"]')!;
+    const save = async () => {
+      root
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await settle(fixture);
+    };
+    text().value = 'Mine';
+    await save();
+    http
+      .expectOne('/api/facts/f/revisions')
+      .flush({ message: 'Changed since you opened it' }, { status: 409, statusText: 'Conflict' });
+    await settle(fixture);
+    await answer([factOf('f', revision('r2', 'Theirs', 'pending', 2))]);
+    expect(versions()).toEqual([['Waiting', 'Theirs']]);
+    expect(text().value).toBe('Mine');
+    expect(root.querySelector('[role="alert"]')!.textContent).toContain('Changed since');
+    await save();
+    const again = http.expectOne('/api/facts/f/revisions');
+    expect(again.request.body).toMatchObject({
+      basedOnRevisionId: 'r2',
+      payload: { text: 'Mine' },
+    });
+    again.flush({ revisionId: 'r3' });
+    await settle(fixture);
+    await answer();
+  });
+
   it('goes back to the version in use once a change is rejected', async () => {
     const { versions, click, root } = await render([
       factOf(

@@ -21,6 +21,8 @@ const REGIONS = new Set(
     'OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR AB BC MB NB NL NS NT NU ON PE QC SK YT UK US'
   ).split(' '),
 );
+// Letters after a name that look like a region
+const CREDENTIALS = new Set('RN NP MD PA JD DO PE BA BS MA MS'.split(' '));
 const STREET =
   /^\d{1,6}\s+\S.{1,60}\b(?:street|st|avenue|ave|road|rd|lane|ln|drive|dr|boulevard|blvd|court|ct|way|place|pl)\b\.?/i;
 const HEADINGS = new Set(['resume', 'résumé', 'curriculum vitae', 'cv', 'contact', 'summary']);
@@ -48,6 +50,12 @@ function isAddress(part: string): boolean {
   return isPlace || STREET.test(part);
 }
 
+// "Robin Sample, MD"
+function hasCredentials(part: string): boolean {
+  const [, before, letters] = ADDRESS.exec(part) ?? [];
+  return CREDENTIALS.has(letters ?? '') && /^\S+\s+[^,]+,\s*$/.test(before ?? '');
+}
+
 // A guess at the contact details, for the user to correct before anything is sent to a model
 export function detectContact(text: string): ContactInfo {
   const lines = text
@@ -64,20 +72,17 @@ export function detectContact(text: string): ContactInfo {
       ),
     ),
   );
-  // a resume starts with the name, so "Robin Sample, MD" is one there and a place further down
-  const [first, ...others] = lines
-    .filter((line) => !HEADINGS.has(line.toLowerCase()))
+  const name = lines
     .slice(0, 5)
-    .map((line) => line.split(SEPARATOR)[0]!);
-  const name = [
-    ...(first === undefined ? [] : [first]),
-    ...others.filter((part) => !isAddress(part)),
-  ].find(isName);
+    .map((line) => line.split(SEPARATOR)[0]!)
+    .find((part) => isName(part) && (!isAddress(part) || hasCredentials(part)));
+  // a name whose letters are a region too stays in both lists, because it could be the place
+  const isOnlyName = (part: string) => part === name && !REGIONS.has(part.slice(-2));
   const addressLines = unique(
     lines
       .flatMap((line) => line.split(SEPARATOR))
       .map((part) => part.trim())
-      .filter((part) => part !== name && isAddress(part)),
+      .filter((part) => isAddress(part) && !isOnlyName(part)),
   );
   return {
     ...(name !== undefined && { name }),

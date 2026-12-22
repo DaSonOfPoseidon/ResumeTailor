@@ -33,15 +33,22 @@ describe('detectContact', () => {
   });
 
   it.each([
-    ['Robin Sample, RN', []],
-    // a state's letters too, but the first line is the name
-    ['Robin Sample, MD', ['Springfield, MA']],
-  ])('takes the credentials in "%s" for no address', (first, addressLines) => {
-    const place = addressLines[0] ?? 'Nurse';
-    expect(detectContact(`Resume\n${first}\n${place}`)).toMatchObject({
-      name: first,
-      addressLines,
-    });
+    ['Robin Sample, RN\nRegistered Nurse', 'Robin Sample, RN', []],
+    // a state's letters too, so it is offered as both
+    [
+      'Robin Sample, MD\nSpringfield, MA',
+      'Robin Sample, MD',
+      ['Robin Sample, MD', 'Springfield, MA'],
+    ],
+    ['Springfield, IL\nRobin Sample', 'Robin Sample', ['Springfield, IL']],
+    ['Des Moines, IA\nRobin Sample', 'Robin Sample', ['Des Moines, IA']],
+    [
+      '12 Example Street, Springfield, IL\nRobin Sample',
+      'Robin Sample',
+      ['12 Example Street, Springfield, IL'],
+    ],
+  ])('tells the name from the place in "%s"', (top, name, addressLines) => {
+    expect(detectContact(`Resume\n${top}`)).toMatchObject({ name, addressLines });
   });
 
   it.each([

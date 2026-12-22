@@ -19,6 +19,16 @@ const POLL_MS = 1_500;
 const ENDED: readonly RunResponse['status'][] = ['succeeded', 'failed', 'cancelled'];
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`;
 
+// The models that a question names
+function modelIds(reason: AwaitingUserReason | null): string[] {
+  if (reason === null || reason.kind === 'permanent_error') {
+    return [];
+  }
+  return reason.kind === 'external_fallback_approval'
+    ? [reason.fromModelConfigId, reason.toModelConfigId]
+    : [reason.modelConfigId];
+}
+
 // Follows a workflow run until it ends, and asks the user what the run waits for
 @Component({
   selector: 'app-run-status',
@@ -207,7 +217,7 @@ export class RunStatus {
       }
       this.error.set(null);
       if (run.status === 'awaiting_user') {
-        await this.loadLabels();
+        await this.loadLabels(run.awaiting);
         if (turn !== this.turn) {
           return;
         }
@@ -231,8 +241,9 @@ export class RunStatus {
   }
 
   // The names are a help, so the question is shown without them if they can't be loaded
-  private async loadLabels(): Promise<void> {
-    if (Object.keys(this.labels()).length > 0) {
+  private async loadLabels(reason: AwaitingUserReason | null): Promise<void> {
+    const needed = modelIds(reason);
+    if (needed.every((id) => this.labels()[id] !== undefined)) {
       return;
     }
     try {
@@ -241,7 +252,7 @@ export class RunStatus {
         Object.fromEntries(models.map((m) => [m.id, `${m.label} (${m.providerName})`])),
       );
     } catch {
-      this.labels.set({});
+      // asked again with the next poll
     }
   }
 }
