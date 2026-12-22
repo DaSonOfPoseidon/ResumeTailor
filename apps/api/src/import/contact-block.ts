@@ -22,14 +22,9 @@ const REGIONS = new Set(
     'OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR AB BC MB NB NL NS NT NU ON PE QC SK YT UK US'
   ).split(' '),
 );
-// Countries written after a region, as in "Melbourne, Victoria, AU". One whose letters are a skill or a
-// credential too (AI, CI, ML, PT) is left out.
-const COUNTRIES = new Set(
-  (
-    'AE AR AT AU BE BR CH CL CN CO CZ DK EG ES FI FR GR HK HU ID IE IL IN IT JP KE KR MX MY NG NL NO NZ PH PL ' +
-    'RO SA SE SG TH TR TW UA VN ZA'
-  ).split(' '),
-);
+// Countries written after a region, as in "Melbourne, Victoria, AU". Only some whose letters seldom stand for a
+// skill or a credential are listed: not IT, SE or AE.
+const COUNTRIES = new Set('AU BR CH DK FR HK JP KR NZ SG ZA'.split(' '));
 const STREET =
   /^\d{1,6}\s+\S.{1,60}\b(?:street|st|avenue|ave|road|rd|lane|ln|drive|dr|boulevard|blvd|court|ct|way|place|pl)\b\.?/i;
 const HEADINGS = new Set(['resume', 'résumé', 'curriculum vitae', 'cv', 'contact', 'summary']);
