@@ -1,0 +1,50 @@
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import {
+  CreateApplicationRequest,
+  GapAnswerRequest,
+  type ApplicationResponse,
+  type ApplicationStartedResponse,
+  type ApplicationSummary,
+  type RunStartedResponse,
+} from '@resumetailor/shared';
+import { parseBody } from '../common/parse-body.js';
+import { ApplicationsService } from './applications.service.js';
+
+// Every route here is behind the global AccessGuard
+@Controller()
+export class ApplicationsController {
+  constructor(private readonly applications: ApplicationsService) {}
+
+  @Get('applications')
+  list(): Promise<ApplicationSummary[]> {
+    return this.applications.list();
+  }
+
+  @Post('applications')
+  create(@Body() body: unknown): Promise<ApplicationStartedResponse> {
+    const { text, url } = parseBody(CreateApplicationRequest, body);
+    return this.applications.create(text, url);
+  }
+
+  @Get('applications/:id')
+  get(@Param('id', ParseUUIDPipe) id: string): Promise<ApplicationResponse> {
+    return this.applications.get(id);
+  }
+
+  @Post('applications/:id/analyze')
+  async analyze(@Param('id', ParseUUIDPipe) id: string): Promise<RunStartedResponse> {
+    return { runId: await this.applications.analyze(id) };
+  }
+
+  @Post('applications/:id/score')
+  @HttpCode(204)
+  score(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.applications.score(id);
+  }
+
+  @Post('gap-questions/:id/answer')
+  @HttpCode(204)
+  answer(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown): Promise<void> {
+    return this.applications.answer(id, parseBody(GapAnswerRequest, body));
+  }
+}

@@ -5,9 +5,18 @@ import * as facts from './schema/facts.js';
 import * as files from './schema/files.js';
 import * as llm from './schema/llm.js';
 import * as models from './schema/models.js';
+import * as postings from './schema/postings.js';
 import * as workflow from './schema/workflow.js';
 
-export const schema = { ...models, ...llm, ...workflow, ...backup, ...facts, ...files };
+export const schema = {
+  ...models,
+  ...llm,
+  ...workflow,
+  ...backup,
+  ...facts,
+  ...files,
+  ...postings,
+};
 export type Db = NodePgDatabase<typeof schema>;
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 

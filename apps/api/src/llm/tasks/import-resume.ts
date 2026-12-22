@@ -11,28 +11,7 @@ import {
 } from '@resumetailor/shared';
 import { z } from 'zod';
 import { defineTask } from '../tasks.js';
-
-// The schema a model has to follow. It uses only what every provider's structured output takes: limits are
-// refinements, and "not stated" is an empty string and not null, because Anthropic allows no more than 16
-// parameters with a union type. `orNull` turns it into the null that facts use.
-export const orNull = (value: string): string | null => (value === '' ? null : value);
-
-const list = <S extends z.ZodType>(item: S, max: number) =>
-  z
-    .array(item)
-    .refine((items) => items.length <= max, { message: `must have at most ${max} items` });
-
-// A text that may be empty, and otherwise follows the rules of the fact's own field
-const orEmpty = (field: z.ZodType) =>
-  z
-    .string()
-    .overwrite((value) => value.replace(/\s+/g, ' ').trim())
-    .superRefine((value, ctx) => {
-      const result = value === '' ? undefined : field.safeParse(value);
-      if (result?.success === false) {
-        ctx.addIssue({ code: 'custom', message: result.error.issues[0]!.message });
-      }
-    });
+import { list, orEmpty, orNull } from './fields.js';
 
 const StatedPeriod = z.object({ start: z.string(), end: z.string() }).superRefine((value, ctx) => {
   const result = Period.safeParse({ start: orNull(value.start), end: orNull(value.end) });

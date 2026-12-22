@@ -25,7 +25,8 @@ import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
 import { PermanentTaskError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
-import { type ImportedResume, importResumeTask, orNull } from '../llm/tasks/import-resume.js';
+import { orNull } from '../llm/tasks/fields.js';
+import { type ImportedResume, importResumeTask } from '../llm/tasks/import-resume.js';
 import { detectContact } from './contact-block.js';
 import { extractText, MIME, UnreadableFileError } from './upload.js';
 

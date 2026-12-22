@@ -99,7 +99,7 @@ function readHtml(html: string): { text: string; hidden: string } {
 }
 
 // Format characters, which include zero-width ones, and other letters that show nothing
-const INVISIBLE = /[\p{Cf}\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0]/gu;
+const INVISIBLE = /\u034f|\u17b4|\u17b5|[\p{Cf}\u115f\u1160\u2800\u3164\uffa0]/gu;
 
 const tidy = (text: string) =>
   storableText(text)
