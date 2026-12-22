@@ -4,6 +4,7 @@ import {
   type Requirement,
   type RequirementGroup,
 } from '@resumetailor/shared';
+import { UNSPACED } from '../common/unspaced.js';
 import { type SkillEntry, termIndex } from '../scoring/terms.js';
 
 // Quotes are compared without case, spacing and the kind of quotation marks and dashes
@@ -16,7 +17,9 @@ const comparable = (text: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-const isWordPart = (char: string | undefined) => char !== undefined && /[\p{L}\p{N}]/u.test(char);
+// A letter or digit that a space would separate from the next word
+const isWordPart = (char: string | undefined) =>
+  char !== undefined && /[\p{L}\p{N}]/u.test(char) && !UNSPACED.test(char);
 
 // Whether the text holds the quote as whole words, so "Go" is not found in "Google"
 function contains(text: string, quote: string): boolean {

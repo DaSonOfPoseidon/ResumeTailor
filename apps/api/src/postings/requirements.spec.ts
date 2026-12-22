@@ -71,6 +71,14 @@ describe('checkQuotes', () => {
     ['Go', 'We use Google and Go.', 1],
     ['C++', 'C++, C#', 1],
     ['a team', 'be a\nteam lead', 1],
+    ['Java', 'We use JavaScript', 0],
+    // no spaces between the words, or particles written onto them
+    ['熟悉数据库', '要求熟悉数据库设计。', 1],
+    ['開発経験', 'サーバーの開発経験が必要です', 1],
+    ['พัฒนา', 'งานพัฒนาระบบ', 1],
+    ['자바 개발 경험', '자바 개발 경험이 있는 분', 1],
+    ['Java', 'Javaの経験', 1],
+    ['云计算经验', '要求熟悉数据库设计。', 0],
   ])('looks for whole words: "%s" in "%s"', (quote, text, found) => {
     expect(checkQuotes(analysis(group('all_of', item(quote))), text).groups).toHaveLength(found);
   });

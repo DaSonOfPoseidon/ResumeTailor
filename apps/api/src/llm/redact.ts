@@ -1,5 +1,6 @@
 import type { ContactInfo } from '@resumetailor/shared';
 import { parsePhoneNumberFromString, searchPhoneNumbersInText } from 'libphonenumber-js';
+import { UNSPACED } from '../common/unspaced.js';
 
 // placeholder -> the original value
 export type ContactMap = Record<string, string>;
@@ -64,10 +65,6 @@ const PLACEHOLDER = /\[\[CONTACT_[A-Z]+(?:_[A-Z]+)*(?:_\d+)?\]\]/gi;
 const NAME_SUFFIXES = new Set(['phd', 'mba', 'cpa', 'pmp', 'esq', 'jr', 'sr', 'ii', 'iii', 'iv']);
 // shortest name part that marks a URL as the applicant's: shorter ones ("Li") appear in too many hosts
 const MIN_URL_NAME_PART = 3;
-// Scripts that put no spaces between words (or, in Korean, write particles onto a name): a name there may
-// touch other letters
-const UNSPACED =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 const ALNUM = /[\p{L}\p{Nd}]/u;
 
 // Characters that Unicode doesn't take apart into a plain one, but that people and PDFs use for one another
