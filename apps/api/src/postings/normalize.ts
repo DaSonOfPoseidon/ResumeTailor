@@ -62,6 +62,7 @@ function readHtml(html: string): { text: string; hidden: string } {
   let text = '';
   let hidden = '';
   const states: State[] = ['shown'];
+  let preformatted = 0;
   const breakLine = (name: string) => {
     if (!INLINE.has(name)) {
       text += '\n';
@@ -72,10 +73,12 @@ function readHtml(html: string): { text: string; hidden: string } {
     onopentag(name, attributes) {
       breakLine(name);
       states.push(stateOf(name, attributes, states.at(-1)!));
+      preformatted += name === 'pre' ? 1 : 0;
     },
     ontext(data) {
-      // a line break in the source is no line break on the page
-      const shown = data.replace(INVISIBLE, '').replace(/\s+/g, ' ');
+      // a line break in the source is no line break on the page, except in preformatted text
+      const clean = data.replace(INVISIBLE, '');
+      const shown = preformatted > 0 ? clean : clean.replace(/\s+/g, ' ');
       const state = states.at(-1)!;
       if (state === 'shown') {
         text += shown;
@@ -85,6 +88,7 @@ function readHtml(html: string): { text: string; hidden: string } {
     },
     onclosetag(name) {
       states.pop();
+      preformatted -= name === 'pre' ? 1 : 0;
       breakLine(name);
     },
   });

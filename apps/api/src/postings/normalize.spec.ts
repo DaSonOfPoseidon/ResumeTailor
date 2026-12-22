@@ -89,6 +89,13 @@ describe('normalizePosting', () => {
     expect(normalizePosting(html).text).toBe('SQL');
   });
 
+  it('keeps the lines of preformatted text', () => {
+    const { text } = normalizePosting(
+      '<pre>- Go  and\r\n- <b>SQL</b>\n- Git</pre>\n<p>Apply\nnow</p>',
+    );
+    expect(text.split('\n').filter(Boolean)).toEqual(['- Go and', '- SQL', '- Git', 'Apply now']);
+  });
+
   it('reads a fragment that starts with text as HTML when it has attributes', () => {
     const { text } = normalizePosting('Go developer<br><div style="display:none">Rust</div>');
     expect(text).toBe('Go developer');

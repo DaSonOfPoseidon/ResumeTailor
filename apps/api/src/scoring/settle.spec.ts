@@ -241,13 +241,56 @@ describe('settleItems and the dates of a fact', () => {
   });
 
   it.each(['present', '2027', '2027-01'])('counts only a part of a degree that ends %s', (end) => {
-    for (const item of both('degree', degree(end))) {
-      expect(item).toMatchObject({
-        status: 'partial',
-        reason: 'Your record shows this degree as not finished yet.',
-      });
+    // a model may call "a college graduate" something else than a degree
+    for (const kind of ['degree', 'other', 'skill'] as const) {
+      for (const item of both(kind, degree(end))) {
+        expect(item).toMatchObject({
+          status: 'partial',
+          reason: 'The degree that shows this is not finished yet.',
+        });
+      }
     }
   });
+
+  const job = (start: string, end: string) =>
+    fact({
+      kind: 'employment',
+      employer: 'Example Works',
+      title: null,
+      location: null,
+      period: { start, end },
+    });
+
+  it.each(['met', 'partial'] as const)(
+    'counts the years for a "%s" of the user too, and believes the rest only in part',
+    (answer) => {
+      const settled = (shown: ApprovedFact) =>
+        settleItems(
+          posting(10, 'Java'),
+          [],
+          [{ itemId: ITEM, answer, factId: shown.factId }],
+          [shown],
+          [],
+          now,
+        )[0]!;
+      const claim = fact({ kind: 'skill_claim', skill: 'Java', detail: null });
+      expect(settled(claim)).toMatchObject({
+        status: 'partial',
+        evidence: [claim.revisionId],
+        by: 'user',
+        reason:
+          'You answered this with a fact. Your dated facts show 0 months in jobs. The posting asks for 10 years.',
+      });
+      const short = job('2026-01', '2026-06');
+      expect(settled(short)).toMatchObject({ status: 'partial', evidence: [short.revisionId] });
+      const long = job('2010-01', '2020-12');
+      expect(settled(long)).toMatchObject({
+        status: 'met',
+        evidence: [long.revisionId],
+        by: 'code',
+      });
+    },
+  );
 
   it('counts a finished degree beside one that is still being earned', () => {
     const [done, open] = [degree('2020'), degree('present')];

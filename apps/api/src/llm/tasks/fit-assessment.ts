@@ -26,13 +26,14 @@ export type FitInput = {
   facts: { ref: string; group: string | null; payload: FactPayload }[];
 };
 
-// without what only the app's records need
+// Without what only the app's records need. Posting text in one block must not look like the start of the
+// other, so no tag stays in the data; JSON reads the escape as the same character.
 const lines = (items: readonly object[]) =>
   items
     .map((item) =>
       JSON.stringify(item, (key, value: unknown) =>
         key === 'id' || key === 'schemaVersion' ? undefined : value,
-      ),
+      ).replaceAll('<', '\\u003c'),
     )
     .join('\n');
 

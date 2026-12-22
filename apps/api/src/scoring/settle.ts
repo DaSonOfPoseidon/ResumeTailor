@@ -68,17 +68,26 @@ export function settleItems(
     facts.filter(({ payload }) => isUnfinished(payload, today)).map(({ revisionId }) => revisionId),
   );
 
-  // A degree that is not finished shows only a part of what was asked for
-  const capped = (item: Requirement, settled: ItemAssessment): ItemAssessment =>
-    item.kind === 'degree' &&
-    settled.status === 'met' &&
-    settled.evidence.every((id) => unfinished.has(id))
-      ? {
-          ...settled,
-          status: 'partial',
-          reason: 'Your record shows this degree as not finished yet.',
-        }
+  // A degree that is not finished shows only a part of what was asked for, whatever that was called
+  const capped = (settled: ItemAssessment): ItemAssessment =>
+    settled.status === 'met' && settled.evidence.every((id) => unfinished.has(id))
+      ? { ...settled, status: 'partial', reason: 'The degree that shows this is not finished yet.' }
       : settled;
+
+  // Years are counted from dated work, and nobody's word replaces that
+  const countYears = (item: Requirement, minYears: number, cited: string[]): ItemAssessment => {
+    const backing = new Set([...cited, ...backingSkill(facts, item.term, skills)]);
+    const found = monthsBackedBy(facts, backing, now);
+    const other =
+      found.total > found.professional ? `, and ${yearsText(found.total)} with projects` : '';
+    return {
+      itemId: item.id,
+      status: found.professional >= minYears * 12 ? 'met' : 'unknown',
+      evidence: found.evidence,
+      reason: `Your dated facts show ${yearsText(found.professional)} in jobs${other}. The posting asks for ${yearsText(Math.round(minYears * 12))}.`,
+      by: 'code',
+    };
+  };
 
   const settle = (item: Requirement): ItemAssessment => {
     // its quote is not in the posting, so it may be invented: it keeps a choice open, and
@@ -103,15 +112,6 @@ export function settleItems(
       };
     }
     const shown = answer?.factId ? revisionOf.get(answer.factId) : undefined;
-    if (answer && shown !== undefined) {
-      return {
-        itemId: item.id,
-        status: answer.answer as 'met' | 'partial',
-        evidence: [shown],
-        reason: 'You answered this with a fact.',
-        by: 'user',
-      };
-    }
     const said = fromModel.find(({ itemId }) => itemId === item.id);
     const evidence = [
       ...new Set(said === undefined || said.status === 'unknown' ? [] : said.evidence),
@@ -119,18 +119,25 @@ export function settleItems(
       const kind = kindOf.get(id);
       return kind !== undefined && canShow(item.kind, kind);
     });
-    if (item.minYears !== null) {
-      const backing = new Set([...evidence, ...backingSkill(facts, item.term, skills)]);
-      const found = monthsBackedBy(facts, backing, now);
-      const other =
-        found.total > found.professional ? `, and ${yearsText(found.total)} with projects` : '';
+    const counted =
+      item.minYears === null
+        ? undefined
+        : countYears(item, item.minYears, shown === undefined ? evidence : [shown, ...evidence]);
+    if (answer && shown !== undefined) {
+      if (counted?.status === 'met') {
+        return counted;
+      }
+      // the user's word is enough for a part of the years that no dates show
       return {
         itemId: item.id,
-        status: found.professional >= item.minYears * 12 ? 'met' : 'unknown',
-        evidence: found.evidence,
-        reason: `Your dated facts show ${yearsText(found.professional)} in jobs${other}. The posting asks for ${yearsText(Math.round(item.minYears * 12))}.`,
-        by: 'code',
+        status: counted ? 'partial' : (answer.answer as 'met' | 'partial'),
+        evidence: [...new Set([shown, ...(counted?.evidence ?? [])])],
+        reason: ['You answered this with a fact.', counted?.reason].filter(Boolean).join(' '),
+        by: 'user',
       };
+    }
+    if (counted) {
+      return counted;
     }
     const holds = (said?.status === 'met' || said?.status === 'partial') && evidence.length > 0;
     return {
@@ -141,5 +148,5 @@ export function settleItems(
       by: 'model',
     };
   };
-  return analysis.groups.flatMap(({ items }) => items.map((item) => capped(item, settle(item))));
+  return analysis.groups.flatMap(({ items }) => items.map((item) => capped(settle(item))));
 }

@@ -55,12 +55,17 @@ export function checkQuotes(analysis: PostingAnalysis, postingText: string): Pos
   return { ...analysis, groups: groups.filter(({ items }) => items.length > 0), dropped };
 }
 
-const merge = (a: Requirement, b: Requirement): Requirement => ({
-  ...a,
-  importance: [a, b].some(({ importance }) => importance === 'required') ? 'required' : 'preferred',
-  hard: a.hard || b.hard,
-  sourceQuotes: [...new Set([...a.sourceQuotes, ...b.sourceQuotes])].slice(0, MAX_SOURCE_QUOTES),
-});
+function merge(a: Requirement, b: Requirement): Requirement {
+  // what a side without a quote says about itself counts for nothing beside one with a quote
+  const quoted = [a, b].filter(({ sourceQuotes }) => sourceQuotes.length > 0);
+  const said = quoted.length > 0 ? quoted : [a, b];
+  return {
+    ...a,
+    importance: said.some(({ importance }) => importance === 'required') ? 'required' : 'preferred',
+    hard: said.some(({ hard }) => hard),
+    sourceQuotes: [...new Set([...a.sourceQuotes, ...b.sourceQuotes])].slice(0, MAX_SOURCE_QUOTES),
+  };
+}
 
 // Merges what the posting asks for more than once. The strongest importance wins, and all quotes are kept.
 // Other years are another requirement: "3 years, 5 preferred" are two.

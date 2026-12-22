@@ -152,7 +152,8 @@ new class.
   requirement, and not only that it exists. Found by the gate on the scoring (`apps/api/src/scoring/settle.ts`).
 - **A fact that doesn't hold now.** An expired certification still showed a certification requirement as met: only its
   kind was checked. A fact with dates can be over or not yet true; compare them with `now` in code, on every path that
-  accepts it as evidence. Found by the gate on the scoring (`apps/api/src/scoring/settle.ts`).
+  accepts it as evidence, the user's own answer included, and for every kind of requirement that it can show. Found by the
+  gate on the scoring (`apps/api/src/scoring/settle.ts`).
 - **A choice that lost a side.** A check dropped one alternative of "A or B", and the other one became a strict
   requirement. When a part is removed from a group, test what the group then means. A part that stays unverified gets no
   credit, and the user is not told that the source says it. Found by the gate on the quote check

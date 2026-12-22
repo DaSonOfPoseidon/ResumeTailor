@@ -109,6 +109,22 @@ describe('dedupeRequirements', () => {
     expect(merged.groups[1]!.items[1]!.hard).toBe(true);
   });
 
+  it('takes no importance or hardness from a side without a quote', () => {
+    const unquoted = item('Java', { hard: true, sourceQuotes: [] });
+    for (const items of [
+      [item('Java', { importance: 'preferred' }), unquoted],
+      [unquoted, item('Java', { importance: 'preferred' })],
+    ]) {
+      const merged = dedupeRequirements(analysis(group('any_of', ...items, item('C#'))), skills)
+        .groups[0]!.items[0]!;
+      expect(merged).toMatchObject({
+        importance: 'preferred',
+        hard: false,
+        sourceQuotes: ['Java'],
+      });
+    }
+  });
+
   it('keeps other kinds and other years apart', () => {
     const years = (minYears: number, importance: 'required' | 'preferred') =>
       group('all_of', item('Go', { kind: 'years', minYears, importance }));

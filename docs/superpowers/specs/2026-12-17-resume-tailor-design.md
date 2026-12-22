@@ -289,7 +289,7 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
   - Code checks the dates of the evidence. A certification that is not issued yet, or may have expired (a year
-    alone counts as its January), is no evidence. A degree still being earned counts as `partial` at most.
+    alone counts as its January), is no evidence. What only a degree still being earned shows is `partial` at most.
   - `not_met_confirmed` is set **only** by the user's gap answer or a contradiction code can see (for
     example, the recorded degree level is lower). The AI can never label something a confirmed deficiency.
 - **Skill-specific experience:** the date ranges of employment and projects whose revisions back the skill
@@ -297,6 +297,8 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   reported separately.
   - Because these years are a lower bound, a shortfall gives `unknown` plus a gap question, not a confirmed
     deficiency.
+  - An answer to that question is counted the same way. With too few dated years it gives `partial`, never
+    `met`.
 - **Three separate outputs:**
   - **Eligibility:** eligible, ineligible or unconfirmed, from the hard eligibility and credential
     requirements against `eligibility` facts. It is not a number.
