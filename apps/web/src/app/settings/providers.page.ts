@@ -71,16 +71,17 @@ import {
       </label>
       <p data-test="ollama-hint" class="note">
         For Ollama, enter the host URL without a path, for example http://host.docker.internal:11434
-        (the app adds /api itself). A local provider's host may not resolve to a public address.
+        (the app adds /api itself). For an OpenAI-compatible server include its path, usually /v1. A
+        local provider's host may not resolve to a public address.
       </p>
       <label>
         API key variable
         <input name="apiKeyEnv" placeholder="OPENAI_API_KEY or RT_PROVIDER_KEY_..." />
       </label>
-      <p class="note">
-        Only the name of an environment variable is stored, never the key. Use one of the standard
-        provider variables or a name starting with RT_PROVIDER_KEY_, and set it in the server's
-        .env.
+      <p data-test="key-hint" class="note">
+        Only the name of an environment variable is stored, never the key. Set the standard provider
+        variables on the server in .env, and any other, whose name must start with RT_PROVIDER_KEY_,
+        in providers.env. Then run docker compose up -d web there.
       </p>
       <button type="submit">Add provider</button>
     </form>

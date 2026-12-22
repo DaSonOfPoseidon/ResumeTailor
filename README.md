@@ -14,6 +14,42 @@ document has to trace back to a fact you approved.
 
 It can use local or paid AI models. It never switches from a local model to an external one without asking you first.
 
+## Deploy
+
+You need Docker Engine 25 or later with Compose 2.24 or later, and a Cloudflare tunnel whose manager reads the
+`cloudflare-tunnel.*` labels. Use the app through Cloudflare Access: every API request that reads or changes data needs a
+valid Access token, which the app checks itself. On the local network, only the empty pages and the health status are
+served; everything else gets a 403.
+
+1. **Settings.** Copy `.env.example` to `.env`, run `chmod 600 .env` and fill in the "Docker Compose only" and "both" parts.
+   Give each database role its own `openssl rand -hex 24`. Set `CF_ACCESS_AUD=pending` for now.
+2. **Database.** The first start creates the roles and the database.
+   ```bash
+   docker compose build
+   docker compose up -d --wait postgres
+   ```
+3. **Migrate.** Only this one-off command gets the migration role's password, and never on a command line.
+   ```bash
+   MIGRATE_DATABASE_URL="postgres://rt_migrate:$(sed -n 's/^RT_MIGRATE_PASSWORD=//p' .env)@postgres:5432/resumetailor" \
+     docker compose run --rm -e MIGRATE_DATABASE_URL web node apps/api/dist/db/migrate.js
+   ```
+4. **Start.** `docker compose up -d --wait web`. The tunnel manager creates the Access application now. Put its audience tag in
+   `CF_ACCESS_AUD` and run `docker compose up -d --wait web` again. Until then every API request for data gets a 403.
+
+There are no backups yet, so the only copy of your data is on this server. `/api/health` answers 503 for that reason; monitor
+`/api/health/live` until they exist.
+
+**To update:** pull, then repeat steps 2 to 4 (`docker compose build`, migrate, `up`).
+
+**Model servers on the host** are at `http://host.docker.internal:<port>`, which is all Ollama needs. For an OpenAI-compatible
+server such as vLLM add its path: `http://host.docker.internal:<port>/v1`. They must listen on more than
+127.0.0.1, or the container can't reach them; for Ollama set `OLLAMA_HOST=0.0.0.0` and keep the port closed to the
+outside with a firewall.
+
+**Provider keys:** the standard ones go in `.env`. Any other goes in `providers.env` as `RT_PROVIDER_KEY_<NAME>=...`; run
+`chmod 600 providers.env` too. After changing either file run `docker compose up -d web`: `docker compose restart` would keep the
+old values.
+
 ## Stack
 
 TypeScript, NestJS, Angular and PostgreSQL, deployed with Docker Compose.

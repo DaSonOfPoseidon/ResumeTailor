@@ -1,0 +1,77 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      # only for init-roles.sh, which runs once, when the volume is empty
+      RT_MIGRATE_PASSWORD: ${RT_MIGRATE_PASSWORD:?set it in .env}
+      RT_APP_PASSWORD: ${RT_APP_PASSWORD:?set it in .env}
+      RT_BACKUP_PASSWORD: ${RT_BACKUP_PASSWORD:?set it in .env}
+      RT_VERIFY_PASSWORD: ${RT_VERIFY_PASSWORD:?set it in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./ops/db/init-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      # over TCP: the server that runs the init scripts listens only on its socket
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    labels:
+      wud.tag.include: '^\d+-alpine$$'
+
+  web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - '3020:3000'
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      # rt_app only: the other roles' passwords never reach this container
+      DATABASE_URL: postgres://rt_app:${RT_APP_PASSWORD:?set it in .env}@postgres:5432/resumetailor
+      APP_ORIGIN: ${APP_ORIGIN:?set it in .env}
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:?set it in .env}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:?set it in .env}
+      ALLOWED_EMAILS: ${ALLOWED_EMAILS:?set it in .env}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GOOGLE_GENERATIVE_AI_API_KEY: ${GOOGLE_GENERATIVE_AI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    # RT_PROVIDER_KEY_* variables only. Never .env, which holds every role's password.
+    env_file:
+      - path: providers.env
+        required: false
+    extra_hosts:
+      # a model server on the host, such as Ollama
+      - 'host.docker.internal:host-gateway'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    # longer than the app waits for running steps when it stops
+    stop_grace_period: 60s
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3000/api/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    labels:
+      # becomes /api/health once off-site backups run: until then that path answers 503
+      monitoring.http.path: '/api/health/live'
+      wud.watch: 'false'
+      cloudflare-tunnel.enable: 'true'
+      cloudflare-tunnel.subdomain: 'resumetailor'
+      cloudflare-tunnel.port: '3000'
+      cloudflare-tunnel.access: 'true'
+
+volumes:
+  pgdata:
