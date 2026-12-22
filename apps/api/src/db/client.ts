@@ -1,12 +1,15 @@
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool, type PoolConfig } from 'pg';
 import * as backup from './schema/backup.js';
+import * as facts from './schema/facts.js';
+import * as files from './schema/files.js';
 import * as llm from './schema/llm.js';
 import * as models from './schema/models.js';
 import * as workflow from './schema/workflow.js';
 
-export const schema = { ...models, ...llm, ...workflow, ...backup };
+export const schema = { ...models, ...llm, ...workflow, ...backup, ...facts, ...files };
 export type Db = NodePgDatabase<typeof schema>;
+export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 export function createDb(
   url: string,

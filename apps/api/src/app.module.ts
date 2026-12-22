@@ -3,7 +3,9 @@ import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common
 import { APP_GUARD } from '@nestjs/core';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { ENV, loadEnv } from './config/env.js';
+import { FactsModule } from './facts/facts.module.js';
 import { HealthController } from './health/health.controller.js';
+import { ImportModule } from './import/import.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { LlmModule } from './llm/llm.module.js';
 import { SettingsModule } from './settings/settings.module.js';
@@ -15,6 +17,8 @@ import { CsrfMiddleware } from './security/csrf.middleware.js';
     JobsModule,
     LlmModule,
     SettingsModule,
+    FactsModule,
+    ImportModule,
     ServeStaticModule.forRoot({
       // apps/web/dist/web/browser, relative to apps/api/{src,dist}
       rootPath: join(import.meta.dirname, '..', '..', 'web', 'dist', 'web', 'browser'),

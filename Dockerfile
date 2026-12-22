@@ -12,9 +12,10 @@ RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production
-# the fonts resumes are set in, with the metrics of Calibri, Arial and Times New Roman
+# the fonts resumes are set in, with the metrics of Calibri, Arial and Times New Roman,
+# and pdftotext
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends fonts-crosextra-carlito fonts-liberation2 \
+  && apt-get install -y --no-install-recommends fonts-crosextra-carlito fonts-liberation2 poppler-utils \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/package.json ./

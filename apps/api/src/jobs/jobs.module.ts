@@ -10,10 +10,12 @@ import { ENV, loadEnv, type Env } from '../config/env.js';
 import { createDb, type Db } from '../db/client.js';
 import { markOrphanedCalls } from '../llm/run-task.js';
 import { createBoss } from './boss.js';
+import { BOSS, DB } from './tokens.js';
+import { RunsController } from './runs.controller.js';
+import { WorkflowRegistry } from './step-registry.js';
 import { WorkflowService } from './workflow.service.js';
 
-export const BOSS = Symbol('BOSS');
-export const DB = Symbol('DB');
+export { BOSS, DB };
 const PG = Symbol('PG');
 // How long shutdown waits, after pg-boss stopped, for handlers that are still finishing
 const DRAIN_TIMEOUT_MS = 25_000;
@@ -48,6 +50,7 @@ export class JobsRuntime implements OnApplicationBootstrap, OnApplicationShutdow
 }
 
 @Module({
+  controllers: [RunsController],
   providers: [
     { provide: ENV, useFactory: () => loadEnv(process.env) },
     {
@@ -67,11 +70,14 @@ export class JobsRuntime implements OnApplicationBootstrap, OnApplicationShutdow
     { provide: DB, inject: [PG], useFactory: (pg: Pg) => pg.db },
     {
       provide: WorkflowService,
-      inject: [BOSS, DB],
-      useFactory: (boss: PgBoss, db: Db) => new WorkflowService(boss, db),
+      inject: [BOSS, DB, WorkflowRegistry],
+      useFactory: (boss: PgBoss, db: Db, registry: WorkflowRegistry) =>
+        new WorkflowService(boss, db, registry),
     },
+    // one per app; the modules add their workflows to it before the workers start
+    WorkflowRegistry,
     JobsRuntime,
   ],
-  exports: [WorkflowService, DB, BOSS, JobsRuntime],
+  exports: [WorkflowService, WorkflowRegistry, DB, BOSS, JobsRuntime],
 })
 export class JobsModule {}

@@ -6,9 +6,10 @@ import { DB, JobsModule } from '../jobs/jobs.module.js';
 import { runTask, type RunTaskOptions, type RunTaskResult } from './run-task.js';
 import { syncPromptVersions, type TaskDef } from './tasks.js';
 import { connectionTestTask } from './tasks/connection-test.js';
+import { importResumeTask } from './tasks/import-resume.js';
 
 // Every task the app can run. Each one is recorded in prompt_version when the app starts.
-export const TASKS: readonly TaskDef<never>[] = [connectionTestTask];
+export const TASKS: readonly TaskDef<never>[] = [connectionTestTask, importResumeTask];
 
 // The single way for the rest of the app to call a model
 @Injectable()

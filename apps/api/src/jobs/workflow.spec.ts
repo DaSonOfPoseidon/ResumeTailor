@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Test } from '@nestjs/testing';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { Pool } from 'pg';
 import type { PgBoss } from 'pg-boss';
 import { ENV } from '../config/env.js';
-import { createDb, type Db } from '../db/client.js';
+import { createDb, type Db, type Tx } from '../db/client.js';
+import { storedFile } from '../db/schema/files.js';
 import { aiCall } from '../db/schema/llm.js';
 import { modelBudget } from '../db/schema/models.js';
 import { jobStep, workflowRun } from '../db/schema/workflow.js';
@@ -14,8 +15,11 @@ import { seedModel } from '../../test/support/llm.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { createBoss, QUEUES } from './boss.js';
 import { JobsModule, JobsRuntime } from './jobs.module.js';
-import { registerWorkflow, type StepContext } from './step-registry.js';
+import { WorkflowRegistry, type StepContext } from './step-registry.js';
 import { WorkflowService, type WorkflowServiceOptions } from './workflow.service.js';
+
+const registry = new WorkflowRegistry();
+const registerWorkflow = registry.register.bind(registry);
 
 let testDb: TestDb;
 let admin: Pool;
@@ -37,7 +41,7 @@ async function startEngine(options: WorkflowServiceOptions = FAST): Promise<Engi
   });
   boss.on('error', () => undefined);
   const { db, pool } = createDb(testDb.urls.rt_app);
-  const service = new WorkflowService(boss, db, options);
+  const service = new WorkflowService(boss, db, registry, options);
   await boss.start();
   await service.start();
   const engine: Engine = {
@@ -489,7 +493,7 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     const boss = createBoss(testDb.urls.rt_app);
     boss.on('error', () => undefined);
     const { db, pool } = createDb(testDb.urls.rt_app);
-    const idle = new WorkflowService(boss, db, FAST);
+    const idle = new WorkflowService(boss, db, registry, FAST);
     await boss.start();
     const runId = await idle.startRun(name, null);
     await idle.cancelRun(runId);
@@ -789,6 +793,8 @@ describe('JobsModule', () => {
     const moduleRef = await Test.createTestingModule({ imports: [JobsModule] })
       .overrideProvider(ENV)
       .useValue({ DATABASE_URL: testDb.urls.rt_app })
+      .overrideProvider(WorkflowRegistry)
+      .useValue(registry)
       .compile();
     const app = moduleRef.createNestApplication();
     await app.init();
@@ -805,4 +811,112 @@ describe('JobsModule', () => {
       await app.close();
     }
   }, 60_000);
+});
+
+describe('onDone', () => {
+  const OnDoneError = 'the rows were refused';
+  const files = (db: Db) =>
+    db.select({ sha256: storedFile.sha256 }).from(storedFile).where(eq(storedFile.mime, 'on-done'));
+  const save = (tx: Tx, runId: string) =>
+    tx.insert(storedFile).values({
+      kind: 'import_source',
+      mime: 'on-done',
+      bytes: Buffer.from('x'),
+      sha256: runId,
+      size: 1,
+    });
+
+  it('saves its rows with the step, once, also when the first try fails', async () => {
+    let tries = 0;
+    let handled = 0;
+    registerWorkflow('on-done-retry', [
+      {
+        name: 'only',
+        handler: async () => {
+          handled += 1;
+          return { answer: 42 };
+        },
+        onDone: async (tx, output, ctx) => {
+          expect(output).toEqual({ answer: 42 });
+          await save(tx, ctx.runId);
+          tries += 1;
+          if (tries === 1) {
+            const [step] = await admin
+              .query<{ status: string }>('SELECT status FROM job_step WHERE id = $1', [ctx.stepId])
+              .then(({ rows }) => rows);
+            expect(step?.status).toBe('running');
+            throw new Error(OnDoneError);
+          }
+        },
+      },
+      { name: 'next', handler: async (ctx) => ctx.previous },
+    ]);
+    const { db, service } = await startEngine({ ...FAST, retryLimit: 2, retryDelay: 1 });
+    const runId = await service.startRun('on-done-retry', null);
+    await waitFor(async () => (await runOf(db, runId))?.status === 'succeeded', 'the run to end');
+
+    expect([tries, handled]).toEqual([2, 2]);
+    expect(await files(db)).toEqual([{ sha256: runId }]);
+    expect((await stepsOf(db, runId))[1]?.output).toEqual({ only: { answer: 42 } });
+  });
+
+  it('leaves the step not done and no rows when it keeps failing, and hides the statement', async () => {
+    registerWorkflow('on-done-fails', [
+      {
+        name: 'only',
+        handler: async () => 'secret text',
+        onDone: async (tx, _output, ctx) => {
+          await save(tx, ctx.runId);
+          await tx.execute(sql`SELECT 'secret text'::int`);
+        },
+      },
+    ]);
+    const { db, service } = await startEngine({ ...FAST, retryLimit: 0 });
+    const runId = await service.startRun('on-done-fails', null);
+    await waitFor(async () => (await runOf(db, runId))?.status === 'failed', 'the run to fail');
+
+    const [step] = await stepsOf(db, runId);
+    expect(step).toMatchObject({
+      status: 'failed',
+      output: null,
+      error: { message: 'The result of step "only" could not be saved', kind: 'transient' },
+    });
+    expect((await files(db)).filter((file) => file.sha256 === runId)).toEqual([]);
+  });
+
+  it('fails the run at once when it throws a permanent error', async () => {
+    registerWorkflow('on-done-permanent', [
+      {
+        name: 'only',
+        handler: async () => 1,
+        onDone: async () => {
+          throw new PermanentTaskError('Nothing to save');
+        },
+      },
+    ]);
+    const { db, service } = await startEngine();
+    const runId = await service.startRun('on-done-permanent', null);
+    await waitFor(async () => (await runOf(db, runId))?.status === 'failed', 'the run to fail');
+    expect((await stepsOf(db, runId))[0]?.error).toEqual({
+      message: 'Nothing to save',
+      kind: 'permanent',
+    });
+  });
+});
+
+it('starts a run inside the transaction it is given', async () => {
+  registerWorkflow('in-transaction', [{ name: 'only', handler: async (ctx) => ctx.subjectId }]);
+  const { db, service } = await startEngine();
+  const subject = randomUUID();
+  await expect(
+    db.transaction(async (tx) => {
+      await service.startRun('in-transaction', subject, tx);
+      throw new Error('undo');
+    }),
+  ).rejects.toThrow('undo');
+  expect(await db.select().from(workflowRun).where(eq(workflowRun.subjectId, subject))).toEqual([]);
+
+  const runId = await db.transaction((tx) => service.startRun('in-transaction', subject, tx));
+  await waitFor(async () => (await runOf(db, runId))?.status === 'succeeded', 'the run to end');
+  expect((await stepsOf(db, runId))[0]?.output).toBe(subject);
 });

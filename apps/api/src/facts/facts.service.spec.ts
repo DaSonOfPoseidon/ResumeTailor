@@ -1,0 +1,143 @@
+import { randomUUID } from 'node:crypto';
+import type { FactPayload } from '@resumetailor/shared';
+import { eq } from 'drizzle-orm';
+import { startTestDb, type TestDb } from '../../test/support/pg.js';
+import { createDb } from '../db/client.js';
+import { fact } from '../db/schema/facts.js';
+import { FactService } from './facts.service.js';
+
+let testDb: TestDb;
+let pg: ReturnType<typeof createDb>;
+let facts: FactService;
+const manual = { kind: 'manual' } as const;
+
+const skill = (name: string): FactPayload => ({
+  kind: 'skill_claim',
+  schemaVersion: 1,
+  skill: name,
+  detail: null,
+});
+const employment: FactPayload = {
+  kind: 'employment',
+  schemaVersion: 1,
+  employer: 'Example Works',
+  title: 'Engineer',
+  location: null,
+  period: { start: '2020', end: 'present' },
+};
+
+beforeAll(async () => {
+  testDb = await startTestDb();
+  await testDb.migrate();
+  pg = createDb(testDb.urls.rt_app);
+  facts = new FactService(pg.db);
+}, 180_000);
+
+afterAll(async () => {
+  await pg?.pool.end();
+  await testDb?.stop();
+});
+
+const inUse = async (factId: string) =>
+  (await facts.approvedFacts()).find((row) => row.factId === factId);
+const viewOf = async (factId: string) =>
+  (await facts.list()).facts.find((row) => row.id === factId)!;
+
+describe('revisions', () => {
+  it('uses a fact only once a revision is approved, and that one until the next approval', async () => {
+    const { factId, revisionId: first } = await facts.createFact(null, skill('Go'), manual);
+    expect(await inUse(factId)).toBeUndefined();
+    expect(await viewOf(factId)).toMatchObject({ current: null, newest: { status: 'pending' } });
+
+    await facts.decide(first, 'approved');
+    expect(await inUse(factId)).toEqual({
+      factId,
+      revisionId: first,
+      containerId: null,
+      payload: skill('Go'),
+    });
+
+    const { revisionId: second } = await facts.proposeRevision(factId, skill('Golang'), manual);
+    expect((await inUse(factId))?.revisionId).toBe(first);
+    expect(await viewOf(factId)).toMatchObject({
+      current: { id: first, status: 'approved' },
+      newest: { id: second, status: 'pending', number: 2 },
+    });
+
+    await facts.decide(second, 'rejected', 'not my words');
+    expect((await inUse(factId))?.revisionId).toBe(first);
+
+    const { revisionId: third } = await facts.proposeRevision(factId, skill('Go 1.23'), manual);
+    await facts.decide(third, 'approved');
+    expect((await inUse(factId))?.revisionId).toBe(third);
+    expect(
+      (await facts.history(factId)).map(({ number, status, note }) => [number, status, note]),
+    ).toEqual([
+      [3, 'approved', null],
+      [2, 'rejected', 'not my words'],
+      [1, 'approved', null],
+    ]);
+  });
+
+  it('decides only the newest revision, and only once', async () => {
+    const { factId, revisionId: first } = await facts.createFact(null, skill('Rust'), manual);
+    const { revisionId: second } = await facts.proposeRevision(factId, skill('Rust 2'), manual);
+    await expect(facts.decide(first, 'approved')).rejects.toThrow(/changed since/);
+    expect((await facts.history(factId))[1]).toMatchObject({ id: first, status: 'superseded' });
+
+    const results = await Promise.allSettled([
+      facts.decide(second, 'approved'),
+      facts.decide(second, 'rejected'),
+    ]);
+    expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+    await expect(facts.decide(randomUUID(), 'approved')).rejects.toThrow(/No revision/);
+  });
+
+  it('refuses an edit of a revision that is no longer the newest', async () => {
+    const { factId, revisionId } = await facts.createFact(null, skill('SQL'), manual);
+    const edits = await Promise.allSettled(
+      ['SQL a', 'SQL b'].map((name) =>
+        facts.proposeRevision(factId, skill(name), manual, revisionId),
+      ),
+    );
+    expect(edits.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(await facts.history(factId)).toHaveLength(2);
+  });
+
+  it('takes a retired fact out of use and accepts no more changes to it', async () => {
+    const { factId, revisionId } = await facts.createFact(null, skill('Perl'), manual);
+    await facts.decide(revisionId, 'approved');
+    const { revisionId: pending } = await facts.proposeRevision(factId, skill('Perl 5'), manual);
+    await facts.retire(factId);
+    expect(await inUse(factId)).toBeUndefined();
+    await expect(facts.proposeRevision(factId, skill('x'), manual)).rejects.toThrow(/retired/);
+    await expect(facts.decide(pending, 'approved')).rejects.toThrow(/retired/);
+    expect(await facts.history(factId)).toHaveLength(2);
+    await expect(facts.retire(randomUUID())).rejects.toThrow(/No fact/);
+  });
+
+  it('keeps the kind of a fact, and puts a job where it belongs', async () => {
+    const { factId } = await facts.createFact(null, skill('C'), manual);
+    await expect(facts.proposeRevision(factId, employment, manual)).rejects.toThrow(/kind/);
+    const school = await facts.createContainer('school', 'Example College');
+    const job = await facts.createContainer('job', 'Example Works');
+    await expect(facts.createFact(null, employment, manual)).rejects.toThrow(/belongs in a job/);
+    await expect(facts.createFact(school.id, employment, manual)).rejects.toThrow(
+      /belongs in a job/,
+    );
+    await expect(facts.createFact(randomUUID(), skill('C'), manual)).rejects.toThrow(/Unknown/);
+    await expect(facts.createFact(job.id, employment, manual)).resolves.toBeDefined();
+  });
+
+  it("can't be pointed at another fact's revision", async () => {
+    const a = await facts.createFact(null, skill('A'), manual);
+    const b = await facts.createFact(null, skill('B'), manual);
+    const moved = pg.db
+      .update(fact)
+      .set({ currentRevisionId: b.revisionId })
+      .where(eq(fact.id, a.factId));
+    await expect(moved).rejects.toMatchObject({
+      cause: { constraint: 'fact_current_revision_fk' },
+    });
+  });
+});

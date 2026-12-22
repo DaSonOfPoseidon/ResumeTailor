@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Get,
@@ -22,20 +21,8 @@ import {
   type TaskModelResponse,
   type TestConnectionResult,
 } from '@resumetailor/shared';
-import { z } from 'zod';
+import { parseBody } from '../common/parse-body.js';
 import { SettingsService } from './settings.service.js';
-
-// A body is checked against its shared schema; a failure is a 400 that says what was wrong
-function parseBody<S extends z.ZodType>(schema: S, body: unknown): z.output<S> {
-  const result = schema.safeParse(body);
-  if (!result.success) {
-    throw new BadRequestException({
-      message: z.prettifyError(result.error),
-      issues: result.error.issues,
-    });
-  }
-  return result.data;
-}
 
 // Every route here is behind the global AccessGuard
 @Controller('settings')

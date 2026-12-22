@@ -6,8 +6,15 @@ let testDb: TestDb;
 let owner: Pool;
 let app: Pool;
 
-// The immutable tables that Phase 1 creates
-const existingImmutable = ['model_config_revision', 'prompt_version'] as const;
+// The fully immutable tables that exist so far
+const existingImmutable = [
+  'model_config_revision',
+  'prompt_version',
+  'fact_revision',
+  'fact_revision_decision',
+] as const;
+const NEW_REVISION = `INSERT INTO fact_revision (fact_id, number, payload, source)
+    SELECT id, (SELECT coalesce(max(number), 0) + 1 FROM fact_revision), '{}', '{}' FROM fact LIMIT 1`;
 
 // One valid row per table, inserted as the owner (rt_migrate), which can insert anywhere
 const INSERT_ROW: Record<(typeof existingImmutable)[number], string> = {
@@ -18,6 +25,9 @@ const INSERT_ROW: Record<(typeof existingImmutable)[number], string> = {
      max_output_tokens, timeout_ms, max_concurrency, input_price_micros_per_mtok,
      output_price_micros_per_mtok, max_cost_per_call_micros, settings)
     SELECT id, 'm', 'prompted', true, 1000, 100, 1000, 1, 0, 0, 0, '{}' FROM model_config LIMIT 1`,
+  fact_revision: NEW_REVISION,
+  fact_revision_decision: `WITH revision AS (${NEW_REVISION} RETURNING id)
+    INSERT INTO fact_revision_decision (revision_id, decision) SELECT id, 'approved' FROM revision`,
 };
 
 beforeAll(async () => {
@@ -31,6 +41,7 @@ beforeAll(async () => {
   await owner.query(
     `INSERT INTO model_config (provider_id, label) SELECT id, 'c' FROM model_provider LIMIT 1`,
   );
+  await owner.query(`INSERT INTO fact (kind) VALUES ('skill_claim')`);
 }, 180_000);
 
 afterAll(async () => {
@@ -62,15 +73,13 @@ describe.each(existingImmutable)('%s', (table) => {
 
   it('refuses UPDATE and DELETE for rt_app by permission', async () => {
     await owner.query(INSERT_ROW[table]);
-    await expect(app.query(`UPDATE ${table} SET created_at = now()`)).rejects.toThrow(
-      /permission denied/,
-    );
+    await expect(app.query(`UPDATE ${table} SET id = id`)).rejects.toThrow(/permission denied/);
     await expect(app.query(`DELETE FROM ${table}`)).rejects.toThrow(/permission denied/);
   });
 
   it('refuses UPDATE and DELETE for the owner rt_migrate by trigger', async () => {
     await owner.query(INSERT_ROW[table]);
-    await expect(owner.query(`UPDATE ${table} SET created_at = now()`)).rejects.toThrow(
+    await expect(owner.query(`UPDATE ${table} SET id = id`)).rejects.toThrow(
       new RegExp(`${table} is append-only`),
     );
     await expect(owner.query(`DELETE FROM ${table}`)).rejects.toThrow(
@@ -95,44 +104,42 @@ it('refuses a TRUNCATE that reaches an immutable table through a foreign key', a
 });
 
 it('gives a table that is added to the list later the trigger on the next apply', async () => {
-  await owner.query('CREATE TABLE fact_revision (id int)');
-  await owner.query('INSERT INTO fact_revision VALUES (1)');
+  await owner.query('CREATE TABLE document_version (id int)');
+  await owner.query('INSERT INTO document_version VALUES (1)');
   // before the next run the table is unprotected
-  await expect(owner.query('UPDATE fact_revision SET id = 2')).resolves.toBeDefined();
+  await expect(owner.query('UPDATE document_version SET id = 2')).resolves.toBeDefined();
   const client = await owner.connect();
   try {
     await applyRolesAndImmutability(client);
   } finally {
     client.release();
   }
-  await expect(owner.query('UPDATE fact_revision SET id = 3')).rejects.toThrow(/append-only/);
-  await expect(owner.query('DELETE FROM fact_revision')).rejects.toThrow(/append-only/);
-  await expect(app.query('DELETE FROM fact_revision')).rejects.toThrow(/permission denied/);
+  await expect(owner.query('UPDATE document_version SET id = 3')).rejects.toThrow(/append-only/);
+  await expect(owner.query('DELETE FROM document_version')).rejects.toThrow(/append-only/);
+  await expect(app.query('DELETE FROM document_version')).rejects.toThrow(/permission denied/);
 });
 
 describe('stored_file guard', () => {
   beforeAll(async () => {
     await owner.query(
-      'CREATE TABLE stored_file (id int PRIMARY KEY, version_owned boolean NOT NULL)',
+      `INSERT INTO stored_file (kind, mime, bytes, sha256, size, version_owned) VALUES
+       ('version_pdf', 'a', 'x', 'owned', 1, true), ('import_source', 'a', 'x', 'free', 1, false)`,
     );
-    await owner.query('INSERT INTO stored_file VALUES (1, true), (2, false)');
-    const client = await owner.connect();
-    try {
-      await applyRolesAndImmutability(client);
-    } finally {
-      client.release();
-    }
   });
 
   it('blocks UPDATE and DELETE only on rows a version owns', async () => {
-    await expect(owner.query('UPDATE stored_file SET id = 10 WHERE id = 1')).rejects.toThrow(
+    await expect(
+      owner.query("UPDATE stored_file SET mime = 'b' WHERE version_owned"),
+    ).rejects.toThrow(/stored_file is append-only/);
+    await expect(owner.query('DELETE FROM stored_file WHERE version_owned')).rejects.toThrow(
       /stored_file is append-only/,
     );
-    await expect(owner.query('DELETE FROM stored_file WHERE id = 1')).rejects.toThrow(
-      /stored_file is append-only/,
-    );
-    await expect(owner.query('UPDATE stored_file SET id = 20 WHERE id = 2')).resolves.toBeDefined();
-    await expect(app.query('DELETE FROM stored_file WHERE id = 20')).resolves.toBeDefined();
+    await expect(
+      owner.query("UPDATE stored_file SET mime = 'b' WHERE NOT version_owned"),
+    ).resolves.toBeDefined();
+    await expect(
+      app.query('DELETE FROM stored_file WHERE NOT version_owned'),
+    ).resolves.toBeDefined();
   });
 
   it('blocks TRUNCATE, which would take the owned rows with it', async () => {

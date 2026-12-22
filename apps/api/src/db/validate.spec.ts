@@ -1,8 +1,11 @@
-import { Pool } from 'pg';
+import { createHash } from 'node:crypto';
+import { Client, Pool } from 'pg';
 import type { BackupManifest } from '@resumetailor/shared';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { validateDatabase } from './validate.js';
 import { runMigrations } from './migrate.js';
+
+const original = Client.prototype.query;
 
 let testDb: TestDb;
 // the scratch database the restore check works in: created and owned by rt_verify, like a restored dump
@@ -147,38 +150,68 @@ describe('validateDatabase', () => {
     ]);
   });
 
-  describe('stored_file hashes (the table arrives in a later phase)', () => {
-    beforeEach(async () => {
-      await scratch.query('CREATE TABLE stored_file (id uuid PRIMARY KEY, sha256 text NOT NULL)');
-    });
-    afterEach(async () => {
-      await scratch.query('DROP TABLE stored_file');
-    });
-
-    it('compares sha256 values with the manifest when the table exists', async () => {
-      const a = '11111111-1111-4111-8111-111111111111';
-      const b = '22222222-2222-4222-8222-222222222222';
-      const c = '33333333-3333-4333-8333-333333333333';
-      await scratch.query(`INSERT INTO stored_file VALUES ($1, 'aaa'), ($2, 'bbb')`, [a, b]);
-      const report = await validateDatabase(
-        scratchUrl,
-        manifest(
-          { ...(await manifestCounts()), 'public.stored_file': 2 },
-          { [a]: 'aaa', [b]: 'changed', [c]: 'ccc' },
-        ),
+  describe('stored files', () => {
+    const [A, B, C] = ['1', '2', '3'].map((n) => `${n.repeat(8)}-1111-4111-8111-111111111111`);
+    const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+    // `recorded` is the sha256 column, which can disagree with the bytes
+    const insert = (id: string, bytes: string, recorded = sha(bytes)) =>
+      scratch.query(
+        `INSERT INTO stored_file (id, kind, mime, bytes, sha256, size)
+         VALUES ($1, 'import_source', 'application/pdf', $2, $3, $4)`,
+        [id, Buffer.from(bytes), recorded, bytes.length],
       );
-      expect(report.ok).toBe(false);
-      expect(report.hashMismatches.sort()).toEqual([b, c].sort());
+    afterEach(async () => {
+      await scratch.query('DELETE FROM stored_file');
     });
 
     it('is ok when every hash matches', async () => {
-      const a = '11111111-1111-4111-8111-111111111111';
-      await scratch.query(`INSERT INTO stored_file VALUES ($1, 'aaa')`, [a]);
+      await insert(A!, 'aaa');
       const report = await validateDatabase(
         scratchUrl,
-        manifest(await manifestCounts(), { [a]: 'aaa' }),
+        manifest(await manifestCounts(), { [A!]: sha('aaa') }),
       );
-      expect(report.ok).toBe(true);
+      expect(report).toMatchObject({ ok: true, hashMismatches: [] });
+    });
+
+    it('reports a file that changed, and one that only the manifest has', async () => {
+      await insert(A!, 'aaa');
+      await insert(B!, 'bbb');
+      const report = await validateDatabase(
+        scratchUrl,
+        manifest(await manifestCounts(), { [A!]: sha('aaa'), [B!]: sha('old'), [C!]: sha('ccc') }),
+      );
+      expect(report.ok).toBe(false);
+      expect(report.hashMismatches.sort()).toEqual([B, C]);
+    });
+
+    it('checks the bytes, not only the hash stored beside them', async () => {
+      await insert(A!, 'damaged', sha('aaa'));
+      const report = await validateDatabase(
+        scratchUrl,
+        manifest(await manifestCounts(), { [A!]: sha('aaa') }),
+      );
+      expect(report.hashMismatches).toEqual([A]);
+    });
+
+    it('does not load the bytes of the files it reads', async () => {
+      await insert(A!, 'aaa');
+      const selects: string[] = [];
+      const query = vi.spyOn(Client.prototype, 'query').mockImplementation(function (
+        this: Client,
+        ...args: unknown[]
+      ) {
+        const [first] = args as [string | { text?: string }];
+        selects.push(typeof first === 'string' ? first : (first.text ?? ''));
+        return (original as (...all: unknown[]) => unknown).apply(this, args) as never;
+      });
+      try {
+        await validateDatabase(scratchUrl);
+      } finally {
+        query.mockRestore();
+      }
+      const files = selects.filter((text) => text.includes('"stored_file"'));
+      expect(files.length).toBeGreaterThan(0);
+      expect(files.join('\n')).not.toContain('"bytes"');
     });
   });
 

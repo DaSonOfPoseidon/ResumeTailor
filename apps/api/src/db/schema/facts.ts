@@ -24,10 +24,10 @@ import {
 } from '@resumetailor/shared';
 import { zjsonb } from '../zjsonb.js';
 
-export const factKindEnum = pgEnum('fact_kind', FactKind.options);
+export const factKindEnum = pgEnum('fact_kind', FactKind.enum);
 export const factStatusEnum = pgEnum('fact_status', ['active', 'retired']);
-export const containerKindEnum = pgEnum('container_kind', ContainerKind.options);
-export const decisionEnum = pgEnum('fact_decision', Decision.options);
+export const containerKindEnum = pgEnum('container_kind', ContainerKind.enum);
+export const decisionEnum = pgEnum('fact_decision', Decision.enum);
 
 // The one applicant this app is for
 export const profile = pgTable(
