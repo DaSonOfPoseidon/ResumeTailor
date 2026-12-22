@@ -262,6 +262,24 @@ describe('FactsPage', () => {
     expect(versions()).toEqual([['In use', 'Old text']]);
   });
 
+  it('shows no old rejected change when a save is refused for another reason', async () => {
+    const current = revision('r1', 'Text', 'approved');
+    const facts = (status: FactResponse['status']) => [
+      factOf('f', revision('r2', 'Turned down', 'rejected', 2), current, status),
+    ];
+    const { http, click, root, fixture, answer, versions } = await render(facts('active'));
+    await click('edit');
+    root
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    http
+      .expectOne('/api/facts/f/revisions')
+      .flush({ message: 'This fact is retired' }, { status: 409, statusText: 'Conflict' });
+    await settle(fixture);
+    await answer(facts('retired'));
+    expect(versions()).toEqual([['Retired', 'Text']]);
+  });
+
   it('describes every button by a version that is on the page', async () => {
     const current = revision('r1', 'In use', 'approved');
     const { root, fixture } = await render([

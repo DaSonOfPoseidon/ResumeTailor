@@ -316,10 +316,11 @@ export class FactsPage {
         // shows the newer version above the form, so saving again is the user's choice
         await this.load();
         const newest = this.data()?.facts.find(({ id }) => id === edited.factId)?.newest;
+        const newer = newest !== undefined && newest.id !== edited.basedOn;
         this.editing.set({
           ...edited,
           basedOn: newest?.id ?? edited.basedOn,
-          refusedOver: newest?.id,
+          refusedOver: newer ? newest.id : edited.refusedOver,
         });
       }
     }
