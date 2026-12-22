@@ -55,7 +55,8 @@ const Items = z.array(ItemAssessment);
 function yearsOf({ kind, minYears }: Pick<Requirement, 'kind'> & { minYears: number }) {
   return minYears > 0 && ['years', 'skill', 'other'].includes(kind)
     ? { kind: 'years' as const, minYears }
-    : { minYears: null };
+    : // without a number there is nothing to count, so it is judged like a skill
+      { kind: kind === 'years' ? ('skill' as const) : kind, minYears: null };
 }
 
 const withIds = ({ title, company, groups }: AnalyzedPosting): PostingAnalysis => ({

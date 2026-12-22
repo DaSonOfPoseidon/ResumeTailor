@@ -41,7 +41,7 @@ const ANALYSIS = {
   company: 'Example Corp',
   groups: [
     { mode: 'all_of', items: [item('Go', 'You know Go')] },
-    { mode: 'all_of', items: [item('SQL', 'Go and SQL')] },
+    { mode: 'all_of', items: [item('SQL', 'Go and SQL', { kind: 'years' })] },
     {
       mode: 'all_of',
       items: [item('Kubernetes', 'Kubernetes is a plus', { importance: 'preferred' })],
@@ -222,6 +222,8 @@ describe('applications', () => {
       Java: 'unknown',
     });
     const all = found.analysis!.groups.flatMap((group) => group.items);
+    // experience without a number is judged like a skill
+    expect(all.find(({ term }) => term === 'SQL')).toMatchObject({ kind: 'skill', minYears: null });
     expect(all.map(({ kind, minYears }) => [kind, minYears]).slice(-2)).toEqual([
       ['degree', null],
       ['years', 3],

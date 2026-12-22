@@ -25,12 +25,23 @@ export function groupStatus(mode: GroupMode, statuses: readonly ItemStatus[]): I
 const decidesEligibility = ({ hard, kind }: Requirement) =>
   hard && ['eligibility', 'certification', 'degree'].includes(kind);
 
-function eligibilityOf(groups: { group: RequirementGroup; status: ItemStatus }[]): Eligibility {
-  const deciding = groups.filter(({ group }) => group.items.some(decidesEligibility));
-  if (deciding.some(({ status }) => status === 'not_met_confirmed')) {
+function eligibilityOf(
+  groups: readonly RequirementGroup[],
+  statusOf: (item: Requirement) => ItemStatus,
+): Eligibility {
+  const statuses = groups
+    .filter(({ items }) => items.some(decidesEligibility))
+    .map(({ mode, items }) =>
+      groupStatus(
+        mode,
+        // where everything is asked for, the softer items don't decide this
+        (mode === 'all_of' ? items.filter(decidesEligibility) : items).map(statusOf),
+      ),
+    );
+  if (statuses.includes('not_met_confirmed')) {
     return 'ineligible';
   }
-  return deciding.every(({ status }) => status === 'met') ? 'eligible' : 'unconfirmed';
+  return statuses.every((status) => status === 'met') ? 'eligible' : 'unconfirmed';
 }
 
 const round = (value: number) => Math.round(value * 10) / 10;
@@ -41,15 +52,13 @@ export function scoreApplication(
   assessment: readonly { itemId: string; status: ItemStatus }[],
   weights: ScoringWeights,
 ): Score {
-  const statusOf = new Map(assessment.map(({ itemId, status }) => [itemId, status]));
+  const given = new Map(assessment.map(({ itemId, status }) => [itemId, status]));
+  const statusOf = ({ id }: Requirement) => given.get(id) ?? 'unknown';
   const groups = analysis.groups.map((group) => ({
     group,
-    status: groupStatus(
-      group.mode,
-      group.items.map(({ id }) => statusOf.get(id) ?? 'unknown'),
-    ),
+    status: groupStatus(group.mode, group.items.map(statusOf)),
   }));
-  const eligibility = eligibilityOf(groups);
+  const eligibility = eligibilityOf(analysis.groups, statusOf);
   const unknownCount = groups.filter(({ status }) => status === 'unknown').length;
 
   // work authorization and the like is no qualification

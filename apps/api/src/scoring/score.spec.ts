@@ -99,6 +99,32 @@ describe('scoreApplication', () => {
     expect(score([N, { hard: true }], [N, { kind: 'degree' }]).eligibility).toBe('eligible');
   });
 
+  it('takes only the hard items of a group for eligibility', () => {
+    const [permitId, skillId] = [randomUUID(), randomUUID()];
+    const base = {
+      term: 'x',
+      importance: 'required' as const,
+      minYears: null,
+      sourceQuotes: ['x'],
+    };
+    const items: Requirement[] = [
+      { ...base, id: permitId, kind: 'eligibility', hard: true },
+      { ...base, id: skillId, kind: 'skill', hard: false },
+    ];
+    const eligibility = (mode: RequirementGroup['mode'], permitStatus: ItemStatus) =>
+      scoreApplication(
+        { groups: [{ id: randomUUID(), mode, items }] },
+        [
+          { itemId: permitId, status: permitStatus },
+          { itemId: skillId, status: N },
+        ],
+        WEIGHTS,
+      ).eligibility;
+    expect(eligibility('all_of', M)).toBe('eligible');
+    expect(eligibility('all_of', N)).toBe('ineligible');
+    expect(eligibility('any_of', U)).toBe('unconfirmed');
+  });
+
   it('ranks a well-known fit over a perfect one that is mostly unknown', () => {
     const perfect = score([M, preferred], [U], [U, preferred]);
     const good = score([M], [M], [N, preferred]);

@@ -60,6 +60,13 @@ describe('normalizePosting', () => {
     '<div style="background:#fff url(dark.png);color:#fff">Shown</div>',
     '<div style="color:white"><p style="color:navy">Shown</p></div>',
     '<div style="color:transparent"><p style="color:rgb(10% 10% 10%)">Shown</p></div>',
+    // a class or a stylesheet can give it any background
+    '<div class="banner"><p style="color:#fff">Shown</p></div>',
+    '<p id="top" style="color:#fff">Shown</p>',
+    '<style>p{background:#000}</style><p style="color:#fff">Shown</p>',
+    '<div style="font-size:0"><p class="text">Shown</p></div>',
+    '<p style="margin-left:-120px">Shown</p>',
+    '<p style="left:-9999px">Shown</p>',
     '<p style="visibility:inherit">Shown</p>',
     '<p style="visibility:initial">Shown</p>',
     '<p style="left:-5px;text-indent:-20px">Shown</p>',
@@ -117,11 +124,23 @@ describe('normalizePosting', () => {
   });
 
   it.each([
+    'Example Corp is an Equal Opportunity Employer.',
+    'We are proud to be an equal employment opportunity employer!',
+    'Equal Opportunity Employer',
+    'All qualified applicants will receive consideration for employment without regard to race, color, religion, sex, or national origin.',
+  ])('removes "%s"', (line) => {
+    expect(normalizePosting(`Go\n${line}`).text).toBe('Go');
+  });
+
+  it.each([
     'You must pass the E-Verify check.',
     'Can lift 50 pounds with or without reasonable accommodation.',
     'Experience with equal opportunity compliance.',
     'Knowledge of pay equity regardless of race or gender.',
     'Analyze employment decisions made on the basis of race.',
+    'You hold a CPA and we are an equal opportunity employer.',
+    'CPA holders are welcome at this equal opportunity employer.',
+    'Fluent French is wanted, and applicants are considered regardless of race.',
     'You must hold a CPA, and we are an equal opportunity employer.',
   ])('keeps the requirement in "%s"', (line) => {
     expect(normalizePosting(line).text).toBe(line);

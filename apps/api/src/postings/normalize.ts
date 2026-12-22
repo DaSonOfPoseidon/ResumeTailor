@@ -80,10 +80,17 @@ const isHidden = ({ gone, invisible, tiny, color, background }: Look) =>
 
 const MAX_STYLE = 2_000;
 const INHERITED = /^(?:inherit|unset|revert|currentcolor)/;
-const OFF_SCREEN = ['left', 'top', 'text-indent', 'margin-left', 'margin-top'];
+
+// Moved so far that it can't be on any screen. Smaller shifts are ordinary layout.
+const isFar = (value: string | undefined) => /^-(?:\d{4,}px|\d{3,}r?em)/.test(value ?? '');
 
 // How an element looks, as far as its own attributes tell
-function lookOf(name: string, attributes: Record<string, string>, parent: Look): Look {
+function lookOf(name: string, attributes: Record<string, string>, outer: Look): Look {
+  // a class or an id can stand for any style, so what is inherited is no longer certain
+  const parent: Look =
+    'class' in attributes || 'id' in attributes
+      ? { gone: outer.gone, invisible: false, tiny: false, color: 'unknown', background: 'unknown' }
+      : outer;
   const style = new Map(
     (attributes.style ?? '')
       .slice(0, MAX_STYLE)
@@ -121,7 +128,10 @@ function lookOf(name: string, attributes: Record<string, string>, parent: Look):
       'hidden' in attributes ||
       style.get('display')?.startsWith('none') === true ||
       fraction(style.get('opacity') || '1') < 0.05 ||
-      OFF_SCREEN.some((side) => /^-\d{3,}(?:\.\d+)?(?:px|em|rem|vw)/.test(style.get(side) ?? '')),
+      isFar(style.get('text-indent')) ||
+      isFar(style.get('margin-left')) ||
+      (/^(?:absolute|fixed)/.test(style.get('position') ?? '') &&
+        (isFar(style.get('left')) || isFar(style.get('top')))),
     invisible: visibility ? /^(?:hidden|collapse)/.test(visibility) : parent.invisible,
     tiny: size ? isTiny : parent.tiny,
     color: color === undefined ? parent.color : parseColor(color),
@@ -134,7 +144,9 @@ function lookOf(name: string, attributes: Record<string, string>, parent: Look):
 function readHtml(html: string): { text: string; hidden: string } {
   let text = '';
   let hidden = '';
-  const looks: Look[] = [PLAIN];
+  // a stylesheet is not read, so with one the page may have any background
+  const isStyled = /<(?:style|link)\b/i.test(html);
+  const looks: Look[] = [{ ...PLAIN, background: isStyled ? 'unknown' : WHITE }];
   const breakLine = (name: string) => {
     if (!INLINE.has(name)) {
       text += '\n';
@@ -179,16 +191,14 @@ const tidy = (text: string) =>
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-// What employers say about themselves in every posting
+// What employers say about themselves in every posting. Only a whole sentence of a known form is removed: one
+// that is kept does no harm, and one that asked for something would be lost.
 const BOILERPLATE = [
-  /\bequal[- ](?:employment[- ])?opportunity(?:\/\S+| and affirmative action)? (?:employer|workplace)\b/i,
-  /\b(?:applicants|candidates|employment|hiring)\b.{0,120}\b(?:without regard to|regardless of)\b.{0,80}\b(?:race|colou?r|religion|sex|gender|age|national origin)\b/i,
+  /^(?:(?:we|[\p{L}\p{N}.&' -]{1,60}) (?:is|are) (?:proud to be )?)?(?:an? )?equal (?:employment )?opportunity employer[.!]?$/iu,
+  /^(?:all )?(?:qualified )?(?:applicants|candidates) (?:are considered|will be considered|will receive consideration)(?: for employment)? (?:without regard to|regardless of) [^.;]{1,600}[.!]?$/i,
 ];
-// Words with which a sentence can ask for something besides
-const ASKS =
-  /\b(?:must|required?|requires|need|needs|should|experienced?|knowledge|expertise|familiar\w*|understanding|ability|able|skills?|degree)\b/i;
+const ASKS = /\b(?:and we|you|must|required?|requires|needs?|hold|holders?)\b/i;
 
-// Sentence by sentence, because a requirement can stand in the same paragraph
 function trimBoilerplate(text: string): string {
   return text
     .split('\n')
