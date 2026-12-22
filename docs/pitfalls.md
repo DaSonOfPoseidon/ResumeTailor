@@ -108,3 +108,8 @@ new class.
 - **An image with other packages than the tests had.** npm nests a package below a workspace when versions differ, and an
   image that copies only the root `node_modules` loads the other version without an error. Copy the nested folders, and
   compare the image's versions with the lockfile. Found by the gate on the deployment files (`Dockerfile`).
+- **Instructions nobody ran.** A runbook or a hint names a step that doesn't do what it says: a restart that keeps the old
+  environment, a request sent before the app listens, a `umask` that makes the checkout unreadable to containers. Run every
+  command of a document as written, in one shell and in order. Found by the gate on the deployment and backup files.
+- **A backup whose key is only on the server.** The restore needs a secret that is lost with the machine. The setup, not only
+  the runbook, has to say what to keep elsewhere. Found by the gate on the backup files (`ops/backup/install.sh`).

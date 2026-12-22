@@ -14,7 +14,9 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "npm run test --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present && npm run test:ops",
+    "test:ops": "vitest run --root ops/backup",
+    "test:backup": "npm run build -w packages/shared && npm run build -w apps/api && bash ops/backup/test/run.sh",
     "build": "npm run build -w packages/shared && npm run build -w apps/web && npm run build -w apps/api",
     "db:migrate": "npm run db:migrate -w apps/api",
     "db:validate": "npm run db:validate -w apps/api --"

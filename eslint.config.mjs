@@ -9,6 +9,13 @@ export default defineConfig(
     extends: [js.configs.recommended, tseslint.configs.recommended],
   },
   {
+    // plain Node scripts: TypeScript doesn't check these names there
+    files: ['ops/**/*.mjs'],
+    languageOptions: {
+      globals: { Buffer: 'readonly', URL: 'readonly', console: 'readonly', process: 'readonly' },
+    },
+  },
+  {
     // Only apps/api/src/llm/ may import the AI SDK's provider packages (runTask is the single entry point)
     files: ['apps/api/src/**/*.ts'],
     ignores: ['apps/api/src/llm/**'],

@@ -36,10 +36,12 @@ served; everything else gets a 403.
 4. **Start.** `docker compose up -d --wait web`. The tunnel manager creates the Access application now. Put its audience tag in
    `CF_ACCESS_AUD` and run `docker compose up -d --wait web` again. Until then every API request for data gets a 403.
 
-There are no backups yet, so the only copy of your data is on this server. `/api/health` answers 503 for that reason; monitor
-`/api/health/live` until they exist.
+5. **Backups** (optional at first). Until they run, the only copy of your data is on this server and `/api/health` answers 503,
+   so monitor `/api/health/live`. To switch them on, follow `ops/backup/backup.env.example`. **Save the backup key in your
+   password manager:** without it no backup can be read. [ops/backup/RESTORE.md](ops/backup/RESTORE.md) says how to get the data back.
 
-**To update:** pull, then repeat steps 2 to 4 (`docker compose build`, migrate, `up`).
+**To update:** pull, then repeat steps 2 to 4 (`docker compose build`, migrate, `up`). With backups on, also run
+`sudo ops/backup/install.sh` again, because the timers run a copy of the scripts.
 
 **Model servers on the host** are at `http://host.docker.internal:<port>`, which is all Ollama needs. For an OpenAI-compatible
 server such as vLLM add its path: `http://host.docker.internal:<port>/v1`. They must listen on more than

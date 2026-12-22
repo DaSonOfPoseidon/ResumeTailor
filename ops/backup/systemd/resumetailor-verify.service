@@ -1,0 +1,11 @@
+[Unit]
+Description=ResumeTailor: restore check of the newest off-site backup
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/resumetailor-backup/verify-restore.sh
+TimeoutStartSec=2h
+Nice=10
