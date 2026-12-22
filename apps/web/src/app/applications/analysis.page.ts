@@ -104,11 +104,11 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
       }
       <p role="status" data-test="notice" tabindex="-1" #done>{{ notice() }}</p>
 
-      @if (d.questions.length > 0 && facts(); as record) {
+      @if (questions().length > 0 && facts(); as record) {
         <section aria-labelledby="questions">
           <h2 id="questions">Questions for you</h2>
           <ul>
-            @for (q of d.questions; track q.id) {
+            @for (q of questions(); track q.id) {
               <li data-test="question">
                 <app-gap-question
                   [question]="q"
@@ -116,6 +116,7 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
                   [containers]="record.containers"
                   [fact]="answeringFact(q)"
                   [reload]="reload"
+                  [keep]="keep"
                 />
               </li>
             }
@@ -298,6 +299,19 @@ export class AnalysisView implements OnInit {
       retired: fact?.status === 'retired',
     };
   }
+
+  // A run may settle a question while its form is open. It stays, and the API decides on submit.
+  private readonly openForms = signal<GapQuestionResponse[]>([]);
+  protected readonly questions = computed(() => {
+    const asked = this.data()?.questions ?? [];
+    const settled = this.openForms().filter(({ id }) => !asked.some((q) => q.id === id));
+    return [...asked, ...settled];
+  });
+  protected readonly keep = (question: GapQuestionResponse, open: boolean) =>
+    this.openForms.update((forms) => [
+      ...forms.filter(({ id }) => id !== question.id),
+      ...(open ? [question] : []),
+    ]);
 
   protected kindOf({ itemId }: GapQuestionResponse): RequirementKind {
     const items = this.data()?.analysis?.groups.flatMap((group) => group.items) ?? [];

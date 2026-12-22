@@ -372,8 +372,8 @@ describe('AnalysisPage', () => {
     await answerLoad();
   });
 
-  // the server takes a degree only in a school
-  it('adds the school of a degree that is not listed yet, once', async () => {
+  // the server takes a degree only in a school, and makes a new one with the answer
+  it('sends the new school of a degree with the answer, in one request', async () => {
     const app = application({ questions: [question('q1', 'i2')] });
     const noSchool = { containers: [], facts: [] };
     const { http, click, type, submit, settle, answerLoad, text } = await open(app, noSchool);
@@ -381,54 +381,19 @@ describe('AnalysisPage', () => {
     type('credential', 'BSc');
     await submit();
     expect(text('app-fact-editor [role="alert"]')).toContain('Enter the name of the school');
-    type('institution', 'Example University');
-    await submit();
-    await submit();
-    const school = http.expectOne('/api/facts/containers');
-    expect(school.request.body).toEqual({ kind: 'school', name: 'Example University' });
-    const created = { id: 'school-2', kind: 'school' as const, name: 'Example University' };
-    school.flush(created);
-    await settle();
-    const refused = http.expectOne('/api/gap-questions/q1/answer');
-    expect(refused.request.body).toMatchObject({ containerId: 'school-2' });
-    refused.flush({ message: 'No' }, { status: 400, statusText: 'Bad Request' });
-    await settle();
-    // the list could not be loaded again, so it does not hold the new school
-    http.expectOne('/api/applications/a1').flush(null, { status: 500, statusText: 'Down' });
-    http.expectOne('/api/facts').flush(noSchool);
-    await settle();
-    await submit();
-    http.expectNone('/api/facts/containers');
-    const request = http.expectOne('/api/gap-questions/q1/answer');
-    expect(request.request.body).toMatchObject({ containerId: 'school-2' });
-    request.flush(null);
-    await settle();
-    await answerLoad();
-  });
-
-  it('takes a school name that was corrected after a refused answer', async () => {
-    const app = application({ questions: [question('q1', 'i2')] });
-    const noSchool = { containers: [], facts: [] };
-    const { http, click, type, submit, settle, answerLoad } = await open(app, noSchool);
-    await click('yes');
     type('institution', 'Exmaple University');
     await submit();
-    const wrong = { id: 'school-2', kind: 'school' as const, name: 'Exmaple University' };
-    http.expectOne('/api/facts/containers').flush(wrong);
+    await submit();
+    const refused = http.expectOne('/api/gap-questions/q1/answer');
+    expect(refused.request.body).toMatchObject({ newSchool: 'Exmaple University' });
+    expect(refused.request.body).not.toHaveProperty('containerId');
+    refused.flush({ message: 'No' }, { status: 400, statusText: 'Bad Request' });
     await settle();
-    http
-      .expectOne('/api/gap-questions/q1/answer')
-      .flush({ message: 'No' }, { status: 400, statusText: 'Bad Request' });
-    await settle();
-    await answerLoad(app, { containers: [wrong], facts: [] });
+    await answerLoad();
     type('institution', 'Example University');
     await submit();
-    const school = http.expectOne('/api/facts/containers');
-    expect(school.request.body).toEqual({ kind: 'school', name: 'Example University' });
-    school.flush({ id: 'school-3', kind: 'school', name: 'Example University' });
-    await settle();
     const request = http.expectOne('/api/gap-questions/q1/answer');
-    expect(request.request.body).toMatchObject({ containerId: 'school-3' });
+    expect(request.request.body).toMatchObject({ newSchool: 'Example University' });
     request.flush(null);
     await settle();
     await answerLoad();
@@ -442,6 +407,7 @@ describe('AnalysisPage', () => {
     await submit();
     const request = http.expectOne('/api/gap-questions/q1/answer');
     expect(request.request.body).toMatchObject({ containerId: 'school-1' });
+    expect(request.request.body).not.toHaveProperty('newSchool');
     request.flush(null);
     await settle();
     await answerLoad();
@@ -509,6 +475,44 @@ describe('AnalysisPage', () => {
     await click('discard');
     expect(root.querySelector('form')).toBeNull();
     expect(document.activeElement?.getAttribute('data-test')).toBe('yes');
+  });
+
+  it('keeps an open form when a run settles its question, and lets the server decide', async () => {
+    const app = application({
+      questions: [question('q5', 'i5')],
+      run: { id: 'run-1', status: 'running' },
+    });
+    const { http, root, click, type, submit, settle, answerLoad, answerModels, text } =
+      await open(app);
+    await click('yes');
+    type('skill', 'Rust');
+    http.expectOne('/api/runs/run-1').flush({ id: 'run-1', status: 'succeeded', steps: [] });
+    await settle();
+    await answerLoad(application());
+    await answerModels();
+    expect(root.querySelector<HTMLInputElement>('[name="skill"]')!.value).toBe('Rust');
+    await submit();
+    http.expectOne('/api/gap-questions/q5/answer').flush(null);
+    await settle();
+    const answered = { ...question('q5', 'i5'), answer: { answer: 'met' as const, factId: 'f9' } };
+    await answerLoad(application({ questions: [answered] }));
+    expect(text('[data-test="question"]')).toContain('You answered yes.');
+  });
+
+  it('drops a settled question once its form is discarded', async () => {
+    const app = application({
+      questions: [question('q5', 'i5')],
+      run: { id: 'run-1', status: 'running' },
+    });
+    const { http, all, click, settle, answerLoad, answerModels } = await open(app);
+    await click('yes');
+    http.expectOne('/api/runs/run-1').flush({ id: 'run-1', status: 'succeeded', steps: [] });
+    await settle();
+    await answerLoad(application());
+    await answerModels();
+    expect(all('[data-test="question"]')).toHaveLength(1);
+    await click('discard');
+    expect(all('[data-test="question"]')).toHaveLength(0);
   });
 
   it('loads the result when the run ends', async () => {

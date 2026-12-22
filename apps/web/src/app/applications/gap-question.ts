@@ -10,7 +10,6 @@ import type {
 } from '@resumetailor/shared';
 import { FactEditor } from '../facts/fact-editor';
 import { TOPICS } from '../facts/fact-text';
-import { FactsApi } from '../facts/facts-api';
 import { errorText } from '../shared/error-text';
 import { ApplicationsApi } from './applications-api';
 
@@ -189,7 +188,6 @@ type Draft = { answer: 'met' | 'partial'; payload: FactPayload; containerId: str
 })
 export class GapQuestion {
   private readonly api = inject(ApplicationsApi);
-  private readonly factsApi = inject(FactsApi);
 
   readonly question = input.required<GapQuestionResponse>();
   readonly requirement = input.required<RequirementKind>();
@@ -197,6 +195,8 @@ export class GapQuestion {
   readonly fact = input<AnsweringFact>(null);
   // loads the application again; the buttons wait for it
   readonly reload = input.required<() => Promise<unknown>>();
+  // told whether a form is open, which keeps the question on the page while it is
+  readonly keep = input.required<(question: GapQuestionResponse, open: boolean) => void>();
 
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
 
@@ -210,7 +210,6 @@ export class GapQuestion {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   private opener: HTMLElement | null = null;
-  private readonly added: ContainerResponse[] = [];
 
   protected readonly kinds = computed(
     (): AnswerKind[] => SHOWN_BY[this.requirement()] ?? ['skill_claim', 'accomplishment'],
@@ -232,6 +231,7 @@ export class GapQuestion {
         ? { ...draft, answer }
         : { answer, payload: starter(this.kinds()[0]!), containerId: null },
     );
+    this.keep()(this.question(), true);
   }
 
   protected discard(): void {
@@ -239,6 +239,7 @@ export class GapQuestion {
     this.error.set(null);
     // the buttons are gone when the question was answered in the meantime
     (this.opener?.isConnected ? this.opener : this.heading().nativeElement).focus();
+    this.keep()(this.question(), false);
   }
 
   protected setKind(value: string): void {
@@ -263,7 +264,7 @@ export class GapQuestion {
   }
 
   protected deny(): Promise<void> {
-    return this.send(() => Promise.resolve({ answer: 'not_met' }));
+    return this.send({ answer: 'not_met' });
   }
 
   protected save(payload: FactPayload): Promise<void> {
@@ -274,41 +275,33 @@ export class GapQuestion {
     const { answer, containerId } = draft;
     // the API takes a degree only in a school
     if (payload.kind !== 'education' || containerId !== null) {
-      return this.send(() => Promise.resolve({ answer, containerId, payload }));
+      return this.send({ answer, containerId, payload });
     }
     const school = payload.institution;
     if (school === null) {
       this.error.set('Enter the name of the school under “School”, or choose a listed one.');
       return Promise.resolve();
     }
-    return this.send(async () => ({ answer, containerId: await this.schoolFor(school), payload }));
-  }
-
-  // the listed school of that name, or a new one. The answer keeps the name that was typed, so another
-  // try after a correction looks again.
-  private async schoolFor(name: string): Promise<string> {
-    const listed = [...this.containers(), ...this.added].find(
-      (c) => c.kind === 'school' && nameKey(c.name) === nameKey(name),
+    // a listed school of that name is used, and any other is made along with the answer
+    const listed = this.containers().find(
+      (c) => c.kind === 'school' && nameKey(c.name) === nameKey(school),
     );
-    if (listed) {
-      return listed.id;
-    }
-    const school = await this.factsApi.createContainer('school', name);
-    // known here even when the list can't be loaded again
-    this.added.push(school);
-    return school.id;
+    return this.send(
+      listed ? { answer, containerId: listed.id, payload } : { answer, newSchool: school, payload },
+    );
   }
 
-  private async send(request: () => Promise<GapAnswerRequest>): Promise<void> {
+  private async send(request: GapAnswerRequest): Promise<void> {
     if (this.busy()) {
       return;
     }
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.api.answer(this.question().id, await request());
+      await this.api.answer(this.question().id, request);
       this.draft.set(null);
       await this.reload()();
+      this.keep()(this.question(), false);
       this.heading().nativeElement.focus();
     } catch (error) {
       // the form stays open with what was typed, beside what the server has now

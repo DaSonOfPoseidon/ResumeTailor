@@ -172,7 +172,7 @@ new class.
   "C" was found in "C++" and "C#". Test matching with names that hold punctuation, and with the same marks used to join
   words ("Java+Spring"), which must not drop a real match. Found by Codex on PR #47 and the gate
   (`apps/api/src/postings/requirements.ts`).
-- **A record made for an action that was refused.** A page created the school that a degree answer needs, and kept
-  its id for the next try, so a corrected name was ignored. Work out what a request refers to from what the form says
-  on every try, reuse a record by the rule the server stores its name with, and test a correction after a refusal. Found
-  by the gate on the gap questions (`apps/web/src/app/applications/gap-question.ts`).
+- **A record made for an action that was refused.** A page created the school that a degree answer needs in a request
+  of its own, so a refused answer left an empty school that nothing in the app removes. Make what an action needs in the
+  action's own transaction, and test that a failure there leaves nothing. Found by the gate on the gap questions
+  (`apps/web/src/app/applications/gap-question.ts`).
