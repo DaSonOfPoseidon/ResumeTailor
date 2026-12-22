@@ -41,6 +41,8 @@ describe('detectContact', () => {
       ['Robin Sample, MD', 'Springfield, MA'],
     ],
     ['Springfield, IL\nRobin Sample', 'Robin Sample', ['Springfield, IL']],
+    ['Silver Spring, MD\nRobin Sample', 'Robin Sample', ['Silver Spring, MD']],
+    ['Robin Sample, PT\nPhysical Therapist', 'Robin Sample, PT', []],
     ['Des Moines, IA\nRobin Sample', 'Robin Sample', ['Des Moines, IA']],
     [
       '12 Example Street, Springfield, IL\nRobin Sample',
@@ -56,6 +58,7 @@ describe('detectContact', () => {
     'Toronto, ON M5V 2T6',
     'London, UK',
     'London, England, UK',
+    'Sydney, New South Wales, AU',
     'Springfield, Greene County, IL 62701',
   ])('finds the place "%s"', (place) => {
     expect(detectContact(`Robin Sample\n${place}`).addressLines).toEqual([place]);

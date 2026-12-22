@@ -7,6 +7,7 @@ import type {
   FactRevisionResponse,
   FactsResponse,
 } from '@resumetailor/shared';
+import { ConfirmButton } from '../shared/confirm-button';
 import { errorText } from '../shared/error-text';
 import { FactEditor } from './fact-editor';
 import { factText, STATUS_TEXT } from './fact-text';
@@ -57,7 +58,7 @@ const isSettledAway = (row: Row) =>
 // The master record: every fact with its state in the margin
 @Component({
   selector: 'app-facts-page',
-  imports: [RouterLink, FactEditor],
+  imports: [RouterLink, ConfirmButton, FactEditor],
   template: `
     <h1>Your record</h1>
     @if (error()) {
@@ -152,15 +153,13 @@ const isSettledAway = (row: Row) =>
                         Edit
                       </button>
                       @if (row.fact.current) {
-                        <button
-                          type="button"
-                          data-test="retire"
-                          [attr.aria-describedby]="'text-' + row.fact.current.id"
+                        <app-confirm-button
+                          label="Stop using"
+                          question="Stop using this fact?"
+                          [describedBy]="'text-' + row.fact.current.id"
                           [disabled]="busy()"
-                          (click)="retire(row.fact)"
-                        >
-                          Stop using
-                        </button>
+                          (confirmed)="retire(row.fact)"
+                        />
                       }
                       @if (row.fact.newest.number > 1) {
                         <button
@@ -232,7 +231,11 @@ export class FactsPage {
     return `${inUse} in use, ${waiting} waiting for you. Only what you approve is used in an application.`;
   });
   protected readonly groups = computed((): Group[] => {
-    const rows = this.rows().filter((row) => this.showAll() || !isSettledAway(row));
+    // an open form stays, so that why it was refused can be read
+    const edited = this.editing()?.factId;
+    const rows = this.rows().filter(
+      (row) => this.showAll() || row.fact.id === edited || !isSettledAway(row),
+    );
     const group = (id: string, name: string, own: Row[]): Group => ({
       id,
       name,

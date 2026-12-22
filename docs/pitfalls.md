@@ -132,3 +132,7 @@ new class.
   it is opened directly. Load something first. Found by the gate on the import page.
 - **A consent that names nothing.** A button to send data stayed active while the receiver's name was unknown. Ask only when
   everything the user agrees to is on the screen. Found by the gate on the run status (`run-status.ts`).
+- **One click for what can't be undone.** An action without a way back ran on the first click. Use `ConfirmButton` for it.
+  Found by the gate on the facts page (`apps/web/src/app/facts/facts.page.ts`).
+- **A form built on an old version.** A save was refused because the data had changed, and the page kept the old version, so
+  every further save was refused too. After a conflict, load again and keep what was typed. Found by the gate on the facts page.

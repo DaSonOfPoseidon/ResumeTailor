@@ -21,8 +21,6 @@ const REGIONS = new Set(
     'OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR AB BC MB NB NL NS NT NU ON PE QC SK YT UK US'
   ).split(' '),
 );
-// Letters after a name that look like a region
-const CREDENTIALS = new Set('RN NP MD PA JD DO PE BA BS MA MS'.split(' '));
 const STREET =
   /^\d{1,6}\s+\S.{1,60}\b(?:street|st|avenue|ave|road|rd|lane|ln|drive|dr|boulevard|blvd|court|ct|way|place|pl)\b\.?/i;
 const HEADINGS = new Set(['resume', 'résumé', 'curriculum vitae', 'cv', 'contact', 'summary']);
@@ -41,19 +39,14 @@ function isName(line: string): boolean {
   );
 }
 
-// One comma and any two capitals is taken for a place: a wrong guess is easier to notice than a missing one.
-// With more commas, which a list of skills has too, the capitals must be a known region.
+// Any two capitals after a comma are taken for a place, because a wrong guess is easier to notice than a missing
+// one. Only a list of single words, such as skills, must end in a known region.
 function isAddress(part: string): boolean {
   const [, before, region] = ADDRESS.exec(part) ?? [];
   const isPlace =
-    before !== undefined && (before.split(',').length === 2 || REGIONS.has(region ?? ''));
+    before !== undefined &&
+    (before.split(',').length === 2 || /[^,\s]\s+[^,\s]/.test(before) || REGIONS.has(region!));
   return isPlace || STREET.test(part);
-}
-
-// "Robin Sample, MD"
-function hasCredentials(part: string): boolean {
-  const [, before, letters] = ADDRESS.exec(part) ?? [];
-  return CREDENTIALS.has(letters ?? '') && /^\S+\s+[^,]+,\s*$/.test(before ?? '');
 }
 
 // A guess at the contact details, for the user to correct before anything is sent to a model
@@ -72,17 +65,19 @@ export function detectContact(text: string): ContactInfo {
       ),
     ),
   );
+  const parts = lines.flatMap((line) => line.split(SEPARATOR)).map((part) => part.trim());
+  const places = parts.filter(isAddress);
+  // "Robin Sample, RN" is a name, and "Robin Sample, MD" is one if another line gives the place
+  const isTitled = (part: string) =>
+    /^[^\s,]+\s[^,]+,\s*[A-Z]{2}$/.test(part) &&
+    (!REGIONS.has(part.slice(-2)) || places.some((place) => place !== part));
   const name = lines
     .slice(0, 5)
     .map((line) => line.split(SEPARATOR)[0]!)
-    .find((part) => isName(part) && (!isAddress(part) || hasCredentials(part)));
-  // a name whose letters are a region too stays in both lists, because it could be the place
-  const isOnlyName = (part: string) => part === name && !REGIONS.has(part.slice(-2));
+    .find((part) => isName(part) && (!isAddress(part) || isTitled(part)));
+  // what could be the place too stays in both lists
   const addressLines = unique(
-    lines
-      .flatMap((line) => line.split(SEPARATOR))
-      .map((part) => part.trim())
-      .filter((part) => isAddress(part) && !isOnlyName(part)),
+    places.filter((part) => part !== name || REGIONS.has(part.slice(-2))),
   );
   return {
     ...(name !== undefined && { name }),

@@ -228,6 +228,39 @@ describe('FactsPage', () => {
     await answer();
   });
 
+  it('keeps the open form and says why when the fact was retired elsewhere', async () => {
+    const { http, click, root, fixture, answer } = await render([
+      factOf('f', revision('r1', 'Text', 'pending')),
+    ]);
+    await click('edit');
+    root.querySelector<HTMLTextAreaElement>('[name="text"]')!.value = 'Mine';
+    root
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    http
+      .expectOne('/api/facts/f/revisions')
+      .flush({ message: 'This fact is retired' }, { status: 409, statusText: 'Conflict' });
+    await settle(fixture);
+    await answer([factOf('f', revision('r1', 'Text', 'pending'), null, 'retired')]);
+    expect(root.querySelector('[role="alert"]')!.textContent).toContain('retired');
+    expect(root.querySelector<HTMLTextAreaElement>('[name="text"]')!.value).toBe('Mine');
+  });
+
+  it('stops using a fact only after a second click', async () => {
+    const current = revision('r1', 'Text', 'approved');
+    const { http, click, root, fixture, answer } = await render([factOf('f', current, current)]);
+    await click('retire');
+    http.expectNone('/api/facts/f/retire');
+    expect(root.textContent).toContain('cannot be undone');
+    await click('keep');
+    expect(root.textContent).not.toContain('cannot be undone');
+    await click('retire');
+    await click('confirm');
+    http.expectOne('/api/facts/f/retire').flush(null);
+    await settle(fixture);
+    await answer([factOf('f', current, current, 'retired')]);
+  });
+
   it('goes back to the version in use once a change is rejected', async () => {
     const { versions, click, root } = await render([
       factOf(

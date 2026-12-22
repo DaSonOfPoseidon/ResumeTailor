@@ -1,3 +1,4 @@
+import { ConfirmButton } from '../shared/confirm-button';
 import { errorText } from '../shared/error-text';
 import { Component, inject, signal } from '@angular/core';
 import {
@@ -136,6 +137,7 @@ function revisionOf(form: FormData, carried: RevisionInput['settings']): Revisio
 
 @Component({
   selector: 'app-models-page',
+  imports: [ConfirmButton],
   template: `
     <h1>Models</h1>
     @if (error()) {
@@ -165,7 +167,11 @@ function revisionOf(form: FormData, carried: RevisionInput['settings']): Revisio
               <button type="button" data-test="test" (click)="test(m)">Test connection</button>
               <button type="button" (click)="edit(m)">New revision</button>
               @if (m.status === 'active') {
-                <button type="button" (click)="retire(m)">Retire</button>
+                <app-confirm-button
+                  label="Retire"
+                  question="Retire this model?"
+                  (confirmed)="retire(m)"
+                />
               }
               @if (results()[testedAs(m)]; as r) {
                 <div data-test="result">
