@@ -258,6 +258,7 @@ export class GapQuestion {
   }
 
   protected setContainer(value: string): void {
+    this.error.set(null);
     this.draft.update((draft) => draft && { ...draft, containerId: value || null });
   }
 

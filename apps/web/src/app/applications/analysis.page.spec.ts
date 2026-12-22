@@ -346,7 +346,11 @@ describe('AnalysisPage', () => {
       'A new school, named under “School” below',
       'Example College',
     ]);
+    await submit();
+    expect(text('app-fact-editor [role="alert"]')).toContain('Enter the name of the school');
     await choose('container', 'school-1');
+    // a listed school needs no name, so the message goes
+    expect(text('app-fact-editor [role="alert"]')).toBe('');
     type('credential', 'BSc');
     await submit();
     await submit();
