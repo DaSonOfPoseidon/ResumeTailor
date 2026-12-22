@@ -9,20 +9,18 @@ import {
   type SendOptions,
 } from 'pg-boss';
 import { z } from 'zod';
-import type { Db } from '../db/client.js';
+import type { Db, Tx } from '../db/client.js';
 import { jobStep, workflowRun } from '../db/schema/workflow.js';
 import { storableJson, storableText } from '../db/storable.js';
 import { AwaitingUserError, PermanentTaskError } from '../llm/errors.js';
 import { markPossiblyBilled } from '../llm/run-task.js';
 import { QUEUES } from './boss.js';
-import { getWorkflow } from './step-registry.js';
+import type { StepContext, StepDefinition, WorkflowRegistry } from './step-registry.js';
 
 // An advance job runs step `idx` of a run. Carrying the index lets a duplicate job (a retry of a job
 // whose step was already saved) see that its step is done and do nothing.
 const AdvanceData = z.object({ runId: z.uuid(), idx: z.number().int().min(0) });
 type AdvanceData = z.infer<typeof AdvanceData>;
-
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 // The run states in which the engine may still move a run
 const LIVE_RUN = ['queued', 'running'] as const;
@@ -56,6 +54,16 @@ function failureMessage(output: unknown): string {
   return typeof text === 'string' ? text : 'the job failed';
 }
 
+// What went wrong, without the statement and values that drizzle puts in its message
+function describeDatabaseError(error: unknown): string {
+  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+  const { code, constraint } = cause as { code?: unknown; constraint?: unknown };
+  if (typeof code === 'string') {
+    return `Postgres error ${code}${typeof constraint === 'string' ? ` (${constraint})` : ''}`;
+  }
+  return cause instanceof Error ? cause.name : 'unknown error';
+}
+
 // The step while it still belongs to this claim
 const heldBy = (stepId: string, attempt: number) =>
   and(eq(jobStep.id, stepId), eq(jobStep.status, 'running'), eq(jobStep.attempt, attempt));
@@ -71,6 +79,7 @@ export class WorkflowService {
   constructor(
     private readonly boss: PgBoss,
     private readonly db: Db,
+    private readonly registry: WorkflowRegistry,
     private readonly options: WorkflowServiceOptions = {},
   ) {
     this.jobOptions = {
@@ -142,9 +151,10 @@ export class WorkflowService {
     }
   }
 
-  async startRun(kind: string, subjectId: string | null): Promise<string> {
-    const steps = getWorkflow(kind);
-    return this.db.transaction(async (tx) => {
+  // With `outer`, the run starts only if that transaction commits
+  async startRun(kind: string, subjectId: string | null, outer?: Tx): Promise<string> {
+    const steps = this.registry.get(kind);
+    return (outer ?? this.db).transaction(async (tx) => {
       const [run] = await tx
         .insert(workflowRun)
         .values({ kind, subjectId, status: 'queued' })
@@ -255,8 +265,8 @@ export class WorkflowService {
     if (!loaded) {
       return;
     }
-    const { kind, step, previous } = loaded;
-    const definition = getWorkflow(kind)[idx];
+    const { kind, subjectId, step, previous } = loaded;
+    const definition = this.registry.get(kind)[idx];
     if (definition?.name !== step.name) {
       throw new Error(`Workflow "${kind}" no longer has step "${step.name}" at index ${idx}`);
     }
@@ -282,17 +292,19 @@ export class WorkflowService {
       await this.closeOpenCalls(step.id);
     }
 
+    const ctx: StepContext = {
+      runId,
+      subjectId,
+      stepId: step.id,
+      stepIdx: idx,
+      signal: job.signal,
+      previous,
+      approvedExternalModelConfigIds: step.approvedExternalModelConfigIds,
+      db: this.db,
+    };
     let output: unknown;
     try {
-      output = await definition.handler({
-        runId,
-        stepId: step.id,
-        stepIdx: idx,
-        signal: job.signal,
-        previous,
-        approvedExternalModelConfigIds: step.approvedExternalModelConfigIds,
-        db: this.db,
-      });
+      output = await definition.handler(ctx);
     } catch (error) {
       if (error instanceof AwaitingUserError) {
         await this.park(runId, step.id, attempt, error.reason);
@@ -319,13 +331,23 @@ export class WorkflowService {
       }
       return;
     }
-    await this.complete(
-      runId,
-      step.id,
-      idx,
-      attempt,
-      output === undefined ? null : storableJson(output),
-    );
+    try {
+      await this.complete(
+        ctx,
+        definition,
+        attempt,
+        output === undefined ? null : storableJson(output),
+      );
+    } catch (error) {
+      if (error instanceof PermanentTaskError) {
+        await this.fail(runId, step.id, error.message, 'permanent', attempt);
+        return;
+      }
+      // a database error quotes its statement and the values in it, which belong in no job or step row
+      logger.warn(`Saving step ${step.id} failed: ${describeDatabaseError(error)}`);
+      // eslint-disable-next-line preserve-caught-error -- pg-boss would store the cause too
+      throw new Error(`The result of step "${step.name}" could not be saved`);
+    }
   }
 
   // The run and its next undone step, if this job is the one that may run it
@@ -347,7 +369,7 @@ export class WorkflowService {
     const previous = Object.fromEntries(
       steps.filter((done) => done.status === 'done').map((done) => [done.name, done.output]),
     );
-    return { kind: run.kind, step, previous };
+    return { kind: run.kind, subjectId: run.subjectId, step, previous };
   }
 
   // Whether pg-boss still has the job running under some worker
@@ -415,12 +437,12 @@ export class WorkflowService {
   // another attempt (or a cancel) already settled the step, nothing is saved and nothing is enqueued. The
   // same goes for a worker that lost the step to a later attempt, which may still be running.
   private async complete(
-    runId: string,
-    stepId: string,
-    idx: number,
+    ctx: StepContext,
+    definition: StepDefinition,
     attempt: number,
     output: unknown,
   ): Promise<void> {
+    const { runId, stepId, stepIdx: idx } = ctx;
     await this.db.transaction(async (tx) => {
       await this.lockRun(tx, runId);
       const saved = await tx
@@ -431,6 +453,7 @@ export class WorkflowService {
       if (saved.length === 0) {
         return;
       }
+      await definition.onDone?.(tx, output, ctx);
       const remaining = await tx
         .select({ id: jobStep.id })
         .from(jobStep)

@@ -3,7 +3,7 @@ import { count, getTableName, is, sql } from 'drizzle-orm';
 import { getTableConfig, PgTable, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { BackupManifest } from '@resumetailor/shared';
 import { ZodError } from 'zod';
-import { createDb, schema } from './client.js';
+import { createDb, schema, type Tx } from './client.js';
 
 const BATCH_SIZE = 500;
 
@@ -37,11 +37,14 @@ export async function validateDatabase(
       async (tx) => {
         for (const table of tables) {
           const name = getTableName(table);
-          const primaryKey = getTableConfig(table).columns.filter((column) => column.primary);
+          const { columns } = getTableConfig(table);
+          const primaryKey = columns.filter((column) => column.primary);
+          const readColumns = columns.filter((column) => column.getSQLType() !== 'bytea');
           const orderBy = primaryKey.length > 0 ? primaryKey : [sql`ctid`];
           const page = (limit: number, offset: number) =>
             tx
-              .select()
+              // a batch of whole files would not fit in memory, and storedFileMismatches checks the bytes
+              .select(Object.fromEntries(readColumns.map((column) => [column.name, column])))
               .from(table)
               .orderBy(...orderBy)
               .limit(limit)
@@ -103,8 +106,6 @@ export async function validateDatabase(
   return report;
 }
 
-type Tx = Parameters<Parameters<ReturnType<typeof createDb>['db']['transaction']>[0]>[0];
-
 // The primary key of the row at `offset`, read without its jsonb columns so it cannot fail the same way
 async function rowId(
   tx: Tx,
@@ -138,8 +139,8 @@ async function tableCounts(tx: Tx): Promise<Record<string, number>> {
   return rows[0]?.counts ?? {};
 }
 
-// stored_file arrives in a later phase; until the table exists there is nothing to compare. Returns the
-// ids whose sha256 differs from the manifest, or that only one side has.
+// Returns the ids of the files whose bytes don't have the sha256 in the manifest, or that only one side has.
+// Postgres computes the hashes, so no file is loaded here. A backup from before the table existed has none.
 async function storedFileMismatches(tx: Tx, manifest: BackupManifest): Promise<string[]> {
   const exists = await tx.execute<{ present: boolean }>(
     sql`SELECT to_regclass('public.stored_file') IS NOT NULL AS present`,
@@ -148,7 +149,7 @@ async function storedFileMismatches(tx: Tx, manifest: BackupManifest): Promise<s
     return [];
   }
   const { rows } = await tx.execute<{ id: string; sha256: string }>(
-    sql`SELECT id::text AS id, sha256 FROM stored_file`,
+    sql`SELECT id::text AS id, encode(sha256(bytes), 'hex') AS sha256 FROM stored_file`,
   );
   const actual = new Map(rows.map((row) => [row.id, row.sha256]));
   const ids = new Set([...actual.keys(), ...Object.keys(manifest.storedFiles)]);

@@ -15,7 +15,7 @@ import {
 } from '../db/schema/models.js';
 import { jobStep, workflowRun } from '../db/schema/workflow.js';
 import { createBoss } from '../jobs/boss.js';
-import { registerWorkflow } from '../jobs/step-registry.js';
+import { WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
 import { seedModel, textReply } from '../../test/support/llm.js';
 import { testEnv } from '../../test/support/app.js';
@@ -488,7 +488,8 @@ describe('the approval through the workflow', { timeout: 60_000 }, () => {
       { locality: 'external', model: external },
     ]);
     const kind = `chain.test.${n}`;
-    registerWorkflow(kind, [
+    const registry = new WorkflowRegistry();
+    registry.register(kind, [
       {
         name: 'ask',
         handler: async (ctx) =>
@@ -511,7 +512,7 @@ describe('the approval through the workflow', { timeout: 60_000 }, () => {
       monitorIntervalSeconds: 1,
     });
     boss.on('error', () => undefined);
-    const service = new WorkflowService(boss, db, { pollingIntervalSeconds: 0.5 });
+    const service = new WorkflowService(boss, db, registry, { pollingIntervalSeconds: 0.5 });
     await boss.start();
     await service.start();
     try {

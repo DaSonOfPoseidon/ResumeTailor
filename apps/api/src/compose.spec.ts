@@ -112,6 +112,10 @@ describe('the image', () => {
     }
   });
 
+  it('has the programs that read uploaded files', () => {
+    expect(read('Dockerfile')).toMatch(/apt-get install[^&]*\bpoppler-utils\b/);
+  });
+
   it('does not run as root', () => {
     const last = read('Dockerfile')
       .split(/^FROM /m)

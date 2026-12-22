@@ -3,7 +3,9 @@
 Status: approved 2026-12-17 (after four review rounds).
 
 ## Context
+
 The user wants a self-hosted web app. They give it their background and a job posting, and it:
+
 - pulls out the posting's requirements and keywords,
 - scores how strong an applicant they are,
 - rewords and reorders resume content for ATS fit,
@@ -18,6 +20,7 @@ The user's review (round 4) tightened exactly those areas: versioning, validatio
 model handling, rendering, security and backups.
 
 ## Decisions (user)
+
 - **Stack, fixed:** Angular, NestJS, PostgreSQL 16, Drizzle, Zod, the Vercel AI SDK, Typst, and Docker
   Compose. No microservices, Redis, vector database or extra containers.
 - **Any model, local or paid.** Local means Ollama, LM Studio, llama.cpp, vLLM or anything
@@ -31,6 +34,7 @@ model handling, rendering, security and backups.
 - The user has a resume file (PDF or DOCX) to import, and the template copies its look in a single column.
 
 ## Goals / non-goals / anti-goals
+
 - **Goals:**
   - A versioned master record of true facts.
   - Posting analysis and applicant scoring.
@@ -49,6 +53,7 @@ model handling, rendering, security and backups.
   - Unencrypted or never-tested backups.
 
 ## Approaches considered
+
 - **Stack:** Python (FastAPI + Pydantic AI) or TypeScript (NestJS + Angular + Vercel AI SDK). The user
   picked **TypeScript with Angular**: one language end to end, with Zod schemas shared between the API, the
   UI and the AI outputs.
@@ -60,7 +65,9 @@ model handling, rendering, security and backups.
   constraint: no microservices, Redis, vector database or extra containers.
 
 ## Architecture
+
 The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
+
 - `packages/shared`: every Zod schema. This covers AI outputs, API requests and responses, JSONB
   documents, the canonical document model, and scoring results. TypeScript types are generated from them.
 - `apps/api`: NestJS. It serves `/api/*` and the built Angular app, and runs the **job worker in the same
@@ -72,6 +79,7 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
   ruff/black/pytest line.
 
 ### 1. Facts and immutable revisions
+
 - `fact` holds only identity: id, kind, container, status (active or retired), and `current_revision_id`.
 - `fact_revision` is **never changed once written**. It holds a JSON payload (a Zod discriminated union by
   kind), its source (imported, gap answer on application N, or manual), the previous revision, and when it
@@ -87,7 +95,7 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
     pending.
   - Only **approved** revisions can be used as evidence for scoring, generation or validation.
 - **The approved revision stays in use until its replacement is approved.**
-  - `fact.current_revision_id` always points to the latest *approved* revision.
+  - `fact.current_revision_id` always points to the latest _approved_ revision.
   - A new edit is stored as a pending revision. The fact keeps using the old approved revision.
   - Approving the new revision (one transaction: add the decision event, then move the pointer) makes it
     current. Rejecting it leaves the current revision unchanged.
@@ -97,6 +105,7 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
   `education` revisions.
 
 ### 2. Generated content and supporting facts
+
 - Every piece of text is a **unit**: a bullet, a summary sentence, a skills-line item, or a cover-letter
   paragraph. Each unit has `supporting_fact_revision_ids[]`, which may hold **several** revisions.
 - `bullet_variant` holds reusable wording. It links to its supporting revisions through
@@ -106,22 +115,26 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
   `needs_review`. It is not reused until it is checked again against the new revision and approved.
 
 ### 3. Truth validation (three layers, on every unit)
+
 This applies to AI-written bullets, summaries, skills lines, cover letters **and manual edits**.
 
 **Factual and non-factual sentences** (this mostly affects cover letters). Units are split into sentences,
 and each sentence is either:
+
 - **factual:** about the applicant's past or present. That covers experience, results, skills, titles,
   credentials and eligibility. It needs evidence, and all three layers apply.
 - **non-factual:** an interest, a motivation, a goal, an opinion about the company, a greeting or a
   closing. It needs no evidence, but still needs user approval.
 
 The label is assigned conservatively:
+
 - The generator labels each sentence, and the verifier labels it again on its own.
 - Code forces the label to **factual** when the sentence contains a number or duration, a skill-dictionary
   term, an employer or school name, a title, a credential, or a first-person past-tense achievement verb.
   For example, "I'm excited to bring my 8 years of Go experience" is factual.
 - If the labels disagree, the sentence is treated as factual.
 - The UI shows the label, and the user can change non-factual to factual, but never the other way.
+
 1. **Code checks.** A failure blocks the unit.
    - The supporting revisions exist, are current, are active and are **approved**.
    - **Metrics are checked by meaning, not by whether the number appears somewhere.**
@@ -157,10 +170,12 @@ The label is assigned conservatively:
    - **Any edit to a unit** (by the user or by regenerating it) wipes its earlier validation and approval,
      and all three layers run again.
    - Finalizing needs every unit to be approved and to have zero unresolved failures.
+
 - Validation results, any cleared flags (with the evidence ids that cleared them) and the validator versions
   are stored for each unit and become part of the snapshot.
 
 ### 4. Durable jobs (pg-boss) plus ResumeTailor's own step records
+
 - **pg-boss** (checked on Context7) runs every job inside the API process, using its own tables in
   Postgres. No other container is needed.
   - **Its schema is installed and upgraded by `rt_migrate` as part of the deploy migrate step.** The
@@ -180,6 +195,7 @@ The label is assigned conservatively:
   - `schedule()` for timed jobs,
   - enqueueing inside a Drizzle transaction (`fromDrizzle`), so a job and the rows that request it are
     committed together.
+
 - **Concurrency per model** (`max_concurrency`) is held by the app itself, in memory, around each model call
   (`llm/slots.ts`). It counts per process, so it relies on there being one `web` container.
 - **Our own part** is only the workflow state:
@@ -193,7 +209,7 @@ The label is assigned conservatively:
   `awaiting_user`.
 - **Possible double charges (stated openly):** a provider call can succeed and be billed just before the
   container dies, leaving no record here. The step then runs again and **that call can be charged twice**.
-  - The design guarantees no duplicate *results*, not no duplicate *charges*.
+  - The design guarantees no duplicate _results_, not no duplicate _charges_.
   - To limit the damage: each step is a single model call, and `ai_call` writes a "started" row before
     sending. On recovery, a started call with no result is logged as "possibly billed", and the cost
     dashboard counts it.
@@ -209,7 +225,7 @@ The label is assigned conservatively:
     `max_output_tokens`, at the model's prices. It succeeds only if the spending so far plus everything
     reserved plus this estimate stays within the limit:
     `UPDATE model_budget SET reserved = reserved + :est WHERE id = :id AND spent + reserved + :est <= limit
-    RETURNING …`. The limit is the one in the revision being used, so a changed budget applies from the next
+RETURNING …`. The limit is the one in the revision being used, so a changed budget applies from the next
     call on.
   - If no row is updated, the call doesn't happen and the job goes to `awaiting_user`.
   - When the call finishes, the reservation becomes the actual cost. When it fails before sending, or
@@ -225,6 +241,7 @@ The label is assigned conservatively:
 - The UI polls the `workflow_run` and `job_step` status.
 
 ### 5. Application versions
+
 - Statuses:
   - **Draft:** a working copy that autosaves and can change.
   - **Finalized:** a `document_version` that never changes.
@@ -251,13 +268,14 @@ The label is assigned conservatively:
   shows "facts changed since this version".
 - **What reproducible means:**
   - The stored PDF and DOCX bytes are always returned **byte for byte** (sha256 checked on read).
-  - Rendering again from the snapshot is supported, but it is only guaranteed to match *in content* (same
+  - Rendering again from the snapshot is supported, but it is only guaranteed to match _in content_ (same
     units and text), not byte for byte. A different Typst, LibreOffice or font version can change the
     output.
 
 ### 6. Applicant scoring
+
 - **`PostingAnalysis` returns requirement groups.** Each group is `{id, mode: all_of | any_of, items}`,
-  which handles alternatives like "BS in CS *or* 4 years' experience" and "Java or C#". Each item has: kind
+  which handles alternatives like "BS in CS _or_ 4 years' experience" and "Java or C#". Each item has: kind
   (skill / years / degree / certification / eligibility / other), required or preferred, hard or not, and
   a `source_quote`.
   - Code checks that each `source_quote` really appears in the posting, which catches invented
@@ -276,7 +294,7 @@ The label is assigned conservatively:
 - **Three separate outputs:**
   - **Eligibility:** eligible, ineligible or unconfirmed, from the hard eligibility and credential
     requirements against `eligibility` facts. It is not a number.
-  - **Qualification fit (0–100):** calculated over *known* groups only.
+  - **Qualification fit (0–100):** calculated over _known_ groups only.
     - Required groups weigh 3 and preferred groups weigh 1.
     - Each group scores 1 if met, 0.5 if partial, 0 if confirmed not met.
   - **Assessment completeness (%):** the weighted share of groups with a known status.
@@ -284,7 +302,7 @@ The label is assigned conservatively:
     links to the gap questions.
 - **How groups get their status:**
   - **any_of:** met if any item is met. Otherwise partial if any item is partial. Otherwise confirmed not
-    met only if *every* item is confirmed not met. Otherwise unknown.
+    met only if _every_ item is confirmed not met. Otherwise unknown.
   - **all_of:** met if every item is met. Confirmed not met if any item is. Otherwise unknown if any item is
     unknown. Otherwise partial.
 - **Edge cases:**
@@ -301,6 +319,7 @@ The label is assigned conservatively:
   data). Answering gap questions adds a new row, and the page shows before and after.
 
 ### 7. The model layer
+
 - **One entry point:** `runTask(taskName, input)` in `apps/api/src/llm/` is the only code that imports a
   provider package. Providers: `@ai-sdk/anthropic`, `/openai`, `/google`, `@openrouter/ai-sdk-provider`,
   `ollama-ai-provider-v2`, and `@ai-sdk/openai-compatible`.
@@ -327,8 +346,10 @@ The label is assigned conservatively:
   Every attempt goes to `ai_call` (provider, model revision, mode, tokens, cost, latency, outcome).
 
 ### 8. Model testing (Settings → "Evaluate model")
+
 A bundled synthetic test set (no personal data): a resume, postings with hand-written gold labels, and
 trap cases. Scores are stored in `model_eval_run`, per model config revision.
+
 - **Requirement extraction:** precision and recall against the gold requirements, plus the share of source
   quotes that check out, alternatives found, and duplicates merged.
 - **Factual accuracy:** traps where the posting asks for things the resume lacks.
@@ -344,7 +365,9 @@ trap cases. Scores are stored in `model_eval_run`, per model config revision.
 - The result is a scorecard per task, with a suggested "fit for: analysis / tailoring / verification".
 
 ### 9. Bullet reuse
+
 Candidate variants are ranked by:
+
 1. How relevant their **supporting facts** are to this posting's requirements (coverage from the
    `FitAssessment` evidence).
 2. User approval.
@@ -355,13 +378,14 @@ Candidate variants are ranked by:
 Variants that are `needs_review` or rejected are left out of automatic reuse and listed with a flag.
 
 ### 10. Rendering
+
 - **One canonical document model** (a Zod `ResumeDocument` / `CoverLetterDocument`) holds the header,
   sections, entries and units, along with template tokens.
   - The Typst template reads it as JSON.
   - The DOCX renderer (the `docx` npm package, to be checked on Context7 when building) builds from the
     same model.
 - **Fonts** are metric-compatible pairs, for example Carlito ↔ Calibri or Liberation ↔ Arial. This brings
-  DOCX pagination in Word *close* to ours, but doesn't guarantee it.
+  DOCX pagination in Word _close_ to ours, but doesn't guarantee it.
 - **Live preview:** Typst renders the PDF pages as SVG through a small in-process render pool, debounced as
   you edit, with a 10s timeout. A page-length target (1 or 2 pages) is set per document, and the page count
   plus an overflow marker update live.
@@ -380,6 +404,7 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
   - A failure blocks finalizing.
 
 ### 11. Security
+
 - **Cloudflare Access:** a NestJS guard checks the `Cf-Access-Jwt-Assertion` JWT on every request except
   `/api/health*`. It verifies the signature against the team's JWKS, plus `aud` (the app's AUD tag),
   `iss` and `exp`, and checks the email against an allowlist in `.env`.
@@ -409,10 +434,11 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
   email, phone, address, profile URLs) are swapped for placeholders, then put back when rendering.
   - Optionally, employer names can be replaced with pseudonyms too.
   - A "what will be sent" preview is available for each task.
-  - Import asks for (or detects) the contact block *before* the first AI call, so it can be removed from
+  - Import asks for (or detects) the contact block _before_ the first AI call, so it can be removed from
     the text sent.
 
 ### 12. Storage, backups and schema checks
+
 - **Files live in Postgres** (my decision, from "consider"). The `stored_file` table holds the uploaded
   originals and the rendered PDF/DOCX as bytea, with sha256, size, page count and extraction results.
   Files are small, saving them is part of the same transaction as the version, and one backup covers
@@ -481,12 +507,14 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
   - The `npm run db:validate` script checks every row and is reused by the restore check.
 
 ### 13. Outcome analytics (descriptive only)
+
 - Based on `application_submission`. Applications by status, and callback rates overall, by eligibility, by
   fit band, by completeness band, by template and by month. Every rate is shown with its sample size, plus a small-sample warning.
 - No per-bullet or per-variant success attribution, and no ranking based on outcomes. Variant use counts are
   shown only as usage.
 
 ### Data model summary
+
 - **Facts and the master record:** `profile`, `container`, `fact`, `fact_revision`,
   `fact_revision_decision`, `skill` (dictionary).
 - **Budgets and suggestions:** `model_budget` (spent and reserved), `draft_suggestion` (stale AI results).
@@ -501,6 +529,7 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
   `backup_run`.
 
 ### UI (Angular)
+
 1. Master record, with fact history.
 2. New application.
 3. Analysis: eligibility, fit, completeness, breakdown and gap questions.
@@ -514,6 +543,7 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
 10. Backups status.
 
 ### Deployment (unchanged design)
+
 - **Services:** `web` + `postgres:16-alpine`, both `restart: unless-stopped`.
 - **`web` image:** a multi-stage build. The runtime includes `typst`, `poppler-utils`, LibreOffice headless
   (Writer only) and the bundled fonts. It has no backup tools and no backup key.
@@ -533,7 +563,9 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
 - **Port:** an unused host port, checked with `docker ps`.
 
 ## Build phases
+
 Get to a working end-to-end app first; the advanced features come after.
+
 1. **Foundation:**
    - Monorepo, compose, Drizzle with `zjsonb`, and the four DB roles.
    - Cloudflare Access guard and CSRF.
@@ -564,8 +596,10 @@ Get to a working end-to-end app first; the advanced features come after.
    - Optional employer pseudonyms.
 
 ## Verification
+
 Every check runs as an automated test unless marked manual. Model calls use the AI SDK's mock model from
 `ai/test` and recorded fixtures.
+
 - **Real end-to-end run (manual; required at the end of phase 2, and again at the end of phase 3):**
   - Use the user's real resume file and a real posting, on the deployed stack, through the tunnel, with a
     **configured real model**. Use a local model, and the paid one too if one is configured.
@@ -607,7 +641,7 @@ Every check runs as an automated test unless marked manual. Model calls use the 
 - **Resume page overflow:** a too-long fixture is detected in both the PDF (Typst) and the DOCX
   (LibreOffice page count), with the overflowing section named. Below-target and exact-target cases pass.
 - **Full backup restore:**
-  - Write to the database *while* `backup.sh` runs, and confirm the manifest still matches the dump (same
+  - Write to the database _while_ `backup.sh` runs, and confirm the manifest still matches the dump (same
     snapshot).
   - Run `verify-restore.sh` from the **off-site** copy: manifest counts, the Zod check of all JSONB, and the
     file checksums all pass.
@@ -643,6 +677,7 @@ Every check runs as an automated test unless marked manual. Model calls use the 
   through the tunnel; a direct LAN request to the port gets 403.
 
 ## Housekeeping
+
 - Write this design to `docs/superpowers/specs/2026-12-17-resume-tailor-design.md` in the new repo. No
   commits or pushes unless asked.
 - Mention the `CLAUDE_AUTONOMOUS` and `CLAUDE_ORCHESTRATE` repo variables once the GitHub repo exists.
@@ -656,6 +691,7 @@ Every check runs as an automated test unless marked manual. Model calls use the 
   - **the off-site backup destination** (which rclone remote).
 
 ## Calls I made (for the user to check)
+
 - **Jobs:** pg-boss runs them, with our own `workflow_run`/`job_step` for checkpoints. Results are
   guaranteed to be saved once, but an interrupted external call can be billed twice; this is stated openly
   and logged.

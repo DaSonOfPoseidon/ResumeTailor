@@ -1,0 +1,455 @@
+import { randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import type { FactsResponse, RunResponse, UploadResponse } from '@resumetailor/shared';
+import { APICallError } from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
+import { createLocalJWKSet } from 'jose';
+import request from 'supertest';
+import { APP_ORIGIN, createTestApp, makeKey, mintToken, testEnv } from '../../test/support/app.js';
+import { docx, pdf, RESUME_LINES } from '../../test/support/documents.js';
+import { seedModel, textReply } from '../../test/support/llm.js';
+import { startTestDb, type TestDb } from '../../test/support/pg.js';
+import { createDb } from '../db/client.js';
+import { fact } from '../db/schema/facts.js';
+import { storedFile } from '../db/schema/files.js';
+import { aiCall } from '../db/schema/llm.js';
+import { taskModel } from '../db/schema/models.js';
+import { FactService } from '../facts/facts.service.js';
+import { LlmService } from '../llm/llm.module.js';
+import { runTask } from '../llm/run-task.js';
+
+const XSRF = 'A'.repeat(43);
+const TASK = 'import_resume';
+
+let testDb: TestDb;
+let pg: ReturnType<typeof createDb>;
+let app: INestApplication;
+let srv: ReturnType<INestApplication['getHttpServer']>;
+let token: string;
+// one mock per provider, by its locality
+let local: MockLanguageModelV4;
+let external: MockLanguageModelV4;
+
+const RESUME = {
+  jobs: [
+    {
+      employer: 'Example Works',
+      title: 'Senior Engineer',
+      location: '',
+      period: { start: '2020-03', end: 'present' },
+      accomplishments: [
+        {
+          text: 'Cut page load time by 30% for the store with TypeScript',
+          skills: ['TypeScript'],
+          period: { start: '', end: '' },
+          metrics: [
+            {
+              value: 30,
+              unit: '%',
+              direction: 'decrease',
+              subject: 'page load time',
+              period: '',
+              scope: 'the store',
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  projects: [
+    {
+      name: 'Sample Tool',
+      accomplishments: [
+        {
+          text: 'Wrote a sample tool',
+          skills: [],
+          period: { start: '2022', end: '' },
+          metrics: [],
+        },
+      ],
+    },
+  ],
+  education: [
+    {
+      institution: 'Example College',
+      credential: 'BSc',
+      field: 'Computer Science',
+      period: { start: '', end: '2016' },
+    },
+  ],
+  certifications: [],
+  skills: ['Go', 'go', 'SQL'],
+  eligibility: [],
+};
+
+beforeAll(async () => {
+  testDb = await startTestDb();
+  await testDb.migrate();
+  pg = createDb(testDb.urls.rt_app);
+  const key = await makeKey('kid-1');
+  token = await mintToken(key);
+  const env = testEnv({ DATABASE_URL: testDb.urls.rt_app });
+  app = await createTestApp(env, createLocalJWKSet({ keys: [key.publicJwk] }), {
+    database: true,
+    configure: (builder) =>
+      builder.overrideProvider(LlmService).useValue({
+        run: (task: never, input: never, opts: never) =>
+          runTask(
+            {
+              db: pg.db,
+              env,
+              createModel: (provider) => (provider.locality === 'local' ? local : external),
+            },
+            task,
+            input,
+            opts,
+          ),
+      }),
+  });
+  srv = app.getHttpServer();
+}, 240_000);
+
+afterAll(async () => {
+  await app?.close();
+  await pg?.pool.end();
+  await testDb?.stop();
+});
+
+beforeEach(async () => {
+  local = new MockLanguageModelV4({ doGenerate: textReply(JSON.stringify(RESUME)) });
+  external = new MockLanguageModelV4({ doGenerate: textReply(JSON.stringify(RESUME)) });
+  await pg.pool.query('DELETE FROM ai_call_cache');
+});
+
+const send = (path: string) =>
+  request(srv)
+    .post(`/api/${path}`)
+    .set('cf-access-jwt-assertion', token)
+    .set('Cookie', `XSRF-TOKEN=${XSRF}`)
+    .set('X-XSRF-TOKEN', XSRF)
+    .set('Origin', APP_ORIGIN);
+const get = (path: string) =>
+  request(srv).get(`/api/${path}`).set('cf-access-jwt-assertion', token);
+const upload = (file: Buffer, name = 'resume.pdf') => send('uploads').attach('file', file, name);
+const confirmed = {
+  name: 'Robin Sample',
+  emails: ['robin.sample@example.org'],
+  phones: ['(217) 555-0142'],
+  addressLines: ['12 Example Street, Springfield, IL 62701'],
+  urls: ['linkedin.com/in/robin-sample'],
+};
+
+async function uploaded(): Promise<string> {
+  const res = await upload(docx(RESUME_LINES)).expect(201);
+  return (res.body as UploadResponse).fileId;
+}
+async function start(fileId: string): Promise<string> {
+  const res = await send('import').send({ fileId, contact: confirmed }).expect(201);
+  return (res.body as { runId: string }).runId;
+}
+async function settled(runId: string): Promise<RunResponse> {
+  return vi.waitFor(
+    async () => {
+      const run = (await get(`runs/${runId}`).expect(200)).body as RunResponse;
+      expect(['queued', 'running']).not.toContain(run.status);
+      return run;
+    },
+    { timeout: 20_000, interval: 200 },
+  );
+}
+const factsOf = async (runId: string) => {
+  const { containers, facts } = (await get('facts').expect(200)).body as FactsResponse;
+  const mine = facts.filter(
+    ({ newest: { source } }) => source.kind === 'imported' && source.runId === runId,
+  );
+  return { containers, facts: mine };
+};
+
+describe('POST /api/uploads', () => {
+  it('returns the text and the detected contact details, and keeps the file', async () => {
+    const file = pdf([RESUME_LINES]);
+    const { body } = (await upload(file).expect(201)) as { body: UploadResponse };
+    expect(body.text).toContain('Example Works - Senior Engineer');
+    expect(body.contact).toEqual(confirmed);
+    const rows = await pg.db.select().from(storedFile);
+    const row = rows.find(({ id }) => id === body.fileId);
+    expect(row).toMatchObject({ mime: 'application/pdf', pageCount: 1, versionOwned: false });
+    expect(row?.bytes.equals(file)).toBe(true);
+  });
+
+  it('refuses a file over 10 MB, a renamed picture, a scan and no file, and calls no model', async () => {
+    const before = await pg.db.$count(storedFile);
+    const calls = await pg.db.$count(aiCall);
+    await upload(Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(11 << 20)])).expect(413);
+    const png = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.alloc(500)]);
+    await upload(png).expect(422);
+    const scan = await upload(pdf([[]])).expect(422);
+    expect((scan.body as { message: string }).message).toMatch(/no readable text/);
+    await send('uploads').expect(400);
+    expect(await pg.db.$count(storedFile)).toBe(before);
+    expect(await pg.db.$count(aiCall)).toBe(calls);
+  });
+
+  it('is refused without an Access token', async () => {
+    await request(srv)
+      .post('/api/uploads')
+      .set('Cookie', `XSRF-TOKEN=${XSRF}`)
+      .set('X-XSRF-TOKEN', XSRF)
+      .set('Origin', APP_ORIGIN)
+      .attach('file', docx(RESUME_LINES), 'resume.docx')
+      .expect(403);
+  });
+});
+
+describe('POST /api/import', () => {
+  it('creates only pending facts, grouped by where they belong', async () => {
+    await seedModel(pg.db, TASK);
+    const runId = await start(await uploaded());
+    expect(await settled(runId)).toMatchObject({ status: 'succeeded', kind: 'import' });
+
+    const { containers, facts } = await factsOf(runId);
+    const nameOf = (id: string | null) => containers.find((row) => row.id === id)?.name ?? null;
+    expect(facts.map(({ kind, containerId }) => [kind, nameOf(containerId)])).toEqual(
+      expect.arrayContaining([
+        ['employment', 'Example Works'],
+        ['accomplishment', 'Example Works'],
+        ['accomplishment', 'Sample Tool'],
+        ['education', 'Example College'],
+        ['skill_claim', null],
+      ]),
+    );
+    // "Go" and "go" are one skill
+    expect(facts).toHaveLength(6);
+    expect(
+      facts.every(({ current, newest }) => current === null && newest.status === 'pending'),
+    ).toBe(true);
+    expect(await app.get(FactService).approvedFacts()).toEqual([]);
+    expect(
+      facts.find(({ newest }) => JSON.stringify(newest.payload).includes('30%')),
+    ).toBeDefined();
+  });
+
+  it('removes the confirmed contact details from what an external model gets', async () => {
+    await seedModel(pg.db, TASK, { provider: { locality: 'external' } });
+    const fileId = await uploaded();
+    const runId = await start(fileId);
+    expect((await settled(runId)).status).toBe('succeeded');
+
+    expect(external.doGenerateCalls).toHaveLength(1);
+    const sent = JSON.stringify(external.doGenerateCalls[0]!.prompt);
+    expect(sent).toContain('Cut page load time');
+    for (const value of [
+      'Robin',
+      'Sample',
+      '555-0142',
+      'Example Street',
+      '62701',
+      'robin.sample',
+    ]) {
+      expect(sent, value).not.toContain(value);
+    }
+  });
+
+  it('shows what an external fallback would get, and sends it only after approval', async () => {
+    const outside = await seedModel(pg.db, TASK, { provider: { locality: 'external' } });
+    await seedModel(pg.db, TASK);
+    await pg.db.update(taskModel).set({ fallbackModelConfigIds: [outside.configId] });
+    local.doGenerate = async () => {
+      throw new APICallError({
+        message: 'down',
+        url: 'http://localhost',
+        requestBodyValues: {},
+        statusCode: 503,
+      });
+    };
+    const runId = await start(await uploaded());
+    const waiting = await settled(runId);
+    expect(waiting).toMatchObject({
+      status: 'awaiting_user',
+      awaiting: { kind: 'external_fallback_approval', toModelConfigId: outside.configId },
+    });
+    expect(JSON.stringify(waiting.awaiting)).not.toContain('555-0142');
+    expect(external.doGenerateCalls).toHaveLength(0);
+
+    await send(`runs/${runId}/resume`).send({}).expect(409);
+    await send(`runs/${runId}/resume`)
+      .send({ approveExternalModelConfigId: randomUUID() })
+      .expect(409);
+    await send(`runs/${runId}/resume`)
+      .send({ approveExternalModelConfigId: outside.configId })
+      .expect(204);
+    expect((await settled(runId)).status).toBe('succeeded');
+    expect(external.doGenerateCalls).toHaveLength(1);
+    await send(`runs/${runId}/resume`).send({}).expect(409);
+    await pg.db.update(taskModel).set({ fallbackModelConfigIds: [] });
+  });
+
+  it('imports a file once, but again after a failed or cancelled run', async () => {
+    await seedModel(pg.db, TASK);
+    local.doGenerate = async () => {
+      throw new APICallError({
+        message: 'not allowed',
+        url: 'http://localhost',
+        requestBodyValues: {},
+        statusCode: 401,
+      });
+    };
+    const fileId = await uploaded();
+    expect((await settled(await start(fileId))).status).toBe('failed');
+
+    local.doGenerate = async () => textReply(JSON.stringify(RESUME));
+    const again = { fileId, contact: confirmed };
+    const both = await Promise.all([send('import').send(again), send('import').send(again)]);
+    expect(both.map(({ status }) => status).sort()).toEqual([201, 409]);
+    const started = both.find(({ status }) => status === 201)!.body as { runId: string };
+    expect((await settled(started.runId)).status).toBe('succeeded');
+    await send('import').send(again).expect(409);
+  });
+
+  it('imports a job without a title and a school without a degree as they are', async () => {
+    await seedModel(pg.db, TASK);
+    const none = { start: '', end: '' };
+    const partial = {
+      ...Object.fromEntries(Object.keys(RESUME).map((key) => [key, []])),
+      jobs: [
+        {
+          employer: '',
+          title: 'Freelance designer',
+          location: '',
+          period: none,
+          accomplishments: [],
+        },
+      ],
+      projects: [
+        {
+          name: '',
+          accomplishments: [{ text: 'Drew 3 logos', skills: [], period: none, metrics: [] }],
+        },
+      ],
+      education: [{ institution: 'Example College', credential: '', field: '', period: none }],
+    };
+    local.doGenerate = async () => textReply(JSON.stringify(partial));
+    const runId = await start(await uploaded());
+    expect((await settled(runId)).status).toBe('succeeded');
+    const { containers, facts } = await factsOf(runId);
+    const rows = facts.map(({ containerId, newest }) => [
+      containers.find(({ id }) => id === containerId)?.name,
+      newest.payload,
+    ]);
+    expect(rows).toEqual([
+      [
+        'Freelance designer',
+        expect.objectContaining({ employer: null, title: 'Freelance designer' }),
+      ],
+      ['Untitled project', expect.objectContaining({ text: 'Drew 3 logos' })],
+      ['Example College', expect.objectContaining({ credential: null })],
+    ]);
+  });
+
+  it('asks the model again when it found nothing, and never reuses that answer', async () => {
+    await seedModel(pg.db, TASK);
+    const empty = JSON.stringify(Object.fromEntries(Object.keys(RESUME).map((key) => [key, []])));
+    let calls = 0;
+    local.doGenerate = async () => {
+      calls += 1;
+      return textReply(calls === 1 ? empty : JSON.stringify(RESUME));
+    };
+    const runId = await start(await uploaded());
+    expect((await settled(runId)).status).toBe('succeeded');
+    expect(calls).toBe(2);
+    expect((await factsOf(runId)).facts).toHaveLength(6);
+  });
+
+  it('does not reuse an answer that could not be saved', async () => {
+    // the placeholder of the long name fits in the text, the name itself doesn't
+    const name = `Robin ${'Sample'.repeat(30)}`;
+    await seedModel(pg.db, TASK, { provider: { locality: 'external' } });
+    const text = `[[CONTACT_NAME]] ${'x'.repeat(970)}`;
+    const long = {
+      ...RESUME,
+      projects: [
+        {
+          name: 'P',
+          accomplishments: [{ text, skills: [], period: { start: '', end: '' }, metrics: [] }],
+        },
+      ],
+    };
+    external.doGenerate = async () => textReply(JSON.stringify(long));
+    const file = docx([...RESUME_LINES, name]);
+    const run = async () => {
+      const { fileId } = (await upload(file).expect(201)).body as UploadResponse;
+      const res = await send('import')
+        .send({ fileId, contact: { ...confirmed, name } })
+        .expect(201);
+      return settled((res.body as { runId: string }).runId);
+    };
+    expect((await run()).steps[0]?.error).toBe('The facts of this resume could not be saved');
+    external.doGenerate = async () => textReply(JSON.stringify(RESUME));
+    expect((await run()).status).toBe('succeeded');
+  });
+
+  it('cancels a run and saves nothing of it', async () => {
+    await seedModel(pg.db, TASK);
+    const before = await pg.db.$count(fact);
+    let started = false;
+    local.doGenerate = (options) => {
+      started = true;
+      return new Promise((_, reject) => {
+        options.abortSignal?.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    };
+    const runId = await start(await uploaded());
+    await vi.waitFor(() => expect(started).toBe(true), { timeout: 10_000 });
+    await send(`runs/${runId}/cancel`).expect(204);
+    expect((await get(`runs/${runId}`)).body).toMatchObject({ status: 'cancelled' });
+    expect(await pg.db.$count(fact)).toBe(before);
+    await get(`runs/${randomUUID()}`).expect(404);
+  });
+
+  it('needs a known file and a name', async () => {
+    await send('import').send({ fileId: randomUUID(), contact: confirmed }).expect(404);
+    await send('import')
+      .send({ fileId: await uploaded(), contact: { ...confirmed, name: '' } })
+      .expect(400);
+  });
+});
+
+describe('/api/facts', () => {
+  const skill = (name: string) => ({
+    kind: 'skill_claim',
+    schemaVersion: 1,
+    skill: name,
+    detail: null,
+  });
+
+  it('creates, revises, decides and retires a fact', async () => {
+    const made = await send('facts')
+      .send({ containerId: null, payload: skill('Lua') })
+      .expect(201);
+    const { factId, revisionId } = made.body as { factId: string; revisionId: string };
+    await send(`facts/revisions/${revisionId}/decision`).send({ decision: 'approved' }).expect(204);
+    await send(`facts/${factId}/revisions`)
+      .send({ basedOnRevisionId: revisionId, payload: skill('Lua 5') })
+      .expect(201);
+    await send(`facts/${factId}/revisions`)
+      .send({ basedOnRevisionId: revisionId, payload: skill('Lua 6') })
+      .expect(409);
+    const { facts } = (await get('facts').expect(200)).body as FactsResponse;
+    expect(facts.find(({ id }) => id === factId)).toMatchObject({
+      current: { payload: { skill: 'Lua' }, status: 'approved' },
+      newest: { payload: { skill: 'Lua 5' }, status: 'pending' },
+    });
+    expect((await get(`facts/${factId}/revisions`).expect(200)).body).toHaveLength(2);
+    await send(`facts/${factId}/retire`).expect(204);
+    await send('facts')
+      .send({ containerId: null, payload: { kind: 'nothing' } })
+      .expect(400);
+  });
+
+  it('makes a group for a job that was entered by hand', async () => {
+    const made = await send('facts/containers')
+      .send({ kind: 'job', name: 'Hand Made' })
+      .expect(201);
+    expect(made.body).toMatchObject({ kind: 'job', name: 'Hand Made' });
+  });
+});
