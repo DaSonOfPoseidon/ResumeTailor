@@ -60,6 +60,7 @@ describe('detectContact', () => {
     'London, UK',
     'London, England, UK',
     'Sydney, New South Wales, AU',
+    'Melbourne, Victoria, AU',
     'Springfield, Greene County, IL 62701',
   ])('finds the place "%s"', (place) => {
     expect(detectContact(`Robin Sample\n${place}`).addressLines).toEqual([place]);
@@ -75,6 +76,14 @@ describe('detectContact', () => {
       urls: ['RobinSample.dev', 'example.net'],
     });
   });
+
+  // their letters are country codes too, so those countries are left out
+  it.each(['Java, SQL, AI', 'Docker, Git, CI', 'MBA, CPA, JD', 'MPH, DPT, PT'])(
+    'takes "%s" for no address',
+    (line) => {
+      expect(detectContact(`Robin Sample\n${line}`).addressLines).toEqual([]);
+    },
+  );
 
   it('cuts a long line without leaving half a character', () => {
     for (const pad of ['', 'a']) {

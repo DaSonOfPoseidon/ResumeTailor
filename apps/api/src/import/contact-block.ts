@@ -22,6 +22,14 @@ const REGIONS = new Set(
     'OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR AB BC MB NB NL NS NT NU ON PE QC SK YT UK US'
   ).split(' '),
 );
+// Countries written after a region, as in "Melbourne, Victoria, AU". One whose letters are a skill or a
+// credential too (AI, CI, ML, PT) is left out.
+const COUNTRIES = new Set(
+  (
+    'AE AR AT AU BE BR CH CL CN CO CZ DK EG ES FI FR GR HK HU ID IE IL IN IT JP KE KR MX MY NG NL NO NZ PH PL ' +
+    'RO SA SE SG TH TR TW UA VN ZA'
+  ).split(' '),
+);
 const STREET =
   /^\d{1,6}\s+\S.{1,60}\b(?:street|st|avenue|ave|road|rd|lane|ln|drive|dr|boulevard|blvd|court|ct|way|place|pl)\b\.?/i;
 const HEADINGS = new Set(['resume', 'résumé', 'curriculum vitae', 'cv', 'contact', 'summary']);
@@ -41,12 +49,15 @@ function isName(line: string): boolean {
 }
 
 // Any two capitals after a comma are taken for a place, because a wrong guess is easier to notice than a missing
-// one. Only a list of single words, such as skills, must end in a known region.
+// one. Only a list of single words, such as skills, must end in a known region or country.
 function isAddress(part: string): boolean {
   const [, before, region] = ADDRESS.exec(part) ?? [];
   const isPlace =
     before !== undefined &&
-    (before.split(',').length === 2 || /[^,\s]\s+[^,\s]/.test(before) || REGIONS.has(region!));
+    (before.split(',').length === 2 ||
+      /[^,\s]\s+[^,\s]/.test(before) ||
+      REGIONS.has(region!) ||
+      COUNTRIES.has(region!));
   return isPlace || STREET.test(part);
 }
 
