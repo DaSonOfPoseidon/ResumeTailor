@@ -30,13 +30,19 @@ the password manager holds:
 ## 2. Restore the database
 
 1. Clone the repository and make its settings file:
+
    ```bash
-   git clone https://github.com/DaSonOfPoseidon/ResumeTailor.git ~/restore/app && cd ~/restore/app
+   git clone https://github.com/DaSonOfPoseidon/ResumeTailor.git ~/restore/resumetailor-restore && cd ~/restore/resumetailor-restore
    cp .env.example .env && chmod 600 .env && nano .env
    ```
+
+   Keep that folder name: Compose names the project and its database volume after it, and the cleanup in section 4 deletes
+   that volume.
+
    Give each role a **new** password (`openssl rand -hex 24`), and fill in `APP_ORIGIN`, `CF_ACCESS_TEAM_DOMAIN`,
    `CF_ACCESS_AUD` and `ALLOWED_EMAILS` too, which Compose requires. For a drill any well-formed values do.
    For a drill, leave the model provider keys empty, so that restored jobs can't spend money.
+
 2. Start only the database. Its first start creates the roles and an empty `resumetailor` database:
    ```bash
    docker compose up -d --wait postgres
