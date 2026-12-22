@@ -1,0 +1,77 @@
+import { z } from 'zod';
+import type { PostingAnalysis, PostingFlag } from './postings.js';
+import type { RunResponse } from './uploads.js';
+
+export const ItemStatus = z.enum(['met', 'partial', 'unknown', 'not_met_confirmed']);
+export type ItemStatus = z.infer<typeof ItemStatus>;
+
+export const ItemAssessment = z.object({
+  itemId: z.uuid(),
+  status: ItemStatus,
+  // the approved revisions that show it
+  evidence: z.array(z.uuid()),
+  reason: z.string(),
+  // who settled it: only the user can confirm that something is not met
+  by: z.enum(['model', 'code', 'user']),
+});
+export type ItemAssessment = z.infer<typeof ItemAssessment>;
+
+// The numbers that a score depends on. They are stored as a version, so an old score stays explainable.
+export const ScoringWeights = z.object({
+  required: z.number().positive(),
+  preferred: z.number().positive(),
+  partial: z.number().min(0).max(1),
+  // percent of completeness under which a fit has low confidence
+  threshold: z.number().min(0).max(100),
+  formula: z.literal('fit*completeness'),
+});
+export type ScoringWeights = z.infer<typeof ScoringWeights>;
+
+export const Eligibility = z.enum(['eligible', 'unconfirmed', 'ineligible']);
+export type Eligibility = z.infer<typeof Eligibility>;
+
+export const Score = z.object({
+  eligibility: Eligibility,
+  // 0 to 100 over what is known; null when nothing is
+  fit: z.number().nullable(),
+  // percent, by weight
+  completeness: z.number(),
+  lowConfidence: z.boolean(),
+  rankingScore: z.number(),
+  // why there may be no fit
+  state: z.enum(['assessed', 'not_assessed', 'no_requirements']),
+  unknownCount: z.number().int(),
+});
+export type Score = z.infer<typeof Score>;
+
+export type ApplicationSummary = {
+  id: string;
+  title: string | null;
+  company: string | null;
+  createdAt: string;
+  score: Score | null;
+  run: Pick<RunResponse, 'id' | 'status'> | null;
+};
+export type ScoreEntry = {
+  number: number;
+  score: Score;
+  source: 'analysis' | 'answer';
+  createdAt: string;
+};
+export type GapQuestionResponse = {
+  id: string;
+  itemId: string;
+  question: string;
+  answer: { answer: 'met' | 'partial' | 'not_met'; factId: string | null } | null;
+};
+export type ApplicationResponse = ApplicationSummary & {
+  url: string | null;
+  text: string;
+  flags: PostingFlag[];
+  analysis: PostingAnalysis | null;
+  items: ItemAssessment[];
+  // every calculation, the oldest first
+  history: ScoreEntry[];
+  questions: GapQuestionResponse[];
+};
+export type ApplicationStartedResponse = { applicationId: string; runId: string };

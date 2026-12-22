@@ -1,0 +1,108 @@
+import type { Period } from '@resumetailor/shared';
+import type { ApprovedFact } from '../facts/facts.service.js';
+import { type SkillEntry, termIndex } from './terms.js';
+
+export type Experience = {
+  // months in jobs, and months in jobs or projects
+  professional: number;
+  total: number;
+  // the revisions whose dates were counted
+  evidence: string[];
+};
+
+type Range = { from: number; to: number };
+
+// A date as a number of months. A year alone could be any of its months.
+function monthOf(date: string, ifYearOnly: number): number {
+  const [year, month] = date.split('-').map(Number);
+  return year! * 12 + (month ?? ifYearOnly) - 1;
+}
+
+// The months of a period, both ends included. What the dates leave open counts for the least: a year alone
+// starts in December or ends in January, and a missing date gives nothing.
+function rangeOf(period: Period | null, now: Date): Range | null {
+  if (period === null || period.start === null || period.end === null) {
+    return null;
+  }
+  const today = now.getUTCFullYear() * 12 + now.getUTCMonth();
+  const from = monthOf(period.start, 12);
+  const to = Math.min(period.end === 'present' ? today : monthOf(period.end, 1), today);
+  return from <= to ? { from, to } : null;
+}
+
+function countMonths(ranges: Range[]): number {
+  const months = new Set<number>();
+  for (const { from, to } of ranges) {
+    for (let month = from; month <= to; month += 1) {
+      months.add(month);
+    }
+  }
+  return months.size;
+}
+
+// Experience that the given revisions back. An accomplishment without dates of its own counts for the job it
+// belongs to, and overlapping times count once.
+export function monthsBackedBy(
+  facts: readonly ApprovedFact[],
+  revisionIds: ReadonlySet<string>,
+  now: Date,
+): Experience {
+  const jobs = new Map<string, Range[]>();
+  for (const { containerId, payload } of facts) {
+    if (payload.kind === 'employment' && containerId !== null) {
+      const range = rangeOf(payload.period, now);
+      jobs.set(containerId, [...(jobs.get(containerId) ?? []), ...(range ? [range] : [])]);
+    }
+  }
+  const professional: Range[] = [];
+  const others: Range[] = [];
+  const evidence: string[] = [];
+  for (const { revisionId, containerId, payload } of facts) {
+    if (
+      !revisionIds.has(revisionId) ||
+      (payload.kind !== 'employment' && payload.kind !== 'accomplishment')
+    ) {
+      continue;
+    }
+    const job = containerId === null ? undefined : jobs.get(containerId);
+    const own = rangeOf(payload.period, now);
+    const ranges = payload.period !== null ? (own ? [own] : []) : (job ?? []);
+    if (ranges.length > 0) {
+      (job || payload.kind === 'employment' ? professional : others).push(...ranges);
+      evidence.push(revisionId);
+    }
+  }
+  return {
+    professional: countMonths(professional),
+    total: countMonths([...professional, ...others]),
+    evidence,
+  };
+}
+
+// The revisions of accomplishments that name the skill
+export function backingSkill(
+  facts: readonly ApprovedFact[],
+  skill: string,
+  skills: readonly SkillEntry[],
+): Set<string> {
+  const canonical = termIndex(skills);
+  const wanted = canonical(skill);
+  return new Set(
+    facts
+      .filter(
+        ({ payload }) =>
+          payload.kind === 'accomplishment' &&
+          payload.skills.some((name) => canonical(name) === wanted),
+      )
+      .map(({ revisionId }) => revisionId),
+  );
+}
+
+export function monthsOfExperience(
+  facts: readonly ApprovedFact[],
+  skill: string,
+  now: Date,
+  skills: readonly SkillEntry[] = [],
+): Experience {
+  return monthsBackedBy(facts, backingSkill(facts, skill, skills), now);
+}

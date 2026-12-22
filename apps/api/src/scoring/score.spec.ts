@@ -1,0 +1,113 @@
+import { randomUUID } from 'node:crypto';
+import type { ItemStatus, Requirement, RequirementGroup, Score } from '@resumetailor/shared';
+import { compareScores, groupStatus, scoreApplication } from './score.js';
+
+const WEIGHTS = {
+  required: 3,
+  preferred: 1,
+  partial: 0.5,
+  threshold: 50,
+  formula: 'fit*completeness',
+} as const;
+
+const M = 'met';
+const P = 'partial';
+const U = 'unknown';
+const N = 'not_met_confirmed';
+
+describe('groupStatus', () => {
+  it.each([
+    ['any_of', [M, N, U], M],
+    ['any_of', [P, U, N], P],
+    ['any_of', [N, N], N],
+    ['any_of', [N, U], U],
+    ['any_of', [U, U], U],
+    ['all_of', [M, M], M],
+    ['all_of', [M, U, N], N],
+    ['all_of', [M, P, U], U],
+    ['all_of', [M, P], P],
+    ['all_of', [P, P], P],
+  ] as const)('%s of %j is %s', (mode, statuses, expected) => {
+    expect(groupStatus(mode, statuses)).toBe(expected);
+  });
+});
+
+// one group per entry: its status and what is special about its only item
+function score(...entries: [ItemStatus, Partial<Requirement>?][]): Score {
+  const assessment: { itemId: string; status: ItemStatus }[] = [];
+  const groups = entries.map(([status, part = {}]): RequirementGroup => {
+    const id = randomUUID();
+    assessment.push({ itemId: id, status });
+    return {
+      id: randomUUID(),
+      mode: 'all_of',
+      items: [
+        {
+          id,
+          kind: 'skill',
+          term: 'x',
+          importance: 'required',
+          hard: false,
+          minYears: null,
+          sourceQuotes: ['x'],
+          ...part,
+        },
+      ],
+    };
+  });
+  return scoreApplication({ groups }, assessment, WEIGHTS);
+}
+const preferred = { importance: 'preferred' } as const;
+const permit = { kind: 'eligibility', hard: true } as const;
+
+describe('scoreApplication', () => {
+  it('weighs required over preferred, over what is known', () => {
+    // 3 + 0.5 of 3 + 0 of 1, out of 7 known; 3 unknown
+    expect(score([M], [P], [N, preferred], [U])).toEqual({
+      eligibility: 'eligible',
+      fit: 64.3,
+      completeness: 70,
+      lowConfidence: false,
+      rankingScore: 45,
+      state: 'assessed',
+      unknownCount: 1,
+    });
+  });
+
+  it('has no fit when nothing is known, and says when nothing is asked', () => {
+    expect(score([U], [U, preferred])).toMatchObject({
+      fit: null,
+      completeness: 0,
+      state: 'not_assessed',
+    });
+    expect(score()).toMatchObject({ fit: null, state: 'no_requirements', eligibility: 'eligible' });
+  });
+
+  it('decides eligibility only from hard permits, degrees and certificates, and keeps permits out of the fit', () => {
+    expect(score([M], [U, permit])).toMatchObject({
+      eligibility: 'unconfirmed',
+      fit: 100,
+      completeness: 100,
+    });
+    expect(score([M], [N, permit])).toMatchObject({ eligibility: 'ineligible', fit: 100 });
+    expect(score([M, permit], [M, { kind: 'degree', hard: true }]).eligibility).toBe('eligible');
+    expect(score([N, { hard: true }], [N, { kind: 'degree' }]).eligibility).toBe('eligible');
+  });
+
+  it('ranks a well-known fit over a perfect one that is mostly unknown', () => {
+    const perfect = score([M, preferred], [U], [U, preferred]);
+    const good = score([M], [M], [N, preferred]);
+    expect([perfect.fit, perfect.completeness]).toEqual([100, 20]);
+    expect(good.fit).toBe(85.7);
+    expect([perfect, good].sort(compareScores)).toEqual([good, perfect]);
+  });
+
+  it('sorts by eligibility, then low confidence, then rank, and what has no score last', () => {
+    const base = score([M]);
+    const weak = { ...base, fit: 20, rankingScore: 20 };
+    const unsure = { ...base, lowConfidence: true, rankingScore: 49 };
+    const unconfirmed = { ...base, eligibility: 'unconfirmed' as const };
+    const list = [null, unconfirmed, unsure, weak, base];
+    expect(list.sort(compareScores)).toEqual([base, weak, unsure, unconfirmed, null]);
+  });
+});

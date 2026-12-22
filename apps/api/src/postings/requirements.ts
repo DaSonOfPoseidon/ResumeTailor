@@ -1,0 +1,121 @@
+import type { PostingAnalysis, Requirement, RequirementGroup } from '@resumetailor/shared';
+import { type SkillEntry, termIndex } from '../scoring/terms.js';
+
+// Quotes are compared without case, spacing and the kind of quotation marks and dashes
+const comparable = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[‘’‚′`]/g, "'")
+    .replace(/[“”„″]/g, '"')
+    .replace(/[‐-―−]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const isWordPart = (char: string | undefined) => char !== undefined && /[\p{L}\p{N}]/u.test(char);
+
+// Whether the text holds the quote as whole words, so "Go" is not found in "Google"
+function contains(text: string, quote: string): boolean {
+  if (quote === '') {
+    return false;
+  }
+  for (let at = text.indexOf(quote); at !== -1; at = text.indexOf(quote, at + 1)) {
+    const cutsStart = isWordPart(quote[0]) && isWordPart(text[at - 1]);
+    const end = at + quote.length;
+    if (!cutsStart && !(isWordPart(quote.at(-1)) && isWordPart(text[end]))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const withItems = (group: RequirementGroup, items: Requirement[]) => ({ ...group, items });
+
+// Drops the quotes that the posting doesn't have, and the requirements that are left without one
+export function checkQuotes(analysis: PostingAnalysis, postingText: string): PostingAnalysis {
+  const text = comparable(postingText);
+  const dropped = [...analysis.dropped];
+  const groups = analysis.groups.map((group) =>
+    withItems(
+      group,
+      group.items.flatMap((item) => {
+        const sourceQuotes = item.sourceQuotes.filter((quote) => contains(text, comparable(quote)));
+        if (sourceQuotes.length === 0) {
+          dropped.push({ term: item.term, quotes: item.sourceQuotes });
+          return [];
+        }
+        return [{ ...item, sourceQuotes }];
+      }),
+    ),
+  );
+  return { ...analysis, groups: groups.filter(({ items }) => items.length > 0), dropped };
+}
+
+const merge = (a: Requirement, b: Requirement): Requirement => ({
+  ...a,
+  importance: [a, b].some(({ importance }) => importance === 'required') ? 'required' : 'preferred',
+  hard: a.hard || b.hard,
+  sourceQuotes: [...new Set([...a.sourceQuotes, ...b.sourceQuotes])].slice(0, 40),
+});
+
+// Merges what the posting asks for more than once. The strongest importance wins, and all quotes are kept.
+// Other years are another requirement: "3 years, 5 preferred" are two.
+export function dedupeRequirements(
+  analysis: PostingAnalysis,
+  skills: readonly SkillEntry[],
+): PostingAnalysis {
+  const canonical = termIndex(skills);
+  const keyOf = ({ kind, term, minYears }: Requirement) =>
+    `${kind}\n${canonical(term)}\n${minYears ?? ''}`;
+
+  let groups = analysis.groups.map((group) => {
+    const own = new Map<string, Requirement>();
+    for (const item of group.items) {
+      const earlier = own.get(keyOf(item));
+      own.set(keyOf(item), earlier ? merge(earlier, item) : item);
+    }
+    return withItems(group, [...own.values()]);
+  });
+
+  // everything outside a choice has to be met anyway, so there it only needs to stand once
+  const isChoice = ({ mode, items }: RequirementGroup) => mode === 'any_of' && items.length > 1;
+  const kept = new Map<string, Requirement>();
+  for (const importance of ['required', 'preferred'] as const) {
+    for (const item of groups.filter((group) => !isChoice(group)).flatMap(({ items }) => items)) {
+      if (item.importance === importance) {
+        const earlier = kept.get(keyOf(item));
+        kept.set(keyOf(item), earlier ? merge(earlier, item) : item);
+      }
+    }
+  }
+  const choices = new Map<string, RequirementGroup>();
+  const choiceKey = ({ items }: RequirementGroup) => items.map(keyOf).sort().join('\n\n');
+  for (const group of groups.filter(isChoice)) {
+    const earlier = choices.get(choiceKey(group));
+    choices.set(
+      choiceKey(group),
+      earlier
+        ? withItems(
+            earlier,
+            earlier.items.map((item) =>
+              merge(
+                item,
+                group.items.find((other) => keyOf(other) === keyOf(item))!,
+              ),
+            ),
+          )
+        : group,
+    );
+  }
+  groups = groups.flatMap((group) => {
+    if (isChoice(group)) {
+      const choice = choices.get(choiceKey(group))!;
+      return choice.id === group.id ? [choice] : [];
+    }
+    const items = group.items.flatMap((item) => {
+      const winner = kept.get(keyOf(item))!;
+      return winner.id === item.id ? [winner] : [];
+    });
+    return items.length > 0 ? [withItems(group, items)] : [];
+  });
+  return { ...analysis, groups };
+}
