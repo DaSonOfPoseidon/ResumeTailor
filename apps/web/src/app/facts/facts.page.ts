@@ -27,7 +27,7 @@ const LOOSE: { id: string; name: string; kinds: FactResponse['kind'][] }[] = [
   { id: 'other', name: 'Other', kinds: ['accomplishment', 'employment', 'education'] },
 ];
 
-function rowOf(fact: FactResponse): Row {
+function rowOf(fact: FactResponse, refusedOver?: string): Row {
   const retired = fact.status === 'retired';
   const versions: Version[] = [];
   if (fact.current) {
@@ -38,8 +38,9 @@ function rowOf(fact: FactResponse): Row {
     );
   }
   const pending = fact.newest.status === 'pending';
-  // a rejected change of a fact in use is only in its history
-  if (fact.current === null || (pending && fact.newest.id !== fact.current.id)) {
+  // a rejected change of a fact in use is only in its history, unless a save was refused over it
+  const shown = pending || fact.newest.id === refusedOver;
+  if (fact.current === null || (shown && fact.newest.id !== fact.current.id)) {
     versions.push(
       retired
         ? { mark: 'retired', label: 'Retired', revision: fact.newest }
@@ -146,7 +147,7 @@ const isSettledAway = (row: Row) =>
                       <button
                         type="button"
                         data-test="edit"
-                        [attr.aria-describedby]="'text-' + row.fact.newest.id"
+                        [attr.aria-describedby]="'text-' + row.versions.at(-1)!.revision.id"
                         [disabled]="busy()"
                         (click)="edit(row)"
                       >
@@ -214,6 +215,8 @@ export class FactsPage {
     factId: string;
     basedOn: string;
     payload: FactPayload;
+    // the newer version a save was refused over, which is shown while the form is open
+    refusedOver?: string;
   } | null>(null);
   protected readonly history = signal<{
     factId: string;
@@ -221,7 +224,10 @@ export class FactsPage {
   } | null>(null);
   protected readonly statusText = STATUS_TEXT;
 
-  private readonly rows = computed(() => (this.data()?.facts ?? []).map(rowOf));
+  private readonly rows = computed(() => {
+    const refusedOver = this.editing()?.refusedOver;
+    return (this.data()?.facts ?? []).map((fact) => rowOf(fact, refusedOver));
+  });
   protected readonly hidden = computed(() => this.rows().filter(isSettledAway).length);
   protected readonly summary = computed(() => {
     const inUse = this.rows().filter(
@@ -310,7 +316,12 @@ export class FactsPage {
         // shows the newer version above the form, so saving again is the user's choice
         await this.load();
         const newest = this.data()?.facts.find(({ id }) => id === edited.factId)?.newest;
-        this.editing.set({ ...edited, basedOn: newest?.id ?? edited.basedOn });
+        const newer = newest !== undefined && newest.id !== edited.basedOn;
+        this.editing.set({
+          ...edited,
+          basedOn: newest?.id ?? edited.basedOn,
+          refusedOver: newer ? newest.id : edited.refusedOver,
+        });
       }
     }
     this.busy.set(false);

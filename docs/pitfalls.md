@@ -176,3 +176,7 @@ new class.
   of its own, so a refused answer left an empty school that nothing in the app removes. Make what an action needs in the
   action's own transaction, and test that a failure there leaves nothing. Found by the gate on the gap questions
   (`apps/web/src/app/applications/gap-question.ts`).
+- **A list that takes in ordinary words.** A list of codes was added so that more lines would match, and some of its
+  entries are common abbreviations in the same text (`IT`, `SE` and `AE` as countries), so a skills line became an
+  address. Test each kind of entry against the text that must not match, and keep only what the feature needs. Found by
+  the gate on the contact block (`apps/api/src/import/contact-block.ts`).
