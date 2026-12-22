@@ -12,12 +12,13 @@ const URL =
 const SEPARATOR = /\s*[|•·●▪–—]\s*|\s{3,}|\t+/;
 // Technologies that read like a domain
 const NOT_LINKS = new Set(['asp.net', 'ado.net', 'vb.net', 'ml.net', 'socket.io']);
-// "Springfield, IL" with or without a ZIP code, and with or without a street before it
-const ADDRESS = /^(?:[^,]{1,80},\s*){1,3}([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/;
-const STATES = new Set(
+// "Springfield, IL" or "Toronto, ON", with or without a postal code or a street before it
+const ADDRESS =
+  /^((?:[^,]{1,80},\s*){1,3})([A-Z]{2})(?:\s+(?:\d{5}(?:-\d{4})?|[A-Z]\d[A-Z] ?\d[A-Z]\d))?$/;
+const REGIONS = new Set(
   (
     'AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND ' +
-    'OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR'
+    'OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR AB BC MB NB NL NS NT NU ON PE QC SK YT UK US'
   ).split(' '),
 );
 const STREET =
@@ -38,7 +39,14 @@ function isName(line: string): boolean {
   );
 }
 
-const isAddress = (part: string) => STATES.has(ADDRESS.exec(part)?.[1] ?? '') || STREET.test(part);
+// One comma and any two capitals is taken for a place: a wrong guess is easier to notice than a missing one.
+// With more commas, which a list of skills has too, the capitals must be a known region.
+function isAddress(part: string): boolean {
+  const [, before, region] = ADDRESS.exec(part) ?? [];
+  const isPlace =
+    before !== undefined && (before.split(',').length === 2 || REGIONS.has(region ?? ''));
+  return isPlace || STREET.test(part);
+}
 
 // A guess at the contact details, for the user to correct before anything is sent to a model
 export function detectContact(text: string): ContactInfo {

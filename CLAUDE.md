@@ -11,7 +11,8 @@ tests start Postgres through Docker):
 npm run lint && npm run format:check && npm run build && npm test
 ```
 
-To see the pages while you change them, run the API on port 3000 with `APP_ORIGIN=http://localhost:4200`, and
+To see the pages while you change them, run the API on port 3000 with `NODE_ENV=development`,
+`APP_ORIGIN=http://localhost:4200` and any address as `DEV_ACCESS_EMAIL`, which stands in for Cloudflare Access. Then run
 `npm start -w apps/web`.
 
 ## Conventions

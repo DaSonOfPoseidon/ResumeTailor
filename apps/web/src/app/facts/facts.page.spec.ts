@@ -152,7 +152,7 @@ describe('FactsPage', () => {
 
     type('value', '35.5');
     type('scope', 'the store');
-    type('skills', 'TypeScript, , SQL');
+    type('skills', 'TypeScript\n\nHazard analysis (HAZOP, FMEA)');
     await save();
     const refused = http.expectOne('/api/facts/f/revisions');
     const payload = result('Better text') as Extract<FactPayload, { kind: 'accomplishment' }>;
@@ -160,7 +160,7 @@ describe('FactsPage', () => {
       basedOnRevisionId: 'r1',
       payload: {
         ...payload,
-        skills: ['TypeScript', 'SQL'],
+        skills: ['TypeScript', 'Hazard analysis (HAZOP, FMEA)'],
         metrics: [{ ...payload.metrics[0], value: 35.5, scope: 'the store' }],
       },
     });

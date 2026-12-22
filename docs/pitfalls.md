@@ -125,3 +125,10 @@ new class.
   no unions and no length keywords in what a model returns. Found by the gate on the resume import (`import-resume.ts`).
 - **A required field that the source may lack.** A model that must fill it in invents a value. Every field that a resume or
   posting can leave out needs a way to say so. Found by the gate on the resume import (`import-resume.ts`).
+- **Work that only the address bar knows.** A page followed a run by the id in its URL, so leaving the page lost it while the
+  API refused to start another. Whatever runs or waits on the server needs a way back from the page. Found by the gate on the
+  import page (`apps/web/src/app/facts/import.page.ts`).
+- **A page whose first request is a change.** The API sets the XSRF cookie on a GET, so a page that only posts is refused when
+  it is opened directly. Load something first. Found by the gate on the import page.
+- **A consent that names nothing.** A button to send data stayed active while the receiver's name was unknown. Ask only when
+  everything the user agrees to is on the screen. Found by the gate on the run status (`run-status.ts`).

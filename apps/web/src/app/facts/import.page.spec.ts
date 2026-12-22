@@ -5,7 +5,7 @@ import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { ImportPage } from './import.page';
 
-async function open(url = '/import') {
+async function open(url = '/import', runs: { id: string; status: string }[] = []) {
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
@@ -21,11 +21,22 @@ async function open(url = '/import') {
     await harness.fixture.whenStable();
     harness.detectChanges();
   };
+  // each look at the page without a run asks for the unfinished imports
+  const answerOpen = async (list = runs) => {
+    http.expectOne('/api/import').flush({ runs: list });
+    await settle();
+  };
+  if (!url.includes('run=')) {
+    await answerOpen();
+  }
   const choose = async () => {
     const picker = root.querySelector<HTMLInputElement>('input[type="file"]')!;
     Object.defineProperty(picker, 'files', { value: [new File(['x'], 'cv.pdf')] });
     picker.dispatchEvent(new Event('change'));
     await settle();
+    // this GET sets the cookie that the upload has to send back
+    http.expectNone('/api/uploads');
+    await answerOpen();
   };
   return { http, root, settle, choose };
 }
@@ -55,7 +66,7 @@ describe('ImportPage', () => {
     const button = root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(button.disabled).toBe(true);
     await submit();
-    http.expectNone('/api/import');
+    http.expectNone({ method: 'POST', url: '/api/import' });
     expect(root.querySelector('pre')!.textContent).toBe(uploaded.text);
 
     const phones = root.querySelector<HTMLTextAreaElement>('[name="phones"]')!;
@@ -67,7 +78,7 @@ describe('ImportPage', () => {
     expect(phones.value).toContain('0143');
     expect(button.disabled).toBe(false);
     await submit();
-    const start = http.expectOne('/api/import');
+    const start = http.expectOne({ method: 'POST', url: '/api/import' });
     expect(start.request.body).toEqual({
       fileId: 'file-1',
       contact: {
@@ -84,6 +95,13 @@ describe('ImportPage', () => {
     http.expectOne('/api/runs/run-1').flush({ id: 'run-1', status: 'succeeded', steps: [] });
     await settle();
     expect(root.querySelector('[data-test="review"]')!.getAttribute('href')).toBe('/facts');
+  });
+
+  it('leads back to an import that is not finished', async () => {
+    const { root } = await open('/import', [{ id: 'run-3', status: 'awaiting_user' }]);
+    const link = root.querySelector('[data-test="open-import"]')!;
+    expect(link.getAttribute('href')).toBe('/import?run=run-3');
+    expect(root.querySelector('input[type="file"]')).not.toBeNull();
   });
 
   it('shows why a file was refused, and lets the user choose again', async () => {

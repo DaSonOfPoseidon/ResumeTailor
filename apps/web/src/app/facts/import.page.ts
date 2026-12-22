@@ -1,7 +1,7 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import type { RunResponse, UploadResponse } from '@resumetailor/shared';
+import type { OpenImportsResponse, RunResponse, UploadResponse } from '@resumetailor/shared';
 import { map } from 'rxjs';
 import { errorText } from '../shared/error-text';
 import { RunStatus } from '../shared/run-status';
@@ -80,6 +80,15 @@ const linesOf = (text: string) =>
         </div>
       </form>
     } @else {
+      @for (run of open(); track run.id) {
+        <p>
+          <a routerLink="/import" [queryParams]="{ run: run.id }" data-test="open-import">{{
+            run.status === 'awaiting_user'
+              ? 'An import waits for your decision'
+              : 'An import is still running'
+          }}</a>
+        </p>
+      }
       <p>
         Its jobs, results, education and skills become separate facts. You review each one before it
         is used in an application.
@@ -136,6 +145,24 @@ export class ImportPage {
   protected readonly outcome = signal<RunResponse['status'] | null>(null);
   protected readonly error = signal<string | null>(null);
 
+  protected readonly open = signal<OpenImportsResponse['runs']>([]);
+
+  constructor() {
+    effect(() => {
+      const following = this.runId() !== null;
+      untracked(() => {
+        this.outcome.set(null);
+        if (!following) {
+          this.loadOpen().catch((error: unknown) => this.error.set(errorText(error)));
+        }
+      });
+    });
+  }
+
+  private async loadOpen(): Promise<void> {
+    this.open.set((await this.api.openImports()).runs);
+  }
+
   protected reset(): void {
     this.uploaded.set(null);
     this.confirmed.set(false);
@@ -150,6 +177,8 @@ export class ImportPage {
     this.reset();
     this.busy.set(true);
     try {
+      // the API sets the XSRF cookie on a GET, and refuses an upload without it
+      await this.loadOpen();
       this.uploaded.set(await this.api.upload(file));
     } catch (error) {
       this.error.set(errorText(error));
@@ -177,7 +206,6 @@ export class ImportPage {
         urls: linesOf(text('urls')),
       });
       this.reset();
-      this.outcome.set(null);
       await this.router.navigate(['/import'], { queryParams: { run: runId } });
     } catch (error) {
       this.error.set(errorText(error));

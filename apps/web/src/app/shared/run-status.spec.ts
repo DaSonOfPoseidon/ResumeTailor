@@ -97,6 +97,32 @@ describe('RunStatus', () => {
     expect(button('approve')).toBeNull();
   });
 
+  it('approves no external model before its name is known', async () => {
+    const { http, tick, root, button } = open();
+    const waiting = run({
+      status: 'awaiting_user',
+      awaiting: {
+        kind: 'external_fallback_approval',
+        fromModelConfigId: 'local-1',
+        toModelConfigId: 'ext-1',
+        preview: { prompt: 'text' },
+      },
+    });
+    http.expectOne('/api/runs/r').flush(waiting);
+    await tick();
+    http.expectOne('/api/settings/models').flush(null, { status: 502, statusText: 'Bad gateway' });
+    await tick();
+    expect(button('approve')!.disabled).toBe(true);
+    expect(root.textContent).toContain('name could not be loaded');
+    await tick(1_500);
+    http.expectOne('/api/runs/r').flush(waiting);
+    await tick();
+    http.expectOne('/api/settings/models').flush(models);
+    await tick();
+    expect(button('approve')!.disabled).toBe(false);
+    expect(button('approve')!.textContent).toContain('Large (cloud)');
+  });
+
   it.each([
     [
       {
@@ -127,6 +153,9 @@ describe('RunStatus', () => {
     expect(resume.request.body).toEqual({});
     resume.flush({ message: 'This run is not waiting for you' }, { status: 409, statusText: 'No' });
     await tick();
+    await answer({ status: 'running' });
+    // it is still there after the next poll
+    await tick(1_500);
     await answer({ status: 'running' });
     expect(root.querySelector('[role="alert"]')!.textContent).toContain('not waiting');
   });

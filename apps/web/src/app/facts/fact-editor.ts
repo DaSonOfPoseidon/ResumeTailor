@@ -61,8 +61,8 @@ const orNull = (text: string) => (text.trim() === '' ? null : text.trim());
       }
       @if (payload().kind === 'accomplishment') {
         <label>
-          Skills, separated by commas
-          <input name="skills" [value]="skills()" />
+          Skills, each on its own line
+          <textarea name="skills" rows="3" [value]="skills()"></textarea>
         </label>
         <fieldset>
           <legend>Numbers</legend>
@@ -195,7 +195,7 @@ export class FactEditor {
   }
   protected skills(): string {
     const payload = this.payload();
-    return payload.kind === 'accomplishment' ? payload.skills.join(', ') : '';
+    return payload.kind === 'accomplishment' ? payload.skills.join('\n') : '';
   }
   protected directionOf(value: string): Metric['direction'] {
     return this.directions.find((option) => option.value === value)?.value ?? 'absolute';
@@ -254,7 +254,7 @@ export class FactEditor {
       }
       changed['metrics'] = metrics;
       changed['skills'] = String(data.get('skills') ?? '')
-        .split(',')
+        .split('\n')
         .map((skill) => skill.trim())
         .filter((skill) => skill !== '');
     }

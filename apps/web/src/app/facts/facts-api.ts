@@ -6,6 +6,7 @@ import type {
   FactPayload,
   FactRevisionResponse,
   FactsResponse,
+  OpenImportsResponse,
   RunStartedResponse,
   UploadResponse,
 } from '@resumetailor/shared';
@@ -22,6 +23,7 @@ export class FactsApi {
     body.append('file', file);
     return firstValueFrom(this.http.post<UploadResponse>('/api/uploads', body));
   };
+  openImports = () => firstValueFrom(this.http.get<OpenImportsResponse>('/api/import'));
   startImport = (fileId: string, contact: ConfirmedContact) =>
     firstValueFrom(this.http.post<RunStartedResponse>('/api/import', { fileId, contact }));
 

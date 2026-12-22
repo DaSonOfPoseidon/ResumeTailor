@@ -24,8 +24,8 @@ const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`;
   selector: 'app-run-status',
   imports: [RouterLink],
   template: `
-    @if (error()) {
-      <p role="alert" class="error">{{ error() }}</p>
+    @if (failed() ?? error(); as message) {
+      <p role="alert" class="error">{{ message }}</p>
     }
     @if (run(); as r) {
       <p role="status" data-test="run-state" class="state">{{ stateText(r) }}</p>
@@ -48,13 +48,16 @@ const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`;
             <p>{{ reasonText(reason) }}</p>
             <p><a routerLink="/settings/models">Open the model settings</a></p>
           }
+          @if (reason.kind === 'external_fallback_approval' && !labels()[reason.toModelConfigId]) {
+            <p class="note">The model's name could not be loaded. Trying again.</p>
+          }
           <div class="actions">
             @if (reason.kind === 'external_fallback_approval') {
               <button
                 type="button"
                 class="primary"
                 data-test="approve"
-                [disabled]="busy()"
+                [disabled]="busy() || !labels()[reason.toModelConfigId]"
                 (click)="resume(reason.toModelConfigId)"
               >
                 Send this to {{ modelName(reason.toModelConfigId) }}
@@ -110,8 +113,10 @@ export class RunStatus {
 
   protected readonly run = signal<RunResponse | null>(null);
   protected readonly error = signal<string | null>(null);
+  // why the last answer of the user did not work: it stays until the next one
+  protected readonly failed = signal<string | null>(null);
   protected readonly busy = signal(false);
-  private readonly labels = signal<Record<string, string>>({});
+  protected readonly labels = signal<Record<string, string>>({});
   private timer: ReturnType<typeof setTimeout> | undefined;
   // counts what was started, so an answer to an older request changes nothing
   private turn = 0;
@@ -121,6 +126,7 @@ export class RunStatus {
       this.runId();
       untracked(() => {
         this.run.set(null);
+        this.failed.set(null);
         void this.poll();
       });
     });
@@ -180,16 +186,13 @@ export class RunStatus {
       return;
     }
     this.busy.set(true);
-    let failure: string | null = null;
+    this.failed.set(null);
     try {
       await firstValueFrom(this.http.post(`/api/runs/${this.runId()}/${action}`, body));
     } catch (error) {
-      failure = errorText(error);
+      this.failed.set(errorText(error));
     }
     await this.poll();
-    if (failure !== null) {
-      this.error.set(failure);
-    }
     this.busy.set(false);
   }
 

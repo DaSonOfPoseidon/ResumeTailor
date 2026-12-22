@@ -408,6 +408,27 @@ describe('POST /api/import', () => {
     expect((await run()).status).toBe('succeeded');
   });
 
+  it('lists the imports that are not finished, and sets the XSRF cookie with them', async () => {
+    await seedModel(pg.db, TASK);
+    let finish = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    local.doGenerate = async () => {
+      await waiting;
+      return textReply(JSON.stringify(RESUME));
+    };
+    const open = async () =>
+      (await get('import').expect(200)).body as { runs: { id: string; status: string }[] };
+    const runId = await start(await uploaded());
+    expect((await open()).runs.map(({ id }) => id)).toEqual([runId]);
+    finish();
+    await settled(runId);
+    const res = await get('import').expect(200);
+    expect(res.body).toEqual({ runs: [] });
+    expect(res.headers['set-cookie']?.[0]).toContain('XSRF-TOKEN=');
+  });
+
   it('cancels a run and saves nothing of it', async () => {
     await seedModel(pg.db, TASK);
     const before = await pg.db.$count(fact);

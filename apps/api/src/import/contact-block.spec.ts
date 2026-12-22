@@ -44,6 +44,16 @@ describe('detectContact', () => {
     });
   });
 
+  it.each([
+    'Toronto, ON',
+    'Toronto, ON M5V 2T6',
+    'London, UK',
+    'London, England, UK',
+    'Springfield, Greene County, IL 62701',
+  ])('finds the place "%s"', (place) => {
+    expect(detectContact(`Robin Sample\n${place}`).addressLines).toEqual([place]);
+  });
+
   it('takes no skills for an address or a link', () => {
     const found = detectContact(
       'Robin Sample\nPython, Go, ML\nSenior developer: ASP.NET and Socket.io\nRobinSample.dev, example.net',

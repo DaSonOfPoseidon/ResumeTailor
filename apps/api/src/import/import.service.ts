@@ -11,9 +11,10 @@ import type {
   ConfirmedContact,
   FactPayload,
   FactSource,
+  OpenImportsResponse,
   UploadResponse,
 } from '@resumetailor/shared';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
 import { profile } from '../db/schema/facts.js';
 import { storedFile } from '../db/schema/files.js';
@@ -29,6 +30,7 @@ import { detectContact } from './contact-block.js';
 import { extractText, MIME, UnreadableFileError } from './upload.js';
 
 const WORKFLOW = 'import';
+const OPEN = ['queued', 'running', 'awaiting_user'] as const;
 
 type Accomplishment = ImportedResume['jobs'][number]['accomplishments'][number];
 
@@ -100,6 +102,15 @@ export class ImportService implements OnModuleInit {
     return { fileId: file!.id, text, contact };
   }
 
+  // The imports that are not finished, so the page finds them again after it was left
+  async open(): Promise<OpenImportsResponse['runs']> {
+    return this.db
+      .select({ id: workflowRun.id, status: workflowRun.status })
+      .from(workflowRun)
+      .where(and(eq(workflowRun.kind, WORKFLOW), inArray(workflowRun.status, [...OPEN])))
+      .orderBy(desc(workflowRun.createdAt));
+  }
+
   // Saves the confirmed contact details, in the profile and with the file, and starts the import in the same
   // transaction. The run takes them from the file: they are what is removed from the text it sends.
   async start(fileId: string, contact: ConfirmedContact): Promise<string> {
@@ -121,7 +132,7 @@ export class ImportService implements OnModuleInit {
           and(
             eq(workflowRun.kind, WORKFLOW),
             eq(storedFile.sha256, file.sha256),
-            inArray(workflowRun.status, ['queued', 'running', 'awaiting_user', 'succeeded']),
+            inArray(workflowRun.status, [...OPEN, 'succeeded']),
           ),
         )
         .limit(1);
