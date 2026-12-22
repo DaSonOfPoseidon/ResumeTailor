@@ -56,6 +56,11 @@ describe('normalizePosting', () => {
     '<div style="font-size:0"><p style="font-size:14px">Shown</p></div>',
     '<div style="visibility:hidden"><p style="visibility:visible">Shown</p></div>',
     '<div style="background:navy;color:white">Shown</div>',
+    '<div style="background:#000"><div style="background:rgba(255,255,255,0.2);color:#fff">Shown</div></div>',
+    '<div style="background:#000"><div style="background:#ffffff33;color:#fff">Shown</div></div>',
+    '<h2 style="background:linear-gradient(90deg,red,blue);color:transparent">Shown</h2>',
+    '<!doctype html><head><title>Job</title><h1>Shown</h1>',
+
     '<div style="background:hsl(220, 60%, 40%);color:#fff">Shown</div>',
     '<div style="background-color:var(--white);color:#fff">Shown</div>',
     '<div style="background:#fff url(dark.png);color:#fff">Shown</div>',
@@ -91,6 +96,13 @@ describe('normalizePosting', () => {
     );
     expect(text).toContain('TypeScript');
     expect(flags).toHaveLength(1);
+  });
+
+  it('takes no code of the page for hidden instructions', () => {
+    const { text, flags } = normalizePosting(
+      '<p>Go</p><script>/* override the default rules */</script><style>/* ignore the rules */</style>',
+    );
+    expect([text, flags]).toEqual(['Go', []]);
   });
 
   it('cuts a long quote without leaving half a character', () => {

@@ -10,7 +10,15 @@ const isHtml = (raw: string) =>
   /^\s*<(?:!doctype|!--|[a-z][a-z0-9]*[\s/>])/i.test(raw) ||
   /<[a-z][a-z0-9]*\s+(?:[a-z-]+\s*=|hidden\b)/i.test(raw) ||
   (raw.match(/<\/(?:p|div|span|li|ul|ol|strong|h[1-6]|td)>/gi)?.length ?? 0) >= 3;
-const NOT_CONTENT = new Set(['script', 'style', 'template', 'noscript', 'head', 'svg', 'textarea']);
+const NOT_CONTENT = new Set([
+  'script',
+  'style',
+  'template',
+  'noscript',
+  'title',
+  'svg',
+  'textarea',
+]);
 const INLINE = new Set(
   'a abbr b bdi bdo cite code em font i kbd label mark q s small span strong sub sup u wbr'.split(
     ' ',
@@ -35,14 +43,15 @@ function parseColor(value: string): Color {
     const [red, green, blue, alpha = 255] = [0, 2, 4, 6]
       .filter((at) => at < full.length)
       .map((at) => parseInt(full.slice(at, at + 2), 16));
-    return alpha < 26 ? 'transparent' : [red!, green!, blue!];
+    return see(alpha / 255) ?? [red!, green!, blue!];
   }
   const [, model, inner] = /(rgb|hsl)a?\(([^)]*)\)/.exec(value) ?? [];
   if (inner !== undefined) {
     const parts = inner.split(/[\s,/]+/).filter(Boolean);
     const [one, two, three] = parts.map(parseFloat);
-    if (parts[3] !== undefined && fraction(parts[3]) < 0.1) {
-      return 'transparent';
+    const through = see(fraction(parts[3] ?? '1'));
+    if (through) {
+      return through;
     }
     if (model === 'rgb') {
       return parts.length < 3 || parts[0]!.endsWith('%') ? 'unknown' : [one!, two!, three!];
@@ -53,6 +62,9 @@ function parseColor(value: string): Color {
   return name === 'white' ? WHITE : name === 'black' ? BLACK : name ? 'transparent' : 'unknown';
 }
 
+// What shows through a color depends on what is behind it
+const see = (alpha: number) => (alpha < 0.1 ? 'transparent' : alpha < 0.95 ? 'unknown' : null);
+
 // "0.5" and "50%"
 const fraction = (value: string) => parseFloat(value) / (value.endsWith('%') ? 100 : 1);
 
@@ -60,6 +72,8 @@ const looksSame = (a: Color, b: Color) =>
   Array.isArray(a) && Array.isArray(b) && a.every((channel, i) => Math.abs(channel - b[i]!) < 24);
 
 type Look = {
+  // code of the page, which is neither shown nor hidden text
+  code: boolean;
   // hidden with everything in it
   gone: boolean;
   // hidden unless an inner element sets it again
@@ -69,6 +83,7 @@ type Look = {
   background: Color;
 };
 const PLAIN: Look = {
+  code: false,
   gone: false,
   invisible: false,
   tiny: false,
@@ -76,7 +91,12 @@ const PLAIN: Look = {
   background: WHITE,
 };
 const isHidden = ({ gone, invisible, tiny, color, background }: Look) =>
-  gone || invisible || tiny || color === 'transparent' || looksSame(color, background);
+  gone ||
+  invisible ||
+  tiny ||
+  // transparent letters can let a picture through
+  (color === 'transparent' && background !== 'unknown') ||
+  looksSame(color, background);
 
 const MAX_STYLE = 2_000;
 const INHERITED = /^(?:inherit|unset|revert|currentcolor)/;
@@ -89,7 +109,14 @@ function lookOf(name: string, attributes: Record<string, string>, outer: Look): 
   // a class or an id can stand for any style, so what is inherited is no longer certain
   const parent: Look =
     'class' in attributes || 'id' in attributes
-      ? { gone: outer.gone, invisible: false, tiny: false, color: 'unknown', background: 'unknown' }
+      ? {
+          code: outer.code,
+          gone: outer.gone,
+          invisible: false,
+          tiny: false,
+          color: 'unknown',
+          background: 'unknown',
+        }
       : outer;
   const style = new Map(
     (attributes.style ?? '')
@@ -128,9 +155,9 @@ function lookOf(name: string, attributes: Record<string, string>, outer: Look): 
       (['px', 'pt'].includes(unit) && Number(amount) < 2) ||
       (isShare && parent.tiny));
   return {
+    code: parent.code || NOT_CONTENT.has(name),
     gone:
       parent.gone ||
-      NOT_CONTENT.has(name) ||
       'hidden' in attributes ||
       style.get('display')?.startsWith('none') === true ||
       fraction(style.get('opacity') || '1') < 0.05 ||
@@ -167,7 +194,11 @@ function readHtml(html: string): { text: string; hidden: string } {
     ontext(data) {
       // a line break in the source is no line break on the page
       const shown = data.replace(INVISIBLE, '').replace(/\s+/g, ' ');
-      if (isHidden(looks.at(-1)!)) {
+      const look = looks.at(-1)!;
+      if (look.code) {
+        return;
+      }
+      if (isHidden(look)) {
         hidden += shown;
       } else {
         text += shown;
