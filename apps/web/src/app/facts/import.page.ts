@@ -1,4 +1,4 @@
-import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { OpenImportsResponse, RunResponse, UploadResponse } from '@resumetailor/shared';
@@ -146,8 +146,10 @@ export class ImportPage {
   protected readonly error = signal<string | null>(null);
 
   protected readonly open = signal<OpenImportsResponse['runs']>([]);
+  private left = false;
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => (this.left = true));
     effect(() => {
       const following = this.runId() !== null;
       untracked(() => {
@@ -206,7 +208,10 @@ export class ImportPage {
         urls: linesOf(text('urls')),
       });
       this.reset();
-      await this.router.navigate(['/import'], { queryParams: { run: runId } });
+      // someone who went elsewhere in the meantime is not pulled back
+      if (!this.left) {
+        await this.router.navigate(['/import'], { queryParams: { run: runId } });
+      }
     } catch (error) {
       this.error.set(errorText(error));
     }

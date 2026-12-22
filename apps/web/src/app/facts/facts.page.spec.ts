@@ -228,6 +228,68 @@ describe('FactsPage', () => {
     await answer();
   });
 
+  it('shows a newer version that was rejected before it saves over it', async () => {
+    const current = revision('r1', 'Old text', 'approved');
+    const { http, click, root, fixture, answer, versions } = await render([
+      factOf('f', current, current),
+    ]);
+    await click('edit');
+    root.querySelector<HTMLTextAreaElement>('[name="text"]')!.value = 'Mine';
+    const save = async () => {
+      root
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await settle(fixture);
+    };
+    await save();
+    http
+      .expectOne('/api/facts/f/revisions')
+      .flush({ message: 'Changed since you opened it' }, { status: 409, statusText: 'Conflict' });
+    await settle(fixture);
+    const theirs = () => [factOf('f', revision('r2', 'Theirs', 'rejected', 2), current)];
+    await answer(theirs());
+    expect(versions()).toEqual([
+      ['In use', 'Old text'],
+      ['Rejected', 'Theirs'],
+    ]);
+    await save();
+    const again = http.expectOne('/api/facts/f/revisions');
+    expect(again.request.body).toMatchObject({ basedOnRevisionId: 'r2' });
+    again.flush({ revisionId: 'r3' });
+    await settle(fixture);
+    // once the form is gone, the rejected version is only in the history again
+    await answer(theirs());
+    expect(versions()).toEqual([['In use', 'Old text']]);
+  });
+
+  it('describes every button by a version that is on the page', async () => {
+    const current = revision('r1', 'In use', 'approved');
+    const { root, fixture } = await render([
+      factOf('a', revision('r2', 'Rejected change', 'rejected', 2), current),
+      factOf(
+        'b',
+        revision('r4', 'Waiting change', 'pending', 2),
+        revision('r3', 'Old', 'approved'),
+      ),
+      factOf('c', revision('r5', 'Rejected', 'rejected')),
+      factOf('d', revision('r6', 'Waiting', 'pending')),
+    ]);
+    const box = root.querySelector<HTMLInputElement>('input[name="all"]')!;
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    await settle(fixture);
+    const described = Array.from(root.querySelectorAll('[data-test="fact"]'), (row) =>
+      Array.from(row.querySelectorAll('[data-test="edit"]'), (button) => {
+        const id = button.getAttribute('aria-describedby')!;
+        return root.querySelector(`#${id} .main`)?.textContent;
+      }),
+    );
+    expect(described).toEqual([['In use'], ['Waiting change'], ['Rejected'], ['Waiting']]);
+    for (const button of Array.from(root.querySelectorAll('[aria-describedby]'))) {
+      expect(root.querySelector(`#${button.getAttribute('aria-describedby')}`)).not.toBeNull();
+    }
+  });
+
   it('keeps the open form and says why when the fact was retired elsewhere', async () => {
     const { http, click, root, fixture, answer } = await render([
       factOf('f', revision('r1', 'Text', 'pending')),

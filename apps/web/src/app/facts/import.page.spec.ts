@@ -10,7 +10,10 @@ async function open(url = '/import', runs: { id: string; status: string }[] = []
     providers: [
       provideHttpClient(),
       provideHttpClientTesting(),
-      provideRouter([{ path: 'import', component: ImportPage }]),
+      provideRouter([
+        { path: 'import', component: ImportPage },
+        { path: 'facts', children: [] },
+      ]),
     ],
   });
   const http = TestBed.inject(HttpTestingController);
@@ -38,7 +41,7 @@ async function open(url = '/import', runs: { id: string; status: string }[] = []
     http.expectNone('/api/uploads');
     await answerOpen();
   };
-  return { http, root, settle, choose };
+  return { harness, http, root, settle, choose };
 }
 
 const uploaded = {
@@ -95,6 +98,28 @@ describe('ImportPage', () => {
     http.expectOne('/api/runs/run-1').flush({ id: 'run-1', status: 'succeeded', steps: [] });
     await settle();
     expect(root.querySelector('[data-test="review"]')!.getAttribute('href')).toBe('/facts');
+  });
+
+  it.each([
+    ['starts', { runId: 'run-1' }, { status: 201, statusText: 'Created' }],
+    ['fails to start', { message: 'No model' }, { status: 500, statusText: 'Error' }],
+  ])('pulls no one back who left before the import %s', async (_, body, response) => {
+    const { harness, http, root, settle, choose } = await open();
+    await choose();
+    http.expectOne('/api/uploads').flush(uploaded);
+    await settle();
+    const box = root.querySelector<HTMLInputElement>('[name="confirmed"]')!;
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    await settle();
+    root
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const start = http.expectOne({ method: 'POST', url: '/api/import' });
+    await harness.navigateByUrl('/facts');
+    start.flush(body, response);
+    await settle();
+    expect(TestBed.inject(Router).url).toBe('/facts');
   });
 
   it('leads back to an import that is not finished', async () => {
