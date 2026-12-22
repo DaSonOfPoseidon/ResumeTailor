@@ -41,7 +41,8 @@ There are no backups yet, so the only copy of your data is on this server. `/api
 
 **To update:** pull, then repeat steps 2 to 4 (`docker compose build`, migrate, `up`).
 
-**Model servers on the host** (Ollama, vLLM) are at `http://host.docker.internal:<port>`. They must listen on more than
+**Model servers on the host** are at `http://host.docker.internal:<port>`, which is all Ollama needs. For an OpenAI-compatible
+server such as vLLM add its path: `http://host.docker.internal:<port>/v1`. They must listen on more than
 127.0.0.1, or the container can't reach them; for Ollama set `OLLAMA_HOST=0.0.0.0` and keep the port closed to the
 outside with a firewall.
 

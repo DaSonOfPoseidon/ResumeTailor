@@ -526,7 +526,7 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
   - `monitoring.http.path: "/api/health"`, `wud.watch: "false"`, and `wud.tag.include: '^\d+-alpine$$'` on
     Postgres.
   - `cloudflare-tunnel.enable/subdomain/port/access`.
-- **`.env` (gitignored):** the provider keys, one password per DB role (`web` receives only `rt_app`'s),
+- **`.env` (gitignored):** the standard provider keys (`RT_PROVIDER_KEY_*` go in `providers.env`), one password per DB role (`web` receives only `rt_app`'s),
   the Access team domain and AUD tag, and the allowed email.
 - **Backups:** the host-side config (the age recipient, the rclone remote, and the backup and verify role
   passwords) lives in `/root/.config/resumetailor/`, never in the repo or a container.
