@@ -1,0 +1,115 @@
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  smallint,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+  type AnyPgColumn,
+} from 'drizzle-orm/pg-core';
+import {
+  ConfirmedContact,
+  ContainerKind,
+  Decision,
+  FactKind,
+  FactPayload,
+  FactSource,
+} from '@resumetailor/shared';
+import { zjsonb } from '../zjsonb.js';
+
+export const factKindEnum = pgEnum('fact_kind', FactKind.options);
+export const factStatusEnum = pgEnum('fact_status', ['active', 'retired']);
+export const containerKindEnum = pgEnum('container_kind', ContainerKind.options);
+export const decisionEnum = pgEnum('fact_decision', Decision.options);
+
+// The one applicant this app is for
+export const profile = pgTable(
+  'profile',
+  {
+    id: smallint('id').primaryKey().default(1),
+    contact: zjsonb('contact', ConfirmedContact).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [check('profile_single_row', sql`${table.id} = 1`)],
+);
+
+// A job, project or school. It only groups facts; its dates are in the facts.
+export const container = pgTable('container', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kind: containerKindEnum('kind').notNull(),
+  name: text('name').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const fact = pgTable(
+  'fact',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: factKindEnum('kind').notNull(),
+    containerId: uuid('container_id').references(() => container.id),
+    status: factStatusEnum('status').notNull().default('active'),
+    // the approved revision in use; null until one is approved
+    currentRevisionId: uuid('current_revision_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('fact_container_idx').on(table.containerId),
+    // both columns, so a fact can't point at another fact's revision
+    foreignKey({
+      name: 'fact_current_revision_fk',
+      columns: [table.id, table.currentRevisionId],
+      foreignColumns: [factRevision.factId, factRevision.id],
+    }),
+  ],
+);
+
+// Append-only (db/immutability.ts)
+export const factRevision = pgTable(
+  'fact_revision',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    factId: uuid('fact_id')
+      .notNull()
+      .references((): AnyPgColumn => fact.id),
+    // 1, 2, 3... within the fact
+    number: integer('number').notNull(),
+    payload: zjsonb('payload', FactPayload).notNull(),
+    source: zjsonb('source', FactSource).notNull(),
+    previousRevisionId: uuid('previous_revision_id').references((): AnyPgColumn => factRevision.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('fact_revision_fact_id_key').on(table.factId, table.id),
+    unique('fact_revision_number_key').on(table.factId, table.number),
+  ],
+);
+
+// Append-only. A revision without a decision is pending, and it is decided at most once.
+export const factRevisionDecision = pgTable('fact_revision_decision', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  revisionId: uuid('revision_id')
+    .notNull()
+    .unique()
+    .references(() => factRevision.id),
+  decision: decisionEnum('decision').notNull(),
+  note: text('note'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// The dictionary that says which names mean the same skill
+export const skill = pgTable(
+  'skill',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    canonical: text('canonical').notNull(),
+    synonyms: text('synonyms').array().notNull().default([]),
+  },
+  (table) => [uniqueIndex('skill_canonical_key').on(sql`lower(${table.canonical})`)],
+);

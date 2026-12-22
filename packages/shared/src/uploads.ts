@@ -1,0 +1,31 @@
+import { z } from 'zod';
+import { ConfirmedContact } from './facts.js';
+import type { AwaitingUserReason, ContactInfo } from './llm.js';
+
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+export type UploadResponse = {
+  fileId: string;
+  text: string;
+  // a guess, for the user to correct
+  contact: ContactInfo;
+};
+
+export const ImportRequest = z.object({ fileId: z.uuid(), contact: ConfirmedContact });
+export type ImportRequest = z.infer<typeof ImportRequest>;
+export type RunStartedResponse = { runId: string };
+
+export const ResumeRunRequest = z.object({
+  // the external model the user allows for the waiting step
+  approveExternalModelConfigId: z.uuid().optional(),
+});
+export type ResumeRunRequest = z.infer<typeof ResumeRunRequest>;
+
+export type RunResponse = {
+  id: string;
+  kind: string;
+  subjectId: string | null;
+  status: 'queued' | 'running' | 'awaiting_user' | 'succeeded' | 'failed' | 'cancelled';
+  awaiting: AwaitingUserReason | null;
+  steps: { name: string; status: string; error: string | null }[];
+};
