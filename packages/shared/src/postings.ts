@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { FactPayload } from './facts.js';
+import { ContainerName, FactPayload } from './facts.js';
 import { line, list } from './text.js';
 
 export const MAX_POSTING_CHARS = 200_000;
@@ -76,13 +76,23 @@ export const CreateApplicationRequest = z.object({
 export type CreateApplicationRequest = z.input<typeof CreateApplicationRequest>;
 
 // The user's answer to a requirement that their facts say nothing about. "met" and "partial" need the fact
-// that shows it, which then waits for approval like any other.
+// that shows it, which then waits for approval like any other. The fact goes into a container of the record,
+// into none (null), or into a school that the record doesn't have yet and that is made along with it.
 export const GapAnswerRequest = z.discriminatedUnion('answer', [
   z.object({ answer: z.literal('not_met') }),
-  z.object({
-    answer: z.enum(['met', 'partial']),
-    containerId: z.uuid().nullable(),
-    payload: FactPayload,
-  }),
+  z
+    .object({
+      answer: z.enum(['met', 'partial']),
+      containerId: z.uuid().nullable().optional(),
+      newSchool: ContainerName.optional(),
+      payload: FactPayload,
+    })
+    .refine(
+      ({ containerId, newSchool }) => (containerId === undefined) !== (newSchool === undefined),
+      { message: 'needs containerId or newSchool, and not both' },
+    )
+    .refine(({ newSchool, payload }) => newSchool === undefined || payload.kind === 'education', {
+      message: 'a new school is only for an education fact',
+    }),
 ]);
 export type GapAnswerRequest = z.infer<typeof GapAnswerRequest>;

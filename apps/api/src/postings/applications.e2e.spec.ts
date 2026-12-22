@@ -307,6 +307,41 @@ describe('applications', () => {
     await answer(permit).expect(204);
   });
 
+  it('makes the new school of a degree together with the answer, or not at all', async () => {
+    const before = await analyzed();
+    const { id } = questionOn(before, 'Degree');
+    const payload = {
+      kind: 'education',
+      schemaVersion: 1,
+      institution: 'Example University',
+      credential: 'BSc',
+      field: null,
+      period: { start: null, end: null },
+    };
+    const answer = { answer: 'met', newSchool: 'Example University', payload };
+    const schools = async () =>
+      (await facts.list()).containers.filter(({ name }) => name === 'Example University');
+
+    await send(`gap-questions/${id}/answer`, { ...answer, containerId: null }).expect(400);
+    await send(`gap-questions/${id}/answer`, { answer: 'met', payload }).expect(400);
+    await send(`gap-questions/${id}/answer`, { ...answer, payload: claim('Go') }).expect(400);
+    // the fact fails after the school was made, and takes the school with it
+    const failing = vi.spyOn(facts, 'createFact').mockRejectedValueOnce(new Error('not saved'));
+    await send(`gap-questions/${id}/answer`, answer).expect(500);
+    expect(failing).toHaveBeenCalledOnce();
+    failing.mockRestore();
+    expect(await schools()).toEqual([]);
+
+    await send(`gap-questions/${id}/answer`, answer).expect(204);
+    await send(`gap-questions/${id}/answer`, answer).expect(409);
+    const [school, ...others] = await schools();
+    expect(others).toEqual([]);
+    expect(school!.kind).toBe('school');
+    const { factId } = questionOn(await detail(before.id), 'Degree').answer!;
+    const made = (await facts.list()).facts.find((fact) => fact.id === factId);
+    expect(made!.containerId).toBe(school!.id);
+  });
+
   it('asks again when the fact of an answer was rejected', async () => {
     const before = await analyzed();
     const { id } = questionOn(before, 'SQL');

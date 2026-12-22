@@ -28,6 +28,7 @@ describe('App', () => {
     expect(links).toEqual([
       '/facts',
       '/import',
+      '/applications',
       '/settings/providers',
       '/settings/models',
       '/settings/tasks',

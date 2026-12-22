@@ -198,17 +198,16 @@ export class ApplicationsService implements OnModuleInit {
           `A fact of kind "${request.payload.kind}" can't show a requirement of kind "${asked.kind}"`,
         );
       }
-      const factId =
-        request.answer === 'not_met'
-          ? null
-          : (
-              await this.facts.createFact(
-                request.containerId,
-                request.payload,
-                { kind: 'gap_answer', applicationId },
-                tx,
-              )
-            ).factId;
+      let factId: string | null = null;
+      if (request.answer !== 'not_met') {
+        // a new school is made here, so that a refused answer leaves none behind
+        const containerId =
+          request.newSchool === undefined
+            ? (request.containerId ?? null)
+            : (await this.facts.createContainer('school', request.newSchool, tx)).id;
+        const source = { kind: 'gap_answer' as const, applicationId };
+        ({ factId } = await this.facts.createFact(containerId, request.payload, source, tx));
+      }
       await tx
         .update(gapQuestion)
         .set({ answer: request.answer, factId, answeredAt: new Date() })
