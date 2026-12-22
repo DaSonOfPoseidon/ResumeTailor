@@ -80,6 +80,11 @@ describe('scoreApplication', () => {
       completeness: 0,
       state: 'not_assessed',
     });
+    expect(score([M, permit])).toMatchObject({
+      fit: null,
+      state: 'eligibility_only',
+      eligibility: 'eligible',
+    });
     expect(score()).toMatchObject({ fit: null, state: 'no_requirements', eligibility: 'eligible' });
   });
 

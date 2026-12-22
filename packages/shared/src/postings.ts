@@ -65,6 +65,9 @@ export const CreateApplicationRequest = z.object({
   url: z
     .url({ protocol: /^https?$/ })
     .max(2000)
+    .refine((value) => !/[\p{Cc}\p{Cs}]/u.test(value), {
+      message: 'must not contain control characters',
+    })
     .nullable()
     .default(null),
 });

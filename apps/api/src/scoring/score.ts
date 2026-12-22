@@ -77,7 +77,7 @@ export function scoreApplication(
       completeness: 0,
       lowConfidence: true,
       rankingScore: 0,
-      state: all === 0 ? 'no_requirements' : 'not_assessed',
+      state: all > 0 ? 'not_assessed' : groups.length > 0 ? 'eligibility_only' : 'no_requirements',
       unknownCount,
     };
   }

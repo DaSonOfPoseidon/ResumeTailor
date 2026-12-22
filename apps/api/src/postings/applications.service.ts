@@ -51,6 +51,13 @@ const OPEN = ['queued', 'running', 'awaiting_user'] as const;
 const MAX_TEXT_CHARS = 50_000;
 const Items = z.array(ItemAssessment);
 
+// Years are counted from dated work, so they belong to experience and to no degree or permit
+function yearsOf({ kind, minYears }: Pick<Requirement, 'kind'> & { minYears: number }) {
+  return minYears > 0 && ['years', 'skill', 'other'].includes(kind)
+    ? { kind: 'years' as const, minYears }
+    : { minYears: null };
+}
+
 const withIds = ({ title, company, groups }: AnalyzedPosting): PostingAnalysis => ({
   title: orNull(title),
   company: orNull(company),
@@ -61,8 +68,8 @@ const withIds = ({ title, company, groups }: AnalyzedPosting): PostingAnalysis =
       id: randomUUID(),
       items: group.items.map((item) => ({
         ...item,
+        ...yearsOf(item),
         id: randomUUID(),
-        minYears: item.minYears === 0 ? null : item.minYears,
       })),
     })),
   dropped: [],

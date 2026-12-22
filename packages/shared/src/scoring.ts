@@ -38,8 +38,8 @@ export const Score = z.object({
   completeness: z.number(),
   lowConfidence: z.boolean(),
   rankingScore: z.number(),
-  // why there may be no fit
-  state: z.enum(['assessed', 'not_assessed', 'no_requirements']),
+  // why there may be no fit. "eligibility_only" is a posting that asks for a permit and nothing else.
+  state: z.enum(['assessed', 'not_assessed', 'eligibility_only', 'no_requirements']),
   unknownCount: z.number().int(),
 });
 export type Score = z.infer<typeof Score>;

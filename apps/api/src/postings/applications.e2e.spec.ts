@@ -59,6 +59,14 @@ const ANALYSIS = {
         }),
       ],
     },
+    {
+      mode: 'any_of',
+      items: [
+        // years belong to experience only
+        item('Degree', 'Developer', { kind: 'degree', importance: 'preferred', minYears: 4 }),
+        item('Java', 'Senior Developer', { importance: 'preferred', minYears: 3 }),
+      ],
+    },
     { mode: 'all_of', items: [item('Rust', 'Rust is needed')] },
   ],
 };
@@ -210,13 +218,22 @@ describe('applications', () => {
       Kubernetes: 'unknown',
       Golang: 'met',
       'US work authorization': 'unknown',
+      Degree: 'unknown',
+      Java: 'unknown',
     });
-    // 6 of 10 by weight are known
-    expect(found.score).toMatchObject({ eligibility: 'unconfirmed', fit: 100, completeness: 60 });
+    const all = found.analysis!.groups.flatMap((group) => group.items);
+    expect(all.map(({ kind, minYears }) => [kind, minYears]).slice(-2)).toEqual([
+      ['degree', null],
+      ['years', 3],
+    ]);
+    // 6 of 11 by weight are known
+    expect(found.score).toMatchObject({ eligibility: 'unconfirmed', fit: 100, completeness: 54.5 });
     expect(found.questions.map(({ question }) => question)).toEqual([
       'The posting asks for this: SQL. Does it apply to you?',
       'The posting asks for this: Kubernetes. Does it apply to you?',
       'The posting asks for this: US work authorization. Does it apply to you?',
+      'The posting asks for this: Degree. Does it apply to you?',
+      'The posting asks for at least 3 years of this: Java. Do you have them?',
     ]);
     const sent = prompts.join();
     expect(sent).not.toContain('Robin Sample');
@@ -295,10 +312,13 @@ describe('applications', () => {
   });
 
   it('lists the best application first', async () => {
-    const weak = await analyzed();
     await goJob('2020-01');
     fit = [{ requirement: 'R1', status: 'met', evidence: ['F2'], reason: 'Go' }];
     const strong = await analyzed();
+    // newer, so only the score can put it behind
+    fit = [];
+    await pg.pool.query("UPDATE fact SET status = 'retired'");
+    const weak = await analyzed();
     const ids = ((await get('applications').expect(200)).body as ApplicationSummary[]).map(
       ({ id }) => id,
     );
@@ -310,7 +330,9 @@ describe('applications', () => {
     await send('applications', { text: '  ' }).expect(400);
     await send('applications', { text: '<div hidden>Go</div>' }).expect(422);
     await send('applications', { text: 'Go '.repeat(30_000) }).expect(422);
-    await send('applications', { text: 'Go', url: 'javascript:alert(1)' }).expect(400);
+    for (const url of ['javascript:alert(1)', 'https://example.org/a\u0000b']) {
+      await send('applications', { text: 'Go', url }).expect(400);
+    }
     await send('applications', {
       text: 'é '.repeat(20_000) + '\u200b'.repeat(100_000),
       url: 'https://example.org/job',

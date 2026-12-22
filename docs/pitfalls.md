@@ -136,3 +136,10 @@ new class.
   Found by the gate on the facts page (`apps/web/src/app/facts/facts.page.ts`).
 - **A form built on an old version.** A save was refused because the data had changed, and the page kept the old version, so
   every further save was refused too. After a conflict, load again and keep what was typed. Found by the gate on the facts page.
+- **A filter that takes a requirement with it.** A sentence was removed as boilerplate for one phrase, though it also asked
+  for something. Before text is dropped, test it with a sentence that holds both. Found by the gate on the posting cleanup
+  (`apps/api/src/postings/normalize.ts`).
+- **Hidden in another notation.** A check for invisible text knew `transparent` and not `rgba(…, 0)`, and took a visible
+  child of a hidden parent for hidden. List the notations, and test both directions. Found by the gate on the posting cleanup.
+- **An order that is right by accident.** A sorting test created its rows in the order it expected. Create them in the
+  opposite order. Found by the gate on the applications (`applications.e2e.spec.ts`).
