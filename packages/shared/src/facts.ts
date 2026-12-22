@@ -55,19 +55,20 @@ export type Period = z.infer<typeof Period>;
 export const MetricFields = z.object({
   value: z.number(),
   // "%", "USD", "ms", "users"
-  unit: line(40),
+  unit: line(40).nullable(),
   direction: z.enum(['increase', 'decrease', 'absolute']),
   // what was measured, such as "page load time"
-  subject: line(200),
+  subject: line(200).nullable(),
   period: line(100).nullable(),
   scope: line(200).nullable(),
 });
 export const Metric = MetricFields.extend({ id: z.uuid() });
 export type Metric = z.infer<typeof Metric>;
 
+// A resume may leave anything out, and null says that it did
 export const EmploymentFields = z.object({
-  employer: line(200),
-  title: line(200),
+  employer: line(200).nullable(),
+  title: line(200).nullable(),
   location: line(200).nullable(),
   period: Period,
 });
@@ -78,8 +79,8 @@ export const AccomplishmentFields = z.object({
 });
 export const SkillClaimFields = z.object({ skill: line(100), detail: line(500).nullable() });
 export const EducationFields = z.object({
-  institution: line(200),
-  credential: line(200),
+  institution: line(200).nullable(),
+  credential: line(200).nullable(),
   field: line(200).nullable(),
   period: Period,
 });
@@ -97,8 +98,17 @@ export const EligibilityFields = z.object({
 const uniqueIds = (metrics: Metric[]) =>
   new Set(metrics.map(({ id }) => id)).size === metrics.length;
 
+// ...but not everything that says what the fact is about
+export const namesJob = (job: { employer: string | null; title: string | null }) =>
+  Boolean(job.employer ?? job.title);
+export const namesSchool = (school: { institution: string | null; credential: string | null }) =>
+  Boolean(school.institution ?? school.credential);
+
 export const FactPayload = z.discriminatedUnion('kind', [
-  EmploymentFields.extend({ kind: z.literal('employment'), schemaVersion: z.literal(1) }),
+  EmploymentFields.extend({ kind: z.literal('employment'), schemaVersion: z.literal(1) }).refine(
+    namesJob,
+    { message: 'needs an employer or a title' },
+  ),
   AccomplishmentFields.extend({
     kind: z.literal('accomplishment'),
     schemaVersion: z.literal(1),
@@ -106,7 +116,10 @@ export const FactPayload = z.discriminatedUnion('kind', [
     metrics: list(Metric, 20).refine(uniqueIds, { message: 'two metrics have the same id' }),
   }),
   SkillClaimFields.extend({ kind: z.literal('skill_claim'), schemaVersion: z.literal(1) }),
-  EducationFields.extend({ kind: z.literal('education'), schemaVersion: z.literal(1) }),
+  EducationFields.extend({ kind: z.literal('education'), schemaVersion: z.literal(1) }).refine(
+    namesSchool,
+    { message: 'needs an institution or a credential' },
+  ),
   CertificationFields.extend({ kind: z.literal('certification'), schemaVersion: z.literal(1) }),
   EligibilityFields.extend({ kind: z.literal('eligibility'), schemaVersion: z.literal(1) }),
 ]);
@@ -146,7 +159,8 @@ export const ConfirmedContact = ContactInfo.extend({
 });
 export type ConfirmedContact = z.infer<typeof ConfirmedContact>;
 
-export const CreateContainerRequest = z.object({ kind: ContainerKind, name: line(200) });
+export const ContainerName = line(200);
+export const CreateContainerRequest = z.object({ kind: ContainerKind, name: ContainerName });
 export type CreateContainerRequest = z.infer<typeof CreateContainerRequest>;
 
 export const CreateFactRequest = z.object({

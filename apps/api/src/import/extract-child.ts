@@ -115,7 +115,13 @@ const chunks: Buffer[] = [];
 for await (const chunk of process.stdin) {
   chunks.push(chunk as Buffer);
 }
-const parts = await readParts(Buffer.concat(chunks));
-const result =
-  parts === null ? { refused: 'This file is too large once unpacked' } : { text: textOf(parts) };
+let result: { text: string } | { refused?: string };
+try {
+  const parts = await readParts(Buffer.concat(chunks));
+  result =
+    parts === null ? { refused: 'This file is too large once unpacked' } : { text: textOf(parts) };
+} catch {
+  // damaged, encrypted or no Word document: upload.ts has the message
+  result = {};
+}
 process.stdout.write(JSON.stringify(result));

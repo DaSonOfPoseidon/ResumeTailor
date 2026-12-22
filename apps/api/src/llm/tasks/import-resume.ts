@@ -1,6 +1,7 @@
 import {
   AccomplishmentFields,
   CertificationFields,
+  ContainerName,
   EducationFields,
   EligibilityFields,
   EmploymentFields,
@@ -44,6 +45,8 @@ const Accomplishment = AccomplishmentFields.extend({
   period: StatedPeriod,
   metrics: list(
     MetricFields.extend({
+      unit: orEmpty(MetricFields.shape.unit),
+      subject: orEmpty(MetricFields.shape.subject),
       period: orEmpty(MetricFields.shape.period),
       scope: orEmpty(MetricFields.shape.scope),
     }),
@@ -55,23 +58,31 @@ const schema = z
   .object({
     jobs: list(
       EmploymentFields.extend({
+        employer: orEmpty(EmploymentFields.shape.employer),
+        title: orEmpty(EmploymentFields.shape.title),
         location: orEmpty(EmploymentFields.shape.location),
         period: StatedPeriod,
         accomplishments: list(Accomplishment, 40),
+      }).refine((job) => job.employer !== '' || job.title !== '', {
+        message: 'a job needs an employer or a title',
       }),
       40,
     ),
     projects: list(
       z.object({
-        name: EmploymentFields.shape.title,
+        name: orEmpty(ContainerName),
         accomplishments: list(Accomplishment, 40),
       }),
       40,
     ),
     education: list(
       EducationFields.extend({
+        institution: orEmpty(EducationFields.shape.institution),
+        credential: orEmpty(EducationFields.shape.credential),
         field: orEmpty(EducationFields.shape.field),
         period: StatedPeriod,
+      }).refine((school) => school.institution !== '' || school.credential !== '', {
+        message: 'an education needs an institution or a credential',
       }),
       20,
     ),
@@ -87,9 +98,12 @@ const schema = z
     eligibility: list(EligibilityFields, 20),
   })
   // checked here, so the model is asked again and the empty answer is not cached
-  .refine((resume) => Object.values(resume).some((items) => items.length > 0), {
-    message: 'the resume holds at least one fact, and none was returned',
-  });
+  .refine(
+    ({ projects, ...rest }) =>
+      projects.some(({ accomplishments }) => accomplishments.length > 0) ||
+      Object.values(rest).some((items) => items.length > 0),
+    { message: 'the resume holds at least one fact, and none was returned' },
+  );
 export type ImportedResume = z.infer<typeof schema>;
 
 // Splits a resume into facts. The user reviews every one of them before it is used.

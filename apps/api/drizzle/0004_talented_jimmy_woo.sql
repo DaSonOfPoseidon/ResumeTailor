@@ -7,7 +7,7 @@ CREATE TABLE "container" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"kind" "container_kind" NOT NULL,
 	"name" text NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"created_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "fact" (
@@ -16,7 +16,7 @@ CREATE TABLE "fact" (
 	"container_id" uuid,
 	"status" "fact_status" DEFAULT 'active' NOT NULL,
 	"current_revision_id" uuid,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"created_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "fact_revision" (

@@ -30,7 +30,7 @@ export class UnreadableFileError extends Error {
 }
 
 // how prlimit exits when it can't start the command
-const NOT_STARTED = new Set([126, 127]);
+const NOT_STARTED = [126, 127];
 const TOO_LONG = `This file is too long: a resume can have ${MAX_PAGES} pages and ${MAX_TEXT} characters`;
 
 // By its first bytes, whatever its name or type says
@@ -41,7 +41,12 @@ export function detectKind(file: Buffer): DocumentKind | null {
   return file.subarray(0, 4).toString('latin1') === 'PK\x03\x04' ? 'docx' : null;
 }
 
-export type LimitedOptions = { timeoutMs?: number; onSpawn?: (pid: number) => void };
+export type LimitedOptions = {
+  timeoutMs?: number;
+  onSpawn?: (pid: number) => void;
+  // exit codes that mean the parser itself could not run, whatever the file
+  brokenExits?: number[];
+};
 
 // Runs a parser on an untrusted file: as a process of its own, with limits on its time, memory and output,
 // and without the app's environment, which holds the keys. The file goes in on stdin.
@@ -49,7 +54,7 @@ export async function runLimited(
   command: string,
   args: string[],
   input: Buffer,
-  { timeoutMs = TIMEOUT_MS, onSpawn }: LimitedOptions = {},
+  { timeoutMs = TIMEOUT_MS, onSpawn, brokenExits = [] }: LimitedOptions = {},
 ): Promise<string> {
   // --data and not --as: Node reserves far more address space than it uses
   const limits = [`--data=${MEMORY_BYTES}`, `--cpu=${Math.ceil(timeoutMs / 1000)}`, '--core=0'];
@@ -92,7 +97,7 @@ export async function runLimited(
     if (failure !== undefined) {
       throw failure;
     }
-    if (code !== null && NOT_STARTED.has(code)) {
+    if (code !== null && [...NOT_STARTED, ...brokenExits].includes(code)) {
       // a broken installation, not a bad file
       throw new Error(`${command} is not installed`);
     }
@@ -137,7 +142,10 @@ export async function extractText(file: Buffer): Promise<ExtractedText> {
       kind === 'pdf'
         ? // one page more than allowed, to see that there are too many
           await runLimited('pdftotext', ['-enc', 'UTF-8', '-l', `${MAX_PAGES + 1}`, '-', '-'], file)
-        : await runLimited(process.execPath, ['--max-old-space-size=160', CHILD], file);
+        : await runLimited(process.execPath, ['--max-old-space-size=160', CHILD], file, {
+            // it reports a bad file itself, so Node's exit code 1 is an error in loading it
+            brokenExits: [1],
+          });
   } finally {
     leave();
   }

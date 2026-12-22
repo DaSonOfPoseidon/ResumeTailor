@@ -45,6 +45,8 @@ const accomplishmentFact = ({ metrics, period, ...fields }: Accomplishment): Fac
   metrics: metrics.map((metric) => ({
     ...metric,
     id: randomUUID(),
+    unit: orNull(metric.unit),
+    subject: orNull(metric.subject),
     period: orNull(metric.period),
     scope: orNull(metric.scope),
   })),
@@ -190,11 +192,13 @@ export class ImportService implements OnModuleInit {
       this.facts.createFact(containerId, payload, source, tx);
 
     for (const { accomplishments, ...job } of resume.jobs) {
-      const { id } = await this.facts.createContainer('job', job.employer, tx);
+      const { id } = await this.facts.createContainer('job', job.employer || job.title, tx);
       await add(id, {
         kind: 'employment',
         schemaVersion: 1,
         ...job,
+        employer: orNull(job.employer),
+        title: orNull(job.title),
         location: orNull(job.location),
         period: periodOf(job.period),
       });
@@ -203,17 +207,26 @@ export class ImportService implements OnModuleInit {
       }
     }
     for (const { name, accomplishments } of resume.projects) {
-      const { id } = await this.facts.createContainer('project', name, tx);
+      if (accomplishments.length === 0) {
+        continue;
+      }
+      const { id } = await this.facts.createContainer('project', name || 'Untitled project', tx);
       for (const accomplishment of accomplishments) {
         await add(id, accomplishmentFact(accomplishment));
       }
     }
     for (const education of resume.education) {
-      const { id } = await this.facts.createContainer('school', education.institution, tx);
+      const { id } = await this.facts.createContainer(
+        'school',
+        education.institution || education.credential,
+        tx,
+      );
       await add(id, {
         kind: 'education',
         schemaVersion: 1,
         ...education,
+        institution: orNull(education.institution),
+        credential: orNull(education.credential),
         field: orNull(education.field),
         period: periodOf(education.period),
       });

@@ -123,3 +123,5 @@ new class.
   Put such checks in the task's schema. Found by the gate on the resume import (`import.service.ts`).
 - **A schema the provider refuses.** Structured output has limits of its own, such as 16 union parameters at Anthropic. Use
   no unions and no length keywords in what a model returns. Found by the gate on the resume import (`import-resume.ts`).
+- **A required field that the source may lack.** A model that must fill it in invents a value. Every field that a resume or
+  posting can leave out needs a way to say so. Found by the gate on the resume import (`import-resume.ts`).

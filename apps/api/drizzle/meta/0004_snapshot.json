@@ -1,5 +1,5 @@
 {
-  "id": "aa1519bf-98a9-42ad-8d3b-dc4ef2958cc5",
+  "id": "cc03c1d4-fbcd-44b5-9794-058e9cce026b",
   "prevId": "9011f9d3-c82c-4840-9119-9e2ca7592e24",
   "version": "7",
   "dialect": "postgresql",
@@ -78,7 +78,6 @@
         "kind": {
           "name": "kind",
           "type": "container_kind",
-          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         },
@@ -93,7 +92,7 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
-          "default": "now()"
+          "default": "clock_timestamp()"
         }
       },
       "indexes": {},
@@ -118,7 +117,6 @@
         "kind": {
           "name": "kind",
           "type": "fact_kind",
-          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         },
@@ -147,7 +145,7 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
-          "default": "now()"
+          "default": "clock_timestamp()"
         }
       },
       "indexes": {
@@ -324,7 +322,6 @@
         "decision": {
           "name": "decision",
           "type": "fact_decision",
-          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         },

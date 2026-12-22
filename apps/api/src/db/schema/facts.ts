@@ -29,6 +29,9 @@ export const factStatusEnum = pgEnum('fact_status', ['active', 'retired']);
 export const containerKindEnum = pgEnum('container_kind', ContainerKind.enum);
 export const decisionEnum = pgEnum('fact_decision', Decision.enum);
 
+// now() is the same for a whole transaction, and an import's facts are shown in the order of the resume
+const clock = sql`clock_timestamp()`;
+
 // The one applicant this app is for
 export const profile = pgTable(
   'profile',
@@ -45,7 +48,7 @@ export const container = pgTable('container', {
   id: uuid('id').primaryKey().defaultRandom(),
   kind: containerKindEnum('kind').notNull(),
   name: text('name').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().default(clock),
 });
 
 export const fact = pgTable(
@@ -57,7 +60,7 @@ export const fact = pgTable(
     status: factStatusEnum('status').notNull().default('active'),
     // the approved revision in use; null until one is approved
     currentRevisionId: uuid('current_revision_id'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().default(clock),
   },
   (table) => [
     index('fact_container_idx').on(table.containerId),

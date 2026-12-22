@@ -306,6 +306,46 @@ describe('POST /api/import', () => {
     await send('import').send(again).expect(409);
   });
 
+  it('imports a job without a title and a school without a degree as they are', async () => {
+    await seedModel(pg.db, TASK);
+    const none = { start: '', end: '' };
+    const partial = {
+      ...Object.fromEntries(Object.keys(RESUME).map((key) => [key, []])),
+      jobs: [
+        {
+          employer: '',
+          title: 'Freelance designer',
+          location: '',
+          period: none,
+          accomplishments: [],
+        },
+      ],
+      projects: [
+        {
+          name: '',
+          accomplishments: [{ text: 'Drew 3 logos', skills: [], period: none, metrics: [] }],
+        },
+      ],
+      education: [{ institution: 'Example College', credential: '', field: '', period: none }],
+    };
+    local.doGenerate = async () => textReply(JSON.stringify(partial));
+    const runId = await start(await uploaded());
+    expect((await settled(runId)).status).toBe('succeeded');
+    const { containers, facts } = await factsOf(runId);
+    const rows = facts.map(({ containerId, newest }) => [
+      containers.find(({ id }) => id === containerId)?.name,
+      newest.payload,
+    ]);
+    expect(rows).toEqual([
+      [
+        'Freelance designer',
+        expect.objectContaining({ employer: null, title: 'Freelance designer' }),
+      ],
+      ['Untitled project', expect.objectContaining({ text: 'Drew 3 logos' })],
+      ['Example College', expect.objectContaining({ credential: null })],
+    ]);
+  });
+
   it('asks the model again when it found nothing, and never reuses that answer', async () => {
     await seedModel(pg.db, TASK);
     const empty = JSON.stringify(Object.fromEntries(Object.keys(RESUME).map((key) => [key, []])));

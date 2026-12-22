@@ -142,6 +142,13 @@ describe('runLimited', () => {
     ).rejects.toThrow(/too long/);
   });
 
+  it('says so too when the DOCX reader itself does not load', async () => {
+    const run = runLimited(process.execPath, ['/no/such/extract-child.js'], Buffer.alloc(0), {
+      brokenExits: [1],
+    });
+    await expect(run).rejects.toThrow(/is not installed/);
+  });
+
   it('says that the installation is broken when the parser is missing', async () => {
     const run = runLimited('no-such-parser', [], Buffer.alloc(0));
     await expect(run).rejects.toThrow(/no-such-parser is not installed/);

@@ -25,6 +25,36 @@ describe('import_resume', () => {
     expect(importResumeTask.schema.safeParse(nothing).success).toBe(false);
   });
 
+  it('refuses a project without anything in it as the only answer', () => {
+    const projects = [{ name: 'X', accomplishments: [] }];
+    expect(importResumeTask.schema.safeParse({ ...nothing, projects }).success).toBe(false);
+  });
+
+  it('never makes the model invent what a resume leaves out', () => {
+    const period = { start: '', end: '' };
+    const metric = {
+      value: 3,
+      unit: '',
+      direction: 'absolute',
+      subject: '',
+      period: '',
+      scope: '',
+    };
+    const accomplishment = { text: 'Trained 3', skills: [], period, metrics: [metric] };
+    const accepts = (part: object) =>
+      importResumeTask.schema.safeParse({ ...nothing, ...part }).success;
+    const job = { employer: '', title: '', location: '', period, accomplishments: [] };
+    const school = { institution: '', credential: '', field: '', period };
+    expect(accepts({ projects: [{ name: '', accomplishments: [accomplishment] }] })).toBe(true);
+    expect(accepts({ jobs: [{ ...job, employer: 'Example Works' }] })).toBe(true);
+    expect(accepts({ jobs: [{ ...job, title: 'Freelance designer' }] })).toBe(true);
+    expect(accepts({ education: [{ ...school, institution: 'Example College' }] })).toBe(true);
+    expect(accepts({ education: [{ ...school, credential: 'BSc' }] })).toBe(true);
+    // an entry about nothing is no fact
+    expect(accepts({ jobs: [job] })).toBe(false);
+    expect(accepts({ education: [school] })).toBe(false);
+  });
+
   it('accepts no skill that is too long for a fact', () => {
     const accepts = (skill: string) =>
       importResumeTask.schema.safeParse({ ...nothing, skills: [skill] }).success;
