@@ -111,15 +111,24 @@ describe('scoreApplication', () => {
       { ...base, id: permitId, kind: 'eligibility', hard: true },
       { ...base, id: skillId, kind: 'skill', hard: false },
     ];
-    const eligibility = (mode: RequirementGroup['mode'], permitStatus: ItemStatus) =>
+    const scored = (
+      mode: RequirementGroup['mode'],
+      permitStatus: ItemStatus,
+      skill: ItemStatus = N,
+    ) =>
       scoreApplication(
         { groups: [{ id: randomUUID(), mode, items }] },
         [
           { itemId: permitId, status: permitStatus },
-          { itemId: skillId, status: N },
+          { itemId: skillId, status: skill },
         ],
         WEIGHTS,
-      ).eligibility;
+      );
+    const eligibility = (mode: RequirementGroup['mode'], status: ItemStatus) =>
+      scored(mode, status).eligibility;
+    // and the permit is no part of the fit
+    expect(scored('all_of', N, M)).toMatchObject({ fit: 100, completeness: 100 });
+    expect(scored('all_of', U, M)).toMatchObject({ fit: 100, completeness: 100 });
     expect(eligibility('all_of', M)).toBe('eligible');
     expect(eligibility('all_of', N)).toBe('ineligible');
     expect(eligibility('any_of', U)).toBe('unconfirmed');

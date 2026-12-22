@@ -54,22 +54,22 @@ export function scoreApplication(
 ): Score {
   const given = new Map(assessment.map(({ itemId, status }) => [itemId, status]));
   const statusOf = ({ id }: Requirement) => given.get(id) ?? 'unknown';
-  const groups = analysis.groups.map((group) => ({
-    group,
-    status: groupStatus(group.mode, group.items.map(statusOf)),
-  }));
   const eligibility = eligibilityOf(analysis.groups, statusOf);
-  const unknownCount = groups.filter(({ status }) => status === 'unknown').length;
+  const statusOfGroup = ({ mode, items }: RequirementGroup) =>
+    groupStatus(mode, items.map(statusOf));
+  const unknownCount = analysis.groups.filter((group) => statusOfGroup(group) === 'unknown').length;
 
-  // work authorization and the like is no qualification
-  const qualifying = groups.filter(({ group }) =>
-    group.items.some(({ kind }) => kind !== 'eligibility'),
-  );
+  // Work authorization and the like is no qualification. In a choice it stays, as another way to meet it.
+  const qualifying = analysis.groups.flatMap((group) => {
+    const items = group.items.filter(({ kind }) => kind !== 'eligibility');
+    return items.length === 0 ? [] : [group.mode === 'any_of' ? group : { ...group, items }];
+  });
   const points = { met: 1, partial: weights.partial, not_met_confirmed: 0 };
   let all = 0;
   let known = 0;
   let reached = 0;
-  for (const { group, status } of qualifying) {
+  for (const group of qualifying) {
+    const status = statusOfGroup(group);
     const weight = group.items.some(({ importance }) => importance === 'required')
       ? weights.required
       : weights.preferred;
@@ -86,7 +86,12 @@ export function scoreApplication(
       completeness: 0,
       lowConfidence: true,
       rankingScore: 0,
-      state: all > 0 ? 'not_assessed' : groups.length > 0 ? 'eligibility_only' : 'no_requirements',
+      state:
+        all > 0
+          ? 'not_assessed'
+          : analysis.groups.length > 0
+            ? 'eligibility_only'
+            : 'no_requirements',
       unknownCount,
     };
   }

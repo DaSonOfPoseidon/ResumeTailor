@@ -166,7 +166,7 @@ function readHtml(html: string): { text: string; hidden: string } {
     },
     ontext(data) {
       // a line break in the source is no line break on the page
-      const shown = data.replace(/\s+/g, ' ');
+      const shown = data.replace(INVISIBLE, '').replace(/\s+/g, ' ');
       if (isHidden(looks.at(-1)!)) {
         hidden += shown;
       } else {
@@ -199,9 +199,17 @@ const tidy = (text: string) =>
 
 // What employers say about themselves in every posting. Only a whole sentence of a known form is removed: one
 // that is kept does no harm, and one that asked for something would be lost.
+// Single words, so that there is only one way to match a list of them
+const GROUNDS =
+  'race|colou?r|religion|creed|sex|sexual|orientation|gender|identity|expression|national|origin|ancestry|' +
+  'citizenship|age|disability|protected|veteran|marital|status|pregnancy|genetic|information|or|and|their|any|' +
+  'other|legally|characteristics?';
 const BOILERPLATE = [
   /^(?:(?:we|[\p{L}\p{N}.&' -]{1,60}) (?:is|are) (?:proud to be )?)?(?:an? )?equal (?:employment )?opportunity employer[.!]?$/iu,
-  /^(?:all )?(?:qualified )?(?:applicants|candidates) (?:are considered|will be considered|will receive consideration)(?: for employment)? (?:without regard to|regardless of) [^.;]{1,600}[.!]?$/i,
+  new RegExp(
+    `^(?:all )?(?:qualified )?(?:applicants|candidates) (?:are considered|will be considered|will receive consideration)(?: for employment)? (?:without regard to|regardless of) (?:(?:${GROUNDS})(?:[,/ ]+|(?=[.!]?$)))+[.!]?$`,
+    'i',
+  ),
 ];
 const ASKS = /\b(?:and we|you|must|required?|requires|needs?|hold|holders?)\b/i;
 
