@@ -95,6 +95,22 @@ describe('the image', () => {
     }
   });
 
+  // npm puts a package below a workspace when the root already has another version of it. Left out of the
+  // image, that other version is loaded instead, without an error.
+  it('has the packages that npm installs below the workspaces it runs', () => {
+    const { packages } = JSON.parse(read('package-lock.json')) as {
+      packages: Record<string, { dev?: boolean }>;
+    };
+    const nested = Object.entries(packages)
+      .filter(([, entry]) => entry.dev !== true)
+      .map(([path]) => /^((?:apps\/api|packages\/shared)\/node_modules)\//.exec(path)?.[1])
+      .filter((folder) => folder !== undefined);
+
+    for (const folder of new Set(nested)) {
+      expect(read('Dockerfile')).toContain(`COPY --from=build /app/${folder} ${folder}\n`);
+    }
+  });
+
   it('does not run as root', () => {
     const last = read('Dockerfile')
       .split(/^FROM /m)

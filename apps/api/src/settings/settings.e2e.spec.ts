@@ -449,19 +449,25 @@ describe('test connection', () => {
     const provider = await makeMockProvider();
     const model = await makeModel(provider.id, { maxConcurrency: 1 });
     const reply = mockModel.doGenerate;
+    // the first call holds the model for two seconds; the second waits for it and is answered at once
+    let calls = 0;
     mockModel.doGenerate = async (options) => {
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      calls += 1;
+      if (calls === 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      }
       return reply(options);
     };
+    const run = async () =>
+      (await post(`/api/settings/models/${model.id}/test`, {}).expect(200)).body as {
+        latencyMs: number;
+      };
     try {
-      const results = await Promise.all(
-        [1, 2].map(() => post(`/api/settings/models/${model.id}/test`, {}).expect(200)),
-      );
-      for (const { body } of results) {
-        expect(body).toMatchObject({ ok: true });
-        expect(body.latencyMs).toBeGreaterThanOrEqual(690);
-        expect(body.latencyMs).toBeLessThan(1_300);
-      }
+      const first = run();
+      await vi.waitFor(() => expect(calls).toBe(1));
+      const second = run();
+      expect((await first).latencyMs).toBeGreaterThanOrEqual(1_990);
+      expect((await second).latencyMs).toBeLessThan(1_500);
     } finally {
       mockModel.doGenerate = reply;
     }

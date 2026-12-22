@@ -105,3 +105,6 @@ new class.
   off in the script. Found by the gate on the web app (`apps/web/package.json`).
 - **Steps that undo each other.** A test moves an item up and then down and checks only the end, so it passes when neither
   works. Check after each step. Found by the gate on the web app (`apps/web/src/app/settings/tasks.page.spec.ts`).
+- **An image with other packages than the tests had.** npm nests a package below a workspace when versions differ, and an
+  image that copies only the root `node_modules` loads the other version without an error. Copy the nested folders, and
+  compare the image's versions with the lockfile. Found by the gate on the deployment files (`Dockerfile`).
