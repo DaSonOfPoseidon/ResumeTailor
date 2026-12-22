@@ -1,7 +1,18 @@
-import { GroupMode, PostingAnalysis, Requirement, RequirementFields } from '@resumetailor/shared';
+import {
+  GroupMode,
+  MAX_SOURCE_QUOTES,
+  PostingAnalysis,
+  Requirement,
+  RequirementFields,
+} from '@resumetailor/shared';
 import { z } from 'zod';
 import { defineTask } from '../tasks.js';
 import { block, list, orEmpty } from './fields.js';
+
+// How much a posting can be read into. The prompt states these limits, so an answer that follows it never
+// fails on them.
+export const MAX_GROUPS = 100;
+export const MAX_GROUP_ITEMS = 40;
 
 const schema = z.object({
   title: orEmpty(PostingAnalysis.shape.title.unwrap()),
@@ -17,10 +28,10 @@ const schema = z.object({
           }),
           sourceQuotes: Requirement.shape.sourceQuotes,
         }),
-        40,
+        MAX_GROUP_ITEMS,
       ),
     }),
-    100,
+    MAX_GROUPS,
   ),
 });
 export type AnalyzedPosting = z.infer<typeof schema>;
@@ -44,6 +55,7 @@ Rules:
 - "importance" is "preferred" only if the posting says that it is optional, such as "nice to have", "a plus" or "preferred". Otherwise it is "required".
 - "hard" is true only if the posting says that applicants without it are not considered, or if the law asks for it.
 - "sourceQuotes" holds the words of the posting that ask for it, copied exactly, as short as possible. Without such a quote, leave the requirement out.
-- Leave out duties, benefits, descriptions of the company and statements about equal opportunity.`,
+- Leave out duties, benefits, descriptions of the company and statements about equal opportunity.
+- Give at most ${MAX_GROUPS} groups, ${MAX_GROUP_ITEMS} items in a group and ${MAX_SOURCE_QUOTES} quotes for an item. If there is more, keep what the posting stresses most.`,
   buildPrompt: ({ text }) => block('posting', text),
 });

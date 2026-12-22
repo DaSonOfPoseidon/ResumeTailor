@@ -3,6 +3,8 @@ import { FactPayload } from './facts.js';
 import { line, list } from './text.js';
 
 export const MAX_POSTING_CHARS = 200_000;
+// how many places of a posting a requirement keeps
+export const MAX_SOURCE_QUOTES = 40;
 
 export const RequirementKind = z.enum([
   'skill',
@@ -30,7 +32,7 @@ export const Requirement = RequirementFields.extend({
   id: z.uuid(),
   minYears: z.number().positive().nullable(),
   // the places in the posting that say so, word for word; none for a side of a choice that has no such place
-  sourceQuotes: list(line(1000), 40),
+  sourceQuotes: list(line(1000), MAX_SOURCE_QUOTES),
 });
 export type Requirement = z.infer<typeof Requirement>;
 

@@ -2,18 +2,20 @@ import type { FactPayload, Requirement } from '@resumetailor/shared';
 import { z } from 'zod';
 import { defineTask } from '../tasks.js';
 import { block, list } from './fields.js';
+import { MAX_GROUP_ITEMS, MAX_GROUPS } from './posting-analysis.js';
 
 const schema = z.object({
   items: list(
     z.object({
       requirement: z.string(),
       status: z.enum(['met', 'partial', 'unknown']),
-      evidence: list(z.string(), 100),
+      // no limit: the approved facts have none, and the output token limit bounds the answer
+      evidence: z.array(z.string()),
       reason: z.string().refine((value) => value.length <= 1000, {
         message: 'must be at most 1000 characters',
       }),
     }),
-    2000,
+    MAX_GROUPS * MAX_GROUP_ITEMS,
   ),
 });
 export type AssessedFit = z.infer<typeof schema>;

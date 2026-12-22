@@ -1,4 +1,9 @@
-import type { PostingAnalysis, Requirement, RequirementGroup } from '@resumetailor/shared';
+import {
+  MAX_SOURCE_QUOTES,
+  type PostingAnalysis,
+  type Requirement,
+  type RequirementGroup,
+} from '@resumetailor/shared';
 import { type SkillEntry, termIndex } from '../scoring/terms.js';
 
 // Quotes are compared without case, spacing and the kind of quotation marks and dashes
@@ -32,7 +37,7 @@ const withItems = (group: RequirementGroup, items: Requirement[]) => ({ ...group
 
 // Drops the quotes that the posting doesn't have, and the requirements that are left without one. A choice
 // is different: without one of its sides, the others would be asked for more strictly than the posting does.
-// So a side without a quote stays, without quotes, as long as another side has one.
+// So a side without a quote stays, without quotes, as long as another side has one. It can never be met.
 export function checkQuotes(analysis: PostingAnalysis, postingText: string): PostingAnalysis {
   const text = comparable(postingText);
   const dropped = [...analysis.dropped];
@@ -54,7 +59,7 @@ const merge = (a: Requirement, b: Requirement): Requirement => ({
   ...a,
   importance: [a, b].some(({ importance }) => importance === 'required') ? 'required' : 'preferred',
   hard: a.hard || b.hard,
-  sourceQuotes: [...new Set([...a.sourceQuotes, ...b.sourceQuotes])].slice(0, 40),
+  sourceQuotes: [...new Set([...a.sourceQuotes, ...b.sourceQuotes])].slice(0, MAX_SOURCE_QUOTES),
 });
 
 // Merges what the posting asks for more than once. The strongest importance wins, and all quotes are kept.

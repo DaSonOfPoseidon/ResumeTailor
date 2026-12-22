@@ -154,5 +154,9 @@ new class.
   kind was checked. A fact with dates can be over or not yet true; compare them with `now` in code, on every path that
   accepts it as evidence. Found by the gate on the scoring (`apps/api/src/scoring/settle.ts`).
 - **A choice that lost a side.** A check dropped one alternative of "A or B", and the other one became a strict
-  requirement. When a part is removed from a group, test what the group then means. Found by the gate on the quote check
+  requirement. When a part is removed from a group, test what the group then means. A part that stays unverified gets no
+  credit, and the user is not told that the source says it. Found by the gate on the quote check
   (`apps/api/src/postings/requirements.ts`).
+- **A limit that a right answer breaks.** A model was asked for every related fact, and its schema refused more than 100.
+  Compare each limit of a schema with what the prompt asks and with how much input there can be: derive it from the same
+  constant, state it in the prompt, or drop it. Found by the gate on the fit assessment (`fit-assessment.ts`).

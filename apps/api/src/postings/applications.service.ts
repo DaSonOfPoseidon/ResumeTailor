@@ -419,7 +419,8 @@ export class ApplicationsService implements OnModuleInit {
     );
     const asked = analysis.groups
       .flatMap((group) => group.items)
-      .filter(({ id }) => unknown.has(id))
+      // an item without a quote may be invented, so the user is not told that the posting asks for it
+      .filter(({ id, sourceQuotes }) => unknown.has(id) && sourceQuotes.length > 0)
       .map((item) => ({ applicationId, itemId: item.id, question: questionFor(item) }));
     if (asked.length > 0) {
       await tx.insert(gapQuestion).values(asked).onConflictDoNothing();

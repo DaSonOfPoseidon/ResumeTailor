@@ -134,6 +134,58 @@ describe('scoreApplication', () => {
     expect(eligibility('any_of', U)).toBe('unconfirmed');
   });
 
+  it.each([
+    ['certification', 'certification'],
+    ['eligibility', 'skill'],
+  ] as const)(
+    'makes nothing stricter for a side without a quote: a %s beside a %s',
+    (kind, inventedKind) => {
+      const [quoted, invented, other] = [randomUUID(), randomUUID(), randomUUID()];
+      const base = { term: 'x', minYears: null };
+      const side: Requirement = {
+        ...base,
+        id: quoted,
+        kind,
+        importance: 'preferred',
+        hard: false,
+        sourceQuotes: ['x'],
+      };
+      const scored = scoreApplication(
+        {
+          groups: [
+            {
+              id: randomUUID(),
+              mode: 'any_of',
+              items: [
+                side,
+                {
+                  ...base,
+                  id: invented,
+                  kind: inventedKind,
+                  importance: 'required',
+                  hard: true,
+                  sourceQuotes: [],
+                },
+              ],
+            },
+            {
+              id: randomUUID(),
+              mode: 'all_of',
+              items: [{ ...side, id: other, kind: 'skill', importance: 'required', hard: false }],
+            },
+          ],
+        },
+        [{ itemId: other, status: M }],
+        WEIGHTS,
+      );
+      // a preferred certification weighs 1 beside the 3 of the skill, and a permit is no part of the fit
+      expect(scored).toMatchObject({
+        eligibility: 'eligible',
+        completeness: kind === 'certification' ? 75 : 100,
+      });
+    },
+  );
+
   it('ranks a well-known fit over a perfect one that is mostly unknown', () => {
     const perfect = score([M, preferred], [U], [U, preferred]);
     const good = score([M], [M], [N, preferred]);

@@ -81,6 +81,17 @@ export function settleItems(
       : settled;
 
   const settle = (item: Requirement): ItemAssessment => {
+    // its quote is not in the posting, so it may be invented: it keeps a choice open, and
+    // nothing makes it met, the user's answer included
+    if (item.sourceQuotes.length === 0) {
+      return {
+        itemId: item.id,
+        status: 'unknown',
+        evidence: [],
+        reason: 'The posting does not say this word for word.',
+        by: 'code',
+      };
+    }
     const answer = answers.find(({ itemId }) => itemId === item.id);
     if (answer?.answer === 'not_met') {
       return {
@@ -99,16 +110,6 @@ export function settleItems(
         evidence: [shown],
         reason: 'You answered this with a fact.',
         by: 'user',
-      };
-    }
-    // its quote is not in the posting, so it may be invented: it keeps a choice open, and no more
-    if (item.sourceQuotes.length === 0) {
-      return {
-        itemId: item.id,
-        status: 'unknown',
-        evidence: [],
-        reason: 'The posting does not say this word for word.',
-        by: 'code',
       };
     }
     const said = fromModel.find(({ itemId }) => itemId === item.id);

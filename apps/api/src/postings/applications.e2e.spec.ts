@@ -79,13 +79,12 @@ let token: string;
 let facts: FactService;
 let prompts: string[];
 let fit: { requirement: string; status: string; evidence: string[]; reason: string }[];
+let reading: object;
 const model = new MockLanguageModelV4({
   doGenerate: async ({ prompt }) => {
     const text = JSON.stringify(prompt);
     prompts.push(text);
-    return textReply(
-      JSON.stringify(text.includes('<requirements>\\n') ? { items: fit } : ANALYSIS),
-    );
+    return textReply(JSON.stringify(text.includes('<requirements>\\n') ? { items: fit } : reading));
   },
 });
 
@@ -122,6 +121,7 @@ afterAll(async () => {
 beforeEach(async () => {
   prompts = [];
   fit = [];
+  reading = ANALYSIS;
   await pg.pool.query('DELETE FROM ai_call_cache');
   await pg.pool.query("UPDATE fact SET status = 'retired'");
 });
@@ -329,6 +329,35 @@ describe('applications', () => {
     expect(questionOn(before, 'Go')).toBeDefined();
     expect(questionOn(now, 'Go')).toBeUndefined();
     expect(questionOn(now, 'SQL').answer).toEqual({ answer: 'not_met', factId: null });
+  });
+
+  it('neither asks about nor counts a side of a choice that the posting has no quote for', async () => {
+    reading = {
+      title: '',
+      company: '',
+      groups: [
+        {
+          mode: 'any_of',
+          items: [item('Java', 'We need Java'), item('Kotlin', 'Kotlin is fine too')],
+        },
+      ],
+    };
+    await approved(null, claim('Kotlin'));
+    fit = [{ requirement: 'R2', status: 'met', evidence: ['F1'], reason: 'Knows Kotlin' }];
+    const found = await analyzed('We need Java.');
+
+    expect(statuses(found)).toEqual({ Java: 'unknown', Kotlin: 'unknown' });
+    expect(found.analysis!.dropped).toEqual([{ term: 'Kotlin', quotes: ['Kotlin is fine too'] }]);
+    expect(found.questions.map(({ question }) => question)).toEqual([
+      'The posting asks for this: Java. Does it apply to you?',
+    ]);
+
+    // a "no" to the only side that the posting names leaves the choice open
+    await send(`gap-questions/${found.questions[0]!.id}/answer`, { answer: 'not_met' }).expect(204);
+    const now = await detail(found.id);
+    expect(statuses(now)).toEqual({ Java: 'not_met_confirmed', Kotlin: 'unknown' });
+    expect(now.questions).toHaveLength(1);
+    expect(now.score).toMatchObject({ fit: null, unknownCount: 1 });
   });
 
   it('lists the best application first', async () => {

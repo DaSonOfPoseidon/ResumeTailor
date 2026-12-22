@@ -142,17 +142,22 @@ describe('settleItems', () => {
     );
   });
 
-  it('leaves a requirement that the posting has no quote for to the user', () => {
+  it('never counts a requirement that the posting has no quote for', () => {
     for (const minYears of [null, 1]) {
       const analysis = posting(minYears);
       analysis.groups[0]!.items[0]!.sourceQuotes = [];
-      const item = (answers: Parameters<typeof settleItems>[2]) =>
-        settleItems(analysis, says('met', [goWork.revisionId]), answers, facts, [], now)[0];
-      expect(item([])).toMatchObject({ status: 'unknown', evidence: [], by: 'code' });
-      expect(item([{ itemId: ITEM, answer: 'met', factId: job.factId }])).toMatchObject({
-        status: 'met',
-        by: 'user',
-      });
+      for (const answer of [undefined, 'met', 'partial', 'not_met'] as const) {
+        const answers = answer ? [{ itemId: ITEM, answer, factId: job.factId }] : [];
+        const [item] = settleItems(
+          analysis,
+          says('met', [goWork.revisionId]),
+          answers,
+          facts,
+          [],
+          now,
+        );
+        expect(item).toMatchObject({ status: 'unknown', evidence: [], by: 'code' });
+      }
     }
   });
 

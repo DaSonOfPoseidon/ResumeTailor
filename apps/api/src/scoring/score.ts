@@ -22,8 +22,11 @@ export function groupStatus(mode: GroupMode, statuses: readonly ItemStatus[]): I
   return some('unknown') ? 'unknown' : 'partial';
 }
 
-const decidesEligibility = ({ hard, kind }: Requirement) =>
-  hard && ['eligibility', 'certification', 'degree'].includes(kind);
+// A side of a choice without a quote may be invented, so what it says about itself makes nothing stricter
+const isQuoted = ({ sourceQuotes }: Requirement) => sourceQuotes.length > 0;
+
+const decidesEligibility = (item: Requirement) =>
+  isQuoted(item) && item.hard && ['eligibility', 'certification', 'degree'].includes(item.kind);
 
 function eligibilityOf(
   groups: readonly RequirementGroup[],
@@ -61,7 +64,7 @@ export function scoreApplication(
 
   // Work authorization and the like is no qualification. In a choice it stays, as another way to meet it.
   const qualifying = analysis.groups.flatMap((group) => {
-    const items = group.items.filter(({ kind }) => kind !== 'eligibility');
+    const items = group.items.filter((item) => item.kind !== 'eligibility' && isQuoted(item));
     return items.length === 0 ? [] : [group.mode === 'any_of' ? group : { ...group, items }];
   });
   const points = { met: 1, partial: weights.partial, not_met_confirmed: 0 };
@@ -70,7 +73,7 @@ export function scoreApplication(
   let reached = 0;
   for (const group of qualifying) {
     const status = statusOfGroup(group);
-    const weight = group.items.some(({ importance }) => importance === 'required')
+    const weight = group.items.some((item) => isQuoted(item) && item.importance === 'required')
       ? weights.required
       : weights.preferred;
     all += weight;
