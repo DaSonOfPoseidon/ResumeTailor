@@ -103,3 +103,5 @@ new class.
   (`apps/web/src/app/settings/tasks.page.spec.ts`).
 - **A test script that doesn't end.** A runner that watches in a terminal exits in CI and hangs for a person. Turn watching
   off in the script. Found by the gate on the web app (`apps/web/package.json`).
+- **Steps that undo each other.** A test moves an item up and then down and checks only the end, so it passes when neither
+  works. Check after each step. Found by the gate on the web app (`apps/web/src/app/settings/tasks.page.spec.ts`).

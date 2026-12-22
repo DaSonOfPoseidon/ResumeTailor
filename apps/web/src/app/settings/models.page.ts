@@ -1,6 +1,8 @@
 import { Component, inject, signal } from '@angular/core';
 import {
   errorText,
+  MAX_MALFORMED_RETRIES,
+  MAX_MODEL_TIMEOUT_MS,
   SettingsApi,
   type Budget,
   type Model,
@@ -234,7 +236,13 @@ function revisionOf(form: FormData, carried: RevisionInput['settings']): Revisio
         </label>
         <label>
           Timeout (ms)
-          <input type="number" name="timeoutMs" min="1000" [value]="draft().timeoutMs" />
+          <input
+            type="number"
+            name="timeoutMs"
+            min="1000"
+            [max]="maxTimeoutMs"
+            [value]="draft().timeoutMs"
+          />
         </label>
         <label>
           Max concurrency
@@ -262,7 +270,7 @@ function revisionOf(form: FormData, carried: RevisionInput['settings']): Revisio
             type="number"
             name="malformedRetries"
             min="0"
-            max="5"
+            [max]="maxRetries"
             [value]="draft().malformedRetries"
           />
         </label>
@@ -313,6 +321,8 @@ export class ModelsPage {
 
   protected readonly modes: StructuredOutputMode[] = ['native_schema', 'tool_call', 'prompted'];
   protected readonly usd = usd;
+  protected readonly maxTimeoutMs = MAX_MODEL_TIMEOUT_MS;
+  protected readonly maxRetries = MAX_MALFORMED_RETRIES;
   protected readonly models = signal<Model[]>([]);
   protected readonly providers = signal<Provider[]>([]);
   protected readonly budgets = signal<Budget[]>([]);

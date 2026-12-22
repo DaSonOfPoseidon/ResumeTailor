@@ -142,8 +142,11 @@ describe('TasksPage', () => {
       items()[index]!.querySelector<HTMLButtonElement>(`[data-test="${kind}"]`)!.click();
       await settle(fixture);
     };
+    const order = () => items().map((item) => item.textContent!.trim().split(/\s+/)[0]);
     await click(1, 'up');
+    expect(order()).toEqual(['Beta', 'Alpha', 'Old']);
     await click(0, 'down');
+    expect(order()).toEqual(['Alpha', 'Beta', 'Old']);
     await click(2, 'remove');
     expect(save.disabled).toBe(false);
 
@@ -154,6 +157,24 @@ describe('TasksPage', () => {
     await settle(fixture);
     http.expectOne('/api/settings/tasks').flush([]);
     http.expectOne('/api/settings/models').flush([alpha, beta, gamma, oldOne]);
+  });
+
+  it('offers no more fallbacks than the API takes', async () => {
+    const more = ['d', 'e'].map((id) => model(id, id.toUpperCase()));
+    const { fixture, root } = await render(
+      { taskName: 'extract', modelConfigId: 'a', fallbackModelConfigIds: ['b', 'c'] },
+      [alpha, beta, gamma, ...more],
+    );
+    const add = () => root.querySelector<HTMLSelectElement>('select[name="addFallback"]')!;
+    expect(add().disabled).toBe(false);
+
+    await pick(fixture, add(), 'd');
+    expect(root.querySelectorAll('[data-test="fallbacks"] li')).toHaveLength(3);
+    expect(add().disabled).toBe(true);
+
+    // even when a choice gets through
+    await pick(fixture, add(), 'e');
+    expect(root.querySelectorAll('[data-test="fallbacks"] li')).toHaveLength(3);
   });
 
   it('saving one task keeps the unsaved changes of another', async () => {

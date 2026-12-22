@@ -1,5 +1,11 @@
 import { Component, inject, signal } from '@angular/core';
-import { errorText, SettingsApi, type Model, type TaskModel } from './settings-api';
+import {
+  errorText,
+  MAX_FALLBACK_MODELS,
+  SettingsApi,
+  type Model,
+  type TaskModel,
+} from './settings-api';
 
 // What a task's form holds before it is saved; '' is "no primary yet"
 type Draft = { primary: string; fallbacks: string[] };
@@ -58,9 +64,10 @@ type Draft = { primary: string; fallbacks: string[] };
           }
         </ol>
         <label>
-          Add a fallback
+          Add a fallback (at most {{ maxFallbacks }})
           <select
             name="addFallback"
+            [disabled]="draft.fallbacks.length >= maxFallbacks"
             #add
             (change)="addFallback(task.taskName, add.value); add.value = ''"
           >
@@ -84,6 +91,7 @@ type Draft = { primary: string; fallbacks: string[] };
 })
 export class TasksPage {
   private readonly api = inject(SettingsApi);
+  protected readonly maxFallbacks = MAX_FALLBACK_MODELS;
 
   protected readonly tasks = signal<TaskModel[]>([]);
   protected readonly models = signal<Model[]>([]);
@@ -143,7 +151,9 @@ export class TasksPage {
       return;
     }
     this.update(taskName, (d) =>
-      d.fallbacks.includes(id) || d.primary === id ? d : { ...d, fallbacks: [...d.fallbacks, id] },
+      d.fallbacks.includes(id) || d.primary === id || d.fallbacks.length >= MAX_FALLBACK_MODELS
+        ? d
+        : { ...d, fallbacks: [...d.fallbacks, id] },
     );
   }
 

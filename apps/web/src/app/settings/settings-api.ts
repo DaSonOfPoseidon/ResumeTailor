@@ -4,6 +4,11 @@ import { firstValueFrom } from 'rxjs';
 
 // The shapes of the API's JSON, as packages/shared/src/settings.ts defines them. Money is integer
 // USD micros (1 USD = 1_000_000).
+// the API's limits, from the same file
+export const MAX_FALLBACK_MODELS = 3;
+export const MAX_MODEL_TIMEOUT_MS = 30 * 60_000;
+export const MAX_MALFORMED_RETRIES = 5;
+
 export type ProviderKind =
   'anthropic' | 'openai' | 'google' | 'openrouter' | 'ollama' | 'openai_compatible';
 export type Locality = 'local' | 'external';
