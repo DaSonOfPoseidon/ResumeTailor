@@ -300,6 +300,8 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     deficiency.
   - An answer to that question is counted the same way. With too few dated years it gives `partial`, never
     `met`.
+  - An answer counts for the version of the fact it was given with. Once a later version of that fact is
+    approved, the question is open again.
 - **Three separate outputs:**
   - **Eligibility:** eligible, ineligible or unconfirmed, from the hard eligibility and credential
     requirements against `eligibility` facts. It is not a number.

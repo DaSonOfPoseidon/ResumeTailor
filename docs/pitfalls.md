@@ -165,3 +165,6 @@ new class.
   letter at its end hid the contact detail after it. Whatever changes text on its way into a prompt puts no letter or
   digit next to it. Test the redactor on the finished prompt. Found by the gate on the fit assessment
   (`apps/api/src/llm/tasks/fit-assessment.ts`).
+- **A click that follows the record.** A user's answer was stored as the id of its fact, so a later version with other
+  content inherited "met". What a user confirms is one version: count it only while that version is the one in use. Found
+  by Codex on PR #47 (`apps/api/src/postings/applications.service.ts`).

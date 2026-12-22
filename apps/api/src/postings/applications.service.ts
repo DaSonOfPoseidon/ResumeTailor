@@ -465,7 +465,8 @@ export class ApplicationsService implements OnModuleInit {
     }
   }
 
-  // The questions in the order of the posting. An answer whose fact was rejected or retired no longer counts.
+  // The questions in the order of the posting. An answer counts for the version of the fact that it was
+  // given with: no longer once that was rejected, the fact retired or a later version approved.
   private async questions(db: Db | Tx, applicationId: string) {
     const [row] = await db
       .select({ analysis: application.analysis })
@@ -490,12 +491,20 @@ export class ApplicationsService implements OnModuleInit {
     const rejected = new Set(
       newest.filter(({ decision }) => decision === 'rejected').map(({ factId }) => factId),
     );
+    // an answer makes its fact, so the first version is the one the user answered with
+    const firsts = await db
+      .select({ id: factRevision.id })
+      .from(factRevision)
+      .where(and(inArray(factRevision.factId, factIds), eq(factRevision.number, 1)));
+    const answeredWith = new Set(firsts.map(({ id }) => id));
     return rows
       .map(({ gap_question: question, fact: shown }) => {
         const gone =
           shown !== null &&
           (shown.status === 'retired' ||
-            (shown.currentRevisionId === null && rejected.has(shown.id)));
+            (shown.currentRevisionId === null
+              ? rejected.has(shown.id)
+              : !answeredWith.has(shown.currentRevisionId)));
         return gone ? { ...question, answer: null, factId: null } : question;
       })
       .sort((a, b) => order.indexOf(a.itemId) - order.indexOf(b.itemId));

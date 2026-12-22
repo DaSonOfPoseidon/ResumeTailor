@@ -319,6 +319,29 @@ describe('applications', () => {
     await send(`gap-questions/${id}/answer`, answer).expect(204);
   });
 
+  it('asks again when a later version of the fact of an answer is approved', async () => {
+    const before = await analyzed();
+    const { id } = questionOn(before, 'Kubernetes');
+    const answer = { answer: 'met', containerId: null, payload: claim('Kubernetes') };
+    await send(`gap-questions/${id}/answer`, answer).expect(204);
+    const { factId } = questionOn(await detail(before.id), 'Kubernetes').answer!;
+    const [pending] = await facts.history(factId!);
+    await facts.decide(pending!.id, 'approved');
+    const later = await facts.proposeRevision(factId!, claim('SQL'), { kind: 'manual' });
+    const scored = async () => {
+      await send(`applications/${before.id}/score`).expect(204);
+      return detail(before.id);
+    };
+    // the version that answered stays in use until the later one is approved
+    expect(statuses(await scored()).Kubernetes).toBe('met');
+
+    await facts.decide(later.revisionId, 'approved');
+    const now = await scored();
+    expect(statuses(now).Kubernetes).toBe('unknown');
+    expect(questionOn(now, 'Kubernetes').answer).toBeNull();
+    await send(`gap-questions/${id}/answer`, answer).expect(204);
+  });
+
   it('compares new facts without reading the posting again, and keeps the answers', async () => {
     const before = await analyzed();
     await send(`gap-questions/${questionOn(before, 'SQL').id}/answer`, {
