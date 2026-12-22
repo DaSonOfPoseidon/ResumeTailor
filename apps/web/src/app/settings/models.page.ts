@@ -1,6 +1,7 @@
+import { ConfirmButton } from '../shared/confirm-button';
+import { errorText } from '../shared/error-text';
 import { Component, inject, signal } from '@angular/core';
 import {
-  errorText,
   MAX_MALFORMED_RETRIES,
   MAX_MODEL_TIMEOUT_MS,
   SettingsApi,
@@ -58,13 +59,14 @@ const BLANK: Draft = {
 
 const usd = (micros: number) => String(micros / MICROS_PER_USD);
 
-// NaN would reach the API as null, which for the budget means "none"
+// NaN or Infinity would reach the API as null, which for the budget means "none"
 function toMicros(value: string, field: string): number {
   const amount = Number(value);
-  if (value === '' || !Number.isFinite(amount) || amount < 0) {
+  const micros = Math.round(amount * MICROS_PER_USD);
+  if (value === '' || !Number.isSafeInteger(micros) || amount < 0) {
     throw new Error(`${field}: enter an amount in USD, such as 25 or 0.5`);
   }
-  return Math.round(amount * MICROS_PER_USD);
+  return micros;
 }
 
 // A cleared field, or one the browser can't read as a number, is '' here, and Number('') is 0
@@ -135,6 +137,7 @@ function revisionOf(form: FormData, carried: RevisionInput['settings']): Revisio
 
 @Component({
   selector: 'app-models-page',
+  imports: [ConfirmButton],
   template: `
     <h1>Models</h1>
     @if (error()) {
@@ -164,7 +167,11 @@ function revisionOf(form: FormData, carried: RevisionInput['settings']): Revisio
               <button type="button" data-test="test" (click)="test(m)">Test connection</button>
               <button type="button" (click)="edit(m)">New revision</button>
               @if (m.status === 'active') {
-                <button type="button" (click)="retire(m)">Retire</button>
+                <app-confirm-button
+                  label="Retire"
+                  question="Retire this model?"
+                  (confirmed)="retire(m)"
+                />
               }
               @if (results()[testedAs(m)]; as r) {
                 <div data-test="result">

@@ -1,0 +1,359 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import type {
+  FactPayload,
+  FactResponse,
+  FactRevisionResponse,
+  FactsResponse,
+} from '@resumetailor/shared';
+import { ConfirmButton } from '../shared/confirm-button';
+import { errorText } from '../shared/error-text';
+import { FactEditor } from './fact-editor';
+import { factText, STATUS_TEXT } from './fact-text';
+import { FactsApi } from './facts-api';
+
+// What stands in the margin beside a version of a fact
+type Mark = 'in-use' | 'waiting' | 'rejected' | 'retired';
+type Version = { mark: Mark; label: string; revision: FactRevisionResponse };
+type Row = { fact: FactResponse; versions: Version[]; waiting: boolean };
+type Group = { id: string; name: string; rows: Row[]; waiting: string[] };
+
+// Facts that belong to no job, project or school
+const LOOSE: { id: string; name: string; kinds: FactResponse['kind'][] }[] = [
+  { id: 'skills', name: 'Skills', kinds: ['skill_claim'] },
+  { id: 'certifications', name: 'Certifications', kinds: ['certification'] },
+  { id: 'eligibility', name: 'Eligibility', kinds: ['eligibility'] },
+  { id: 'other', name: 'Other', kinds: ['accomplishment', 'employment', 'education'] },
+];
+
+function rowOf(fact: FactResponse): Row {
+  const retired = fact.status === 'retired';
+  const versions: Version[] = [];
+  if (fact.current) {
+    versions.push(
+      retired
+        ? { mark: 'retired', label: 'Retired', revision: fact.current }
+        : { mark: 'in-use', label: 'In use', revision: fact.current },
+    );
+  }
+  const pending = fact.newest.status === 'pending';
+  // a rejected change of a fact in use is only in its history
+  if (fact.current === null || (pending && fact.newest.id !== fact.current.id)) {
+    versions.push(
+      retired
+        ? { mark: 'retired', label: 'Retired', revision: fact.newest }
+        : pending
+          ? { mark: 'waiting', label: 'Waiting', revision: fact.newest }
+          : { mark: 'rejected', label: 'Rejected', revision: fact.newest },
+    );
+  }
+  return { fact, versions, waiting: !retired && pending };
+}
+
+// Neither in use nor waiting for a decision
+const isSettledAway = (row: Row) =>
+  row.fact.status === 'retired' || (row.fact.current === null && !row.waiting);
+
+// The master record: every fact with its state in the margin
+@Component({
+  selector: 'app-facts-page',
+  imports: [RouterLink, ConfirmButton, FactEditor],
+  template: `
+    <h1>Your record</h1>
+    @if (error()) {
+      <p role="alert" class="error">{{ error() }}</p>
+    }
+    @if (data(); as d) {
+      @if (d.facts.length === 0) {
+        <p>There is nothing here yet. Import a resume, and its content becomes facts to review.</p>
+        <a routerLink="/import" class="button primary">Import a resume</a>
+      } @else {
+        <p role="status" data-test="summary" class="summary">{{ summary() }}</p>
+        @if (hidden() > 0) {
+          <label class="check">
+            <input
+              type="checkbox"
+              name="all"
+              [checked]="showAll()"
+              (change)="showAll.set(all.checked)"
+              #all
+            />
+            Show {{ hidden() }} rejected or retired
+          </label>
+        }
+        @for (group of groups(); track group.id) {
+          <section class="group" [attr.aria-labelledby]="'group-' + group.id">
+            <header>
+              <h2 [id]="'group-' + group.id">{{ group.name }}</h2>
+              @if (group.waiting.length > 1) {
+                <button
+                  type="button"
+                  data-test="approve-all"
+                  [disabled]="busy()"
+                  (click)="approveAll(group)"
+                >
+                  Approve all {{ group.waiting.length }}
+                </button>
+              }
+            </header>
+            <ul>
+              @for (row of group.rows; track row.fact.id) {
+                <li data-test="fact">
+                  @for (version of row.versions; track version.revision.id) {
+                    <div class="version" [class]="version.mark" data-test="version">
+                      <span class="mark">{{ version.label }}</span>
+                      <div [id]="'text-' + version.revision.id">
+                        <p class="main">{{ text(version.revision).main }}</p>
+                        @for (detail of text(version.revision).details; track $index) {
+                          <p class="detail">{{ detail }}</p>
+                        }
+                      </div>
+                    </div>
+                  }
+                  @if (editing()?.factId === row.fact.id) {
+                    <app-fact-editor
+                      class="beside"
+                      [payload]="editing()!.payload"
+                      [busy]="busy()"
+                      [error]="editError()"
+                      (save)="revise($event)"
+                      (cancelled)="editing.set(null)"
+                    />
+                  } @else if (row.fact.status === 'active') {
+                    <div class="actions beside">
+                      @if (row.waiting) {
+                        <button
+                          type="button"
+                          class="primary"
+                          data-test="approve"
+                          [attr.aria-describedby]="'text-' + row.fact.newest.id"
+                          [disabled]="busy()"
+                          (click)="decide(row.fact, 'approved')"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          data-test="reject"
+                          [attr.aria-describedby]="'text-' + row.fact.newest.id"
+                          [disabled]="busy()"
+                          (click)="decide(row.fact, 'rejected')"
+                        >
+                          Reject
+                        </button>
+                      }
+                      <button
+                        type="button"
+                        data-test="edit"
+                        [attr.aria-describedby]="'text-' + row.fact.newest.id"
+                        [disabled]="busy()"
+                        (click)="edit(row)"
+                      >
+                        Edit
+                      </button>
+                      @if (row.fact.current) {
+                        <app-confirm-button
+                          label="Stop using"
+                          question="Stop using this fact?"
+                          [describedBy]="'text-' + row.fact.current.id"
+                          [disabled]="busy()"
+                          (confirmed)="retire(row.fact)"
+                        />
+                      }
+                      @if (row.fact.newest.number > 1) {
+                        <button
+                          type="button"
+                          data-test="history"
+                          [attr.aria-expanded]="history()?.factId === row.fact.id"
+                          (click)="toggleHistory(row.fact.id)"
+                        >
+                          History
+                        </button>
+                      }
+                    </div>
+                  }
+                  @if (history(); as h) {
+                    @if (h.factId === row.fact.id) {
+                      <ol class="history beside" data-test="history-list">
+                        @for (revision of h.revisions; track revision.id) {
+                          <li>
+                            <span class="note"
+                              >Version {{ revision.number }},
+                              {{ statusText[revision.status] }}</span
+                            >
+                            {{ text(revision).main }}
+                            @for (detail of text(revision).details; track $index) {
+                              <span class="detail">{{ detail }}</span>
+                            }
+                          </li>
+                        }
+                      </ol>
+                    }
+                  }
+                </li>
+              }
+            </ul>
+          </section>
+        }
+      }
+    }
+  `,
+  styleUrl: './facts.page.scss',
+})
+export class FactsPage {
+  private readonly api = inject(FactsApi);
+
+  protected readonly data = signal<FactsResponse | null>(null);
+  protected readonly error = signal<string | null>(null);
+  protected readonly editError = signal<string | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly showAll = signal(false);
+  // what the open form started from: a reload of the list doesn't change it
+  protected readonly editing = signal<{
+    factId: string;
+    basedOn: string;
+    payload: FactPayload;
+  } | null>(null);
+  protected readonly history = signal<{
+    factId: string;
+    revisions: FactRevisionResponse[];
+  } | null>(null);
+  protected readonly statusText = STATUS_TEXT;
+
+  private readonly rows = computed(() => (this.data()?.facts ?? []).map(rowOf));
+  protected readonly hidden = computed(() => this.rows().filter(isSettledAway).length);
+  protected readonly summary = computed(() => {
+    const inUse = this.rows().filter(
+      ({ fact }) => fact.status === 'active' && fact.current !== null,
+    ).length;
+    const waiting = this.rows().filter((row) => row.waiting).length;
+    return `${inUse} in use, ${waiting} waiting for you. Only what you approve is used in an application.`;
+  });
+  protected readonly groups = computed((): Group[] => {
+    // an open form stays, so that why it was refused can be read
+    const edited = this.editing()?.factId;
+    const rows = this.rows().filter(
+      (row) => this.showAll() || row.fact.id === edited || !isSettledAway(row),
+    );
+    const group = (id: string, name: string, own: Row[]): Group => ({
+      id,
+      name,
+      rows: own,
+      waiting: own.filter((row) => row.waiting).map((row) => row.fact.newest.id),
+    });
+    return [
+      ...(this.data()?.containers ?? []).map(({ id, name }) =>
+        group(
+          id,
+          name,
+          rows.filter(({ fact }) => fact.containerId === id),
+        ),
+      ),
+      ...LOOSE.map(({ id, name, kinds }) =>
+        group(
+          id,
+          name,
+          rows.filter(({ fact }) => fact.containerId === null && kinds.includes(fact.kind)),
+        ),
+      ),
+    ].filter(({ rows: own }) => own.length > 0);
+  });
+
+  constructor() {
+    void this.load();
+  }
+
+  protected text = (revision: FactRevisionResponse) => factText(revision.payload);
+
+  protected edit({ fact, versions }: Row): void {
+    this.editError.set(null);
+    this.editing.set({
+      factId: fact.id,
+      basedOn: fact.newest.id,
+      payload: versions.at(-1)!.revision.payload,
+    });
+  }
+
+  protected decide(fact: FactResponse, decision: 'approved' | 'rejected'): Promise<void> {
+    return this.change(() => this.api.decide(fact.newest.id, decision));
+  }
+
+  // Approves exactly the versions on the screen: one that was changed since is refused by the API
+  protected approveAll(group: Group): Promise<void> {
+    return this.change(async () => {
+      for (const revisionId of group.waiting) {
+        await this.api.decide(revisionId, 'approved');
+      }
+    });
+  }
+
+  protected retire(fact: FactResponse): Promise<void> {
+    return this.change(() => this.api.retire(fact.id));
+  }
+
+  protected async revise(payload: FactPayload): Promise<void> {
+    const edited = this.editing();
+    if (this.busy() || edited === null) {
+      return;
+    }
+    this.busy.set(true);
+    this.editError.set(null);
+    try {
+      await this.api.revise(edited.factId, edited.basedOn, payload);
+      this.editing.set(null);
+      await this.load();
+    } catch (error) {
+      // the form stays open with what was typed
+      this.editError.set(errorText(error));
+      if (error instanceof HttpErrorResponse && error.status === 409) {
+        // shows the newer version above the form, so saving again is the user's choice
+        await this.load();
+        const newest = this.data()?.facts.find(({ id }) => id === edited.factId)?.newest;
+        this.editing.set({ ...edited, basedOn: newest?.id ?? edited.basedOn });
+      }
+    }
+    this.busy.set(false);
+  }
+
+  protected async toggleHistory(factId: string): Promise<void> {
+    if (this.history()?.factId === factId) {
+      this.history.set(null);
+      return;
+    }
+    try {
+      this.history.set({ factId, revisions: await this.api.history(factId) });
+    } catch (error) {
+      this.error.set(errorText(error));
+    }
+  }
+
+  // Makes a change and shows the result, also when only a part of it worked
+  private async change(action: () => Promise<unknown>): Promise<void> {
+    if (this.busy()) {
+      return;
+    }
+    this.busy.set(true);
+    this.error.set(null);
+    let failure: string | null = null;
+    try {
+      await action();
+    } catch (error) {
+      failure = errorText(error);
+    }
+    await this.load();
+    if (failure !== null) {
+      this.error.set(failure);
+    }
+    this.busy.set(false);
+  }
+
+  private async load(): Promise<void> {
+    try {
+      this.data.set(await this.api.list());
+      this.history.set(null);
+    } catch (error) {
+      this.error.set(errorText(error));
+    }
+  }
+}

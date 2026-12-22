@@ -1,11 +1,6 @@
+import { errorText } from '../shared/error-text';
 import { Component, inject, signal } from '@angular/core';
-import {
-  errorText,
-  MAX_FALLBACK_MODELS,
-  SettingsApi,
-  type Model,
-  type TaskModel,
-} from './settings-api';
+import { MAX_FALLBACK_MODELS, SettingsApi, type Model, type TaskModel } from './settings-api';
 
 // What a task's form holds before it is saved; '' is "no primary yet"
 type Draft = { primary: string; fallbacks: string[] };

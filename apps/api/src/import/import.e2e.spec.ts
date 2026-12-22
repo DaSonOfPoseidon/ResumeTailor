@@ -139,8 +139,11 @@ const confirmed = {
   urls: ['linkedin.com/in/robin-sample'],
 };
 
+// each call gives another file, because the same one is imported once only
+let files = 0;
 async function uploaded(): Promise<string> {
-  const res = await upload(docx(RESUME_LINES)).expect(201);
+  files += 1;
+  const res = await upload(docx([...RESUME_LINES, `Copy ${files}`])).expect(201);
   return (res.body as UploadResponse).fileId;
 }
 async function start(fileId: string): Promise<string> {
@@ -306,6 +309,23 @@ describe('POST /api/import', () => {
     await send('import').send(again).expect(409);
   });
 
+  it('refuses a file that was uploaded again after its import', async () => {
+    await seedModel(pg.db, TASK);
+    const file = docx([...RESUME_LINES, 'The same twice']);
+    const ids = [];
+    for (let i = 0; i < 2; i += 1) {
+      ids.push(((await upload(file).expect(201)).body as UploadResponse).fileId);
+    }
+    const both = await Promise.all(
+      ids.map((fileId) => send('import').send({ fileId, contact: confirmed })),
+    );
+    expect(both.map(({ status }) => status).sort()).toEqual([201, 409]);
+    await settled((both.find(({ status }) => status === 201)!.body as { runId: string }).runId);
+    for (const fileId of ids) {
+      await send('import').send({ fileId, contact: confirmed }).expect(409);
+    }
+  });
+
   it('imports a job without a title and a school without a degree as they are', async () => {
     await seedModel(pg.db, TASK);
     const none = { start: '', end: '' };
@@ -386,6 +406,27 @@ describe('POST /api/import', () => {
     expect((await run()).steps[0]?.error).toBe('The facts of this resume could not be saved');
     external.doGenerate = async () => textReply(JSON.stringify(RESUME));
     expect((await run()).status).toBe('succeeded');
+  });
+
+  it('lists the imports that are not finished, and sets the XSRF cookie with them', async () => {
+    await seedModel(pg.db, TASK);
+    let finish = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    local.doGenerate = async () => {
+      await waiting;
+      return textReply(JSON.stringify(RESUME));
+    };
+    const open = async () =>
+      (await get('import').expect(200)).body as { runs: { id: string; status: string }[] };
+    const runId = await start(await uploaded());
+    expect((await open()).runs.map(({ id }) => id)).toEqual([runId]);
+    finish();
+    await settled(runId);
+    const res = await get('import').expect(200);
+    expect(res.body).toEqual({ runs: [] });
+    expect(res.headers['set-cookie']?.[0]).toContain('XSRF-TOKEN=');
   });
 
   it('cancels a run and saves nothing of it', async () => {

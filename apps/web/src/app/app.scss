@@ -1,16 +1,36 @@
-// Forms that work, without polish: Phase 2 brings the real UI
-:host {
-  display: block;
-  font-family: system-ui, sans-serif;
-  padding: 1rem;
+nav,
+main {
+  max-width: 72rem;
+  padding: var(--space-3);
+  margin: 0 auto;
 }
 
 nav {
   display: flex;
-  gap: 1rem;
-  margin-bottom: 1rem;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
 }
 
-nav a.active {
-  font-weight: bold;
+strong {
+  margin-right: var(--space-3);
+  font-weight: 800;
+}
+
+// the settings stand apart from the work
+.gap {
+  flex: 1;
+}
+
+a {
+  color: var(--ink);
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &.active {
+    box-shadow: 0 3px 0 var(--action);
+  }
 }

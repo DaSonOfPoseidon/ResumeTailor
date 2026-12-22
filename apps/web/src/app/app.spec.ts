@@ -18,7 +18,7 @@ describe('App', () => {
     expect(fixture.componentInstance).toBeTruthy();
   });
 
-  it('links to Settings and Backups', async () => {
+  it('links to every page', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const links = Array.from(
@@ -26,6 +26,8 @@ describe('App', () => {
       (a) => a.getAttribute('href'),
     );
     expect(links).toEqual([
+      '/facts',
+      '/import',
       '/settings/providers',
       '/settings/models',
       '/settings/tasks',

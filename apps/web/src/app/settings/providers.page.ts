@@ -1,11 +1,6 @@
+import { errorText } from '../shared/error-text';
 import { Component, inject, signal } from '@angular/core';
-import {
-  errorText,
-  SettingsApi,
-  type Locality,
-  type Provider,
-  type ProviderKind,
-} from './settings-api';
+import { SettingsApi, type Locality, type Provider, type ProviderKind } from './settings-api';
 
 @Component({
   selector: 'app-providers-page',

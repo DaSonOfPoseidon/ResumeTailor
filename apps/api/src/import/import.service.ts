@@ -11,9 +11,10 @@ import type {
   ConfirmedContact,
   FactPayload,
   FactSource,
+  OpenImportsResponse,
   UploadResponse,
 } from '@resumetailor/shared';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
 import { profile } from '../db/schema/facts.js';
 import { storedFile } from '../db/schema/files.js';
@@ -29,6 +30,7 @@ import { detectContact } from './contact-block.js';
 import { extractText, MIME, UnreadableFileError } from './upload.js';
 
 const WORKFLOW = 'import';
+const OPEN = ['queued', 'running', 'awaiting_user'] as const;
 
 type Accomplishment = ImportedResume['jobs'][number]['accomplishments'][number];
 
@@ -100,27 +102,37 @@ export class ImportService implements OnModuleInit {
     return { fileId: file!.id, text, contact };
   }
 
+  // The imports that are not finished, so the page finds them again after it was left
+  async open(): Promise<OpenImportsResponse['runs']> {
+    return this.db
+      .select({ id: workflowRun.id, status: workflowRun.status })
+      .from(workflowRun)
+      .where(and(eq(workflowRun.kind, WORKFLOW), inArray(workflowRun.status, [...OPEN])))
+      .orderBy(desc(workflowRun.createdAt));
+  }
+
   // Saves the confirmed contact details, in the profile and with the file, and starts the import in the same
   // transaction. The run takes them from the file: they are what is removed from the text it sends.
   async start(fileId: string, contact: ConfirmedContact): Promise<string> {
     return this.db.transaction(async (tx) => {
       const [file] = await tx
-        .select({ extraction: storedFile.extraction })
+        .select({ extraction: storedFile.extraction, sha256: storedFile.sha256 })
         .from(storedFile)
-        .where(and(eq(storedFile.id, fileId), eq(storedFile.kind, 'import_source')))
-        // two requests for one file come one after another
-        .for('update');
+        .where(and(eq(storedFile.id, fileId), eq(storedFile.kind, 'import_source')));
       if (!file?.extraction) {
         throw new NotFoundException(`No uploaded resume ${fileId}`);
       }
+      // two requests for the same content come one after another, also when it was uploaded twice
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${file.sha256}, 0))`);
       const earlier = await tx
         .select({ id: workflowRun.id })
         .from(workflowRun)
+        .innerJoin(storedFile, eq(storedFile.id, workflowRun.subjectId))
         .where(
           and(
             eq(workflowRun.kind, WORKFLOW),
-            eq(workflowRun.subjectId, fileId),
-            inArray(workflowRun.status, ['queued', 'running', 'awaiting_user', 'succeeded']),
+            eq(storedFile.sha256, file.sha256),
+            inArray(workflowRun.status, [...OPEN, 'succeeded']),
           ),
         )
         .limit(1);

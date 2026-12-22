@@ -32,6 +32,49 @@ describe('detectContact', () => {
     expect(found).toEqual({ emails: [], phones: [], addressLines: [], urls: [] });
   });
 
+  it.each([
+    ['Robin Sample, RN\nRegistered Nurse', 'Robin Sample, RN', []],
+    // a state's letters too, so it is offered as both
+    [
+      'Robin Sample, MD\nSpringfield, MA',
+      'Robin Sample, MD',
+      ['Robin Sample, MD', 'Springfield, MA'],
+    ],
+    ['Springfield, IL\nRobin Sample', 'Robin Sample', ['Springfield, IL']],
+    ['Silver Spring, MD\nRobin Sample', 'Robin Sample', ['Silver Spring, MD']],
+    ['Robin Sample, PT\nPhysical Therapist', 'Robin Sample, PT', []],
+    ['Des Moines, IA\nRobin Sample', 'Robin Sample', ['Des Moines, IA']],
+    [
+      '12 Example Street, Springfield, IL\nRobin Sample',
+      'Robin Sample',
+      ['12 Example Street, Springfield, IL'],
+    ],
+  ])('tells the name from the place in "%s"', (top, name, addressLines) => {
+    expect(detectContact(`Resume\n${top}`)).toMatchObject({ name, addressLines });
+  });
+
+  it.each([
+    'Toronto, ON',
+    'Toronto, ON M5V 2T6',
+    'London, UK',
+    'London, England, UK',
+    'Sydney, New South Wales, AU',
+    'Springfield, Greene County, IL 62701',
+  ])('finds the place "%s"', (place) => {
+    expect(detectContact(`Robin Sample\n${place}`).addressLines).toEqual([place]);
+  });
+
+  it('takes no skills for an address or a link', () => {
+    const found = detectContact(
+      'Robin Sample\nPython, Go, ML\nSenior developer: ASP.NET and Socket.io\nRobinSample.dev, example.net',
+    );
+    expect(found).toMatchObject({
+      name: 'Robin Sample',
+      addressLines: [],
+      urls: ['RobinSample.dev', 'example.net'],
+    });
+  });
+
   it('looks for the address only at the top', () => {
     const text = `${'Robin Sample\n'}${'line of text\n'.repeat(30)}Moved the office to Springfield, IL 62701`;
     expect(detectContact(text).addressLines).toEqual([]);

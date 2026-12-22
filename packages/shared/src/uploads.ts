@@ -14,6 +14,8 @@ export type UploadResponse = {
 export const ImportRequest = z.object({ fileId: z.uuid(), contact: ConfirmedContact });
 export type ImportRequest = z.infer<typeof ImportRequest>;
 export type RunStartedResponse = { runId: string };
+// the imports that still run or wait for the user, the newest first
+export type OpenImportsResponse = { runs: Pick<RunResponse, 'id' | 'status'>[] };
 
 export const ResumeRunRequest = z.object({
   // the external model the user allows for the waiting step

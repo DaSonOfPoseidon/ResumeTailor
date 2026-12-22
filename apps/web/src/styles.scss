@@ -1,1 +1,190 @@
-/* You can add global styles to this file, and also import other style files */
+// The look of the whole app: a proof sheet. Colour means state or action, never decoration.
+@use '@fontsource-variable/commissioner/index.css';
+
+:root {
+  --sheet: #edf1f4;
+  --paper: #fff;
+  --ink: #14283a;
+  --quiet: #4c6072;
+  --line: #b9c6d0;
+  --action: #2f46c8;
+  --in-use: #1c7348;
+  --waiting: #935600;
+  --problem: #a62639;
+
+  --step--1: 0.9rem;
+  --step-1: 1.15rem;
+  --step-2: 1.4rem;
+  --step-3: 2.1rem;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 1rem;
+  --space-4: 2rem;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--sheet);
+  color: var(--ink);
+  font-family: 'Commissioner Variable', 'Segoe UI', sans-serif;
+  line-height: 1.5;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+h1 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--step-3);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  font-size: var(--step-2);
+  font-weight: 650;
+}
+
+h3 {
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+p,
+li {
+  max-width: 70ch;
+}
+
+a {
+  color: var(--action);
+}
+
+pre {
+  font-size: var(--step--1);
+}
+
+:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+}
+
+label {
+  display: block;
+  margin-bottom: var(--space-3);
+  font-weight: 600;
+}
+
+input,
+select,
+textarea {
+  display: block;
+  width: 100%;
+  padding: var(--space-2);
+  margin-top: var(--space-1);
+  border: 1px solid var(--quiet);
+  border-radius: 2px;
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+}
+
+input[type='checkbox'] {
+  display: inline-block;
+  width: auto;
+  margin: 0 var(--space-1) 0 0;
+}
+
+form,
+fieldset {
+  max-width: 42rem;
+}
+
+fieldset {
+  margin: 0 0 var(--space-3);
+  border: 1px solid var(--line);
+}
+
+legend {
+  font-weight: 650;
+}
+
+button,
+.button {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--action);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--action);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+
+  &:hover {
+    background: rgb(47 70 200 / 10%);
+  }
+
+  &.primary {
+    background: var(--action);
+    color: var(--paper);
+
+    &:hover {
+      background: #2436a0;
+    }
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.note {
+  color: var(--quiet);
+  font-size: var(--step--1);
+  font-weight: 400;
+}
+
+.error {
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--problem);
+  background: var(--paper);
+  color: var(--problem);
+  overflow-wrap: anywhere;
+  // the API lists one problem per line
+  white-space: pre-line;
+}
+
+table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}

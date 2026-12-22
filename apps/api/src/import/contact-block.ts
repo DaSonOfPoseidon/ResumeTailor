@@ -10,8 +10,17 @@ const EMAIL = /(?<![\w.%+-])[\w.%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi;
 const URL =
   /(?<![\w@./-])(?:https?:\/\/[^\s|•·,;]+|(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|dev|me|co|edu|info)(?:\/[^\s|•·,;]*)?)(?![\w@])/gi;
 const SEPARATOR = /\s*[|•·●▪–—]\s*|\s{3,}|\t+/;
-// "Springfield, IL" with or without a ZIP code, and with or without a street before it
-const ADDRESS = /^(?:[^,]{1,80},\s*){1,3}[A-Z]{2}(?:\s+\d{5}(?:-\d{4})?)?$/;
+// Technologies that read like a domain
+const NOT_LINKS = new Set(['asp.net', 'ado.net', 'vb.net', 'ml.net', 'socket.io']);
+// "Springfield, IL" or "Toronto, ON", with or without a postal code or a street before it
+const ADDRESS =
+  /^((?:[^,]{1,80},\s*){1,3})([A-Z]{2})(?:\s+(?:\d{5}(?:-\d{4})?|[A-Z]\d[A-Z] ?\d[A-Z]\d))?$/;
+const REGIONS = new Set(
+  (
+    'AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND ' +
+    'OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR AB BC MB NB NL NS NT NU ON PE QC SK YT UK US'
+  ).split(' '),
+);
 const STREET =
   /^\d{1,6}\s+\S.{1,60}\b(?:street|st|avenue|ave|road|rd|lane|ln|drive|dr|boulevard|blvd|court|ct|way|place|pl)\b\.?/i;
 const HEADINGS = new Set(['resume', 'résumé', 'curriculum vitae', 'cv', 'contact', 'summary']);
@@ -30,6 +39,16 @@ function isName(line: string): boolean {
   );
 }
 
+// Any two capitals after a comma are taken for a place, because a wrong guess is easier to notice than a missing
+// one. Only a list of single words, such as skills, must end in a known region.
+function isAddress(part: string): boolean {
+  const [, before, region] = ADDRESS.exec(part) ?? [];
+  const isPlace =
+    before !== undefined &&
+    (before.split(',').length === 2 || /[^,\s]\s+[^,\s]/.test(before) || REGIONS.has(region!));
+  return isPlace || STREET.test(part);
+}
+
 // A guess at the contact details, for the user to correct before anything is sent to a model
 export function detectContact(text: string): ContactInfo {
   const lines = text
@@ -46,22 +65,29 @@ export function detectContact(text: string): ContactInfo {
       ),
     ),
   );
-  const addressLines = unique(
-    lines
-      .flatMap((line) => line.split(SEPARATOR))
-      .map((part) => part.trim())
-      .filter((part) => ADDRESS.test(part) || STREET.test(part)),
-  );
-  // an address with a street has a comma and digits, so it is never a name
+  const parts = lines.flatMap((line) => line.split(SEPARATOR)).map((part) => part.trim());
+  const places = parts.filter(isAddress);
+  // "Robin Sample, RN" is a name, and "Robin Sample, MD" is one if another line gives the place
+  const isTitled = (part: string) =>
+    /^[^\s,]+\s[^,]+,\s*[A-Z]{2}$/.test(part) &&
+    (!REGIONS.has(part.slice(-2)) || places.some((place) => place !== part));
   const name = lines
     .slice(0, 5)
-    .flatMap((line) => line.split(SEPARATOR).slice(0, 1))
-    .find((part) => isName(part) && !addressLines.includes(part));
+    .map((line) => line.split(SEPARATOR)[0]!)
+    .find((part) => isName(part) && (!isAddress(part) || isTitled(part)));
+  // what could be the place too stays in both lists
+  const addressLines = unique(
+    places.filter((part) => part !== name || REGIONS.has(part.slice(-2))),
+  );
   return {
     ...(name !== undefined && { name }),
     emails,
     phones,
     addressLines,
-    urls: unique((all.match(URL) ?? []).map((url) => url.replace(/[.)]+$/, ''))),
+    urls: unique(
+      (all.match(URL) ?? [])
+        .map((url) => url.replace(/[.)]+$/, ''))
+        .filter((url) => !NOT_LINKS.has(url.toLowerCase())),
+    ),
   };
 }

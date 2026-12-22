@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Get,
   Post,
   UploadedFile,
   UseInterceptors,
@@ -10,6 +11,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ImportRequest,
   MAX_UPLOAD_BYTES,
+  type OpenImportsResponse,
   type RunStartedResponse,
   type UploadResponse,
 } from '@resumetailor/shared';
@@ -30,6 +32,11 @@ export class ImportController {
       throw new BadRequestException('Choose a file');
     }
     return this.imports.upload(file.buffer);
+  }
+
+  @Get('import')
+  async open(): Promise<OpenImportsResponse> {
+    return { runs: await this.imports.open() };
   }
 
   @Post('import')
