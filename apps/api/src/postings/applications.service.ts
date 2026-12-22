@@ -365,7 +365,12 @@ export class ApplicationsService implements OnModuleInit {
         payload,
       })),
     };
-    const { output } = await this.llm.run(fitAssessmentTask, input, await this.options(ctx));
+    const { output } = await this.llm.run(fitAssessmentTask, input, {
+      ...(await this.options(ctx)),
+      // as for the posting: the cache may hold the answer that could not be used
+      bypassCache:
+        (await this.lastUnusable(ctx.subjectId!, items)) && !(await this.answered(ctx.stepId)),
+    });
     const at = <T>(list: readonly T[], letter: string, ref: string) =>
       ref.startsWith(letter) ? list[Number(ref.slice(1)) - 1] : undefined;
     const assessed = new Map<string, ItemAssessment>();
@@ -382,6 +387,23 @@ export class ApplicationsService implements OnModuleInit {
       }
     }
     return [...assessed.values()];
+  }
+
+  // Whether the model left a requirement of the last comparison out, or claimed one with no fact that exists
+  private async lastUnusable(applicationId: string, items: readonly Requirement[]) {
+    const [latest] = await this.db
+      .select({ fromModel: strengthAssessment.fromModel })
+      .from(strengthAssessment)
+      .where(eq(strengthAssessment.applicationId, applicationId))
+      .orderBy(desc(strengthAssessment.number))
+      .limit(1);
+    return (
+      latest !== undefined &&
+      (latest.fromModel.length < items.length ||
+        latest.fromModel.some(
+          ({ status, evidence }) => status !== 'unknown' && evidence.length === 0,
+        ))
+    );
   }
 
   // Adds a row with the score as it is now. Without `fromModel` the last comparison is used again, and

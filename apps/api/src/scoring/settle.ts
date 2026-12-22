@@ -19,16 +19,22 @@ const SHOWN_BY: Partial<Record<Requirement['kind'], FactKind>> = {
 export const canShow = (requirement: Requirement['kind'], fact: FactKind) =>
   (SHOWN_BY[requirement] ?? fact) === fact;
 
-// A certification shows nothing before it is issued, nor once it may have expired: of a year alone, only
-// January is sure.
+// A fact shows nothing before it starts, and a certification nothing once it may have expired: of a year
+// alone, only January is sure.
 function isValid(payload: ApprovedFact['payload'], today: number): boolean {
-  if (payload.kind !== 'certification') {
-    return true;
+  const start =
+    payload.kind === 'certification'
+      ? payload.issued
+      : 'period' in payload
+        ? payload.period?.start
+        : null;
+  if (start && monthOf(start, 1) > today) {
+    return false;
   }
-  const { issued, expires } = payload;
   return (
-    (issued === null || monthOf(issued, 1) <= today) &&
-    (expires === null || monthOf(expires, 1) >= today)
+    payload.kind !== 'certification' ||
+    payload.expires === null ||
+    monthOf(payload.expires, 1) >= today
   );
 }
 

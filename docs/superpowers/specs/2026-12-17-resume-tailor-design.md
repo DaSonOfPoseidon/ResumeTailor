@@ -288,8 +288,9 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     importance wins, and all source quotes are kept.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
-  - Code checks the dates of the evidence. A certification that is not issued yet, or may have expired (a year
-    alone counts as its January), is no evidence. What only a degree still being earned shows is `partial` at most.
+  - Code checks the dates of the evidence. A fact that has not started yet (a certification not issued, a period
+    that begins later) is no evidence, nor is a certification that may have expired (a year alone counts as its
+    January). What only a degree still being earned shows is `partial` at most.
   - `not_met_confirmed` is set **only** by the user's gap answer or a contradiction code can see (for
     example, the recorded degree level is lower). The AI can never label something a confirmed deficiency.
 - **Skill-specific experience:** the date ranges of employment and projects whose revisions back the skill

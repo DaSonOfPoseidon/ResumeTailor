@@ -292,6 +292,41 @@ describe('settleItems and the dates of a fact', () => {
     },
   );
 
+  const starting = (start: string) => {
+    const period = { start, end: null };
+    return [
+      [
+        'degree',
+        fact({ kind: 'education', institution: null, credential: 'BSc', field: null, period }),
+      ],
+      [
+        'skill',
+        fact({
+          kind: 'employment',
+          employer: 'Example Works',
+          title: null,
+          location: null,
+          period,
+        }),
+      ],
+      ['skill', fact({ kind: 'accomplishment', text: 'x', skills: [], metrics: [], period })],
+    ] as const;
+  };
+
+  it.each(['2027', '2027-01'])('takes nothing from what starts only %s', (start) => {
+    for (const [kind, shown] of starting(start)) {
+      for (const item of both(kind, shown)) {
+        expect(item).toMatchObject({ status: 'unknown', evidence: [] });
+      }
+    }
+  });
+
+  it.each(['2026', '2026-12'])('counts what started %s', (start) => {
+    for (const [kind, shown] of starting(start)) {
+      expect(both(kind, shown).map(({ status }) => status)).toEqual(['met', 'met']);
+    }
+  });
+
   it('counts a finished degree beside one that is still being earned', () => {
     const [done, open] = [degree('2020'), degree('present')];
     const [item] = settleItems(

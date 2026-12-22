@@ -411,6 +411,36 @@ describe('applications', () => {
     expect(prompts).toHaveLength(1);
   }, 60_000);
 
+  const unanswered = (ref: number) => ({
+    requirement: `R${ref}`,
+    status: 'unknown',
+    evidence: [] as string[],
+    reason: '',
+  });
+  const complete = [1, 2, 3, 4, 5, 6, 7].map(unanswered);
+
+  it.each([
+    ['names no requirement', []],
+    ['names no known fact', [{ ...unanswered(1), status: 'met', evidence: ['F99'] }, ...complete]],
+  ])('compares again past the cache when the answer %s', async (_, useless) => {
+    await goJob('2020-01');
+    fit = useless;
+    const before = await analyzed();
+    fit = [{ requirement: 'R1', status: 'met', evidence: ['F2'], reason: 'Go' }];
+    prompts = [];
+    expect(statuses(await analyzeAgain(before.id)).Go).toBe('met');
+    expect(prompts).toHaveLength(1);
+  });
+
+  it('takes a complete comparison of the same facts from the cache', async () => {
+    await goJob('2020-01');
+    fit = complete;
+    const before = await analyzed();
+    prompts = [];
+    await analyzeAgain(before.id);
+    expect(prompts).toHaveLength(0);
+  });
+
   it('lists the best application first', async () => {
     await goJob('2020-01');
     fit = [{ requirement: 'R1', status: 'met', evidence: ['F2'], reason: 'Go' }];
