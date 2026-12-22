@@ -23,6 +23,7 @@ import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
 import { fact, factRevision, factRevisionDecision, profile, skill } from '../db/schema/facts.js';
+import { aiCall } from '../db/schema/llm.js';
 import {
   application,
   gapQuestion,
@@ -322,10 +323,24 @@ export class ApplicationsService implements OnModuleInit {
     const { output } = await this.llm.run(
       postingAnalysisTask,
       { text: row!.text },
-      await this.options(ctx),
+      {
+        ...(await this.options(ctx)),
+        // the cache holds the reading that found nothing. A retry of this step takes what it paid for from it.
+        bypassCache: row!.analysis !== null && !(await this.answered(ctx.stepId)),
+      },
     );
     const checked = checkQuotes(withIds(output), row!.text);
     return dedupeRequirements(checked, await this.db.select().from(skill));
+  }
+
+  // Whether a model call of this step went through, so that its answer is in the cache
+  private async answered(stepId: string): Promise<boolean> {
+    const [call] = await this.db
+      .select({ id: aiCall.id })
+      .from(aiCall)
+      .where(and(eq(aiCall.jobStepId, stepId), eq(aiCall.outcome, 'succeeded')))
+      .limit(1);
+    return call !== undefined;
   }
 
   private async compareFacts(ctx: StepContext): Promise<ItemAssessment[]> {

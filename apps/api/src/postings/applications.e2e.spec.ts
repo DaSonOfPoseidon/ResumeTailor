@@ -80,6 +80,8 @@ let facts: FactService;
 let prompts: string[];
 let fit: { requirement: string; status: string; evidence: string[]; reason: string }[];
 let reading: object;
+// what goes wrong once, after a model call went through
+let afterCall: (() => void) | undefined;
 const model = new MockLanguageModelV4({
   doGenerate: async ({ prompt }) => {
     const text = JSON.stringify(prompt);
@@ -99,8 +101,18 @@ beforeAll(async () => {
     database: true,
     configure: (builder) =>
       builder.overrideProvider(LlmService).useValue({
-        run: (task: never, input: never, opts: never) =>
-          runTask({ db: pg.db, env, createModel: () => model }, task, input, opts),
+        run: async (task: never, input: never, opts: never) => {
+          const result = await runTask(
+            { db: pg.db, env, createModel: () => model },
+            task,
+            input,
+            opts,
+          );
+          const failure = afterCall;
+          afterCall = undefined;
+          failure?.();
+          return result;
+        },
       }),
   });
   srv = app.getHttpServer();
@@ -122,6 +134,7 @@ beforeEach(async () => {
   prompts = [];
   fit = [];
   reading = ANALYSIS;
+  afterCall = undefined;
   await pg.pool.query('DELETE FROM ai_call_cache');
   await pg.pool.query("UPDATE fact SET status = 'retired'");
 });
@@ -137,10 +150,10 @@ const send = (path: string, body: object = {}) =>
 const get = (path: string) =>
   request(srv).get(`/api/${path}`).set('cf-access-jwt-assertion', token);
 
-async function finished(runId: string): Promise<void> {
+async function finished(runId: string, timeout = 20_000): Promise<void> {
   await vi.waitFor(
     async () => expect(((await get(`runs/${runId}`)).body as RunResponse).status).toBe('succeeded'),
-    { timeout: 20_000, interval: 100 },
+    { timeout, interval: 100 },
   );
 }
 async function analyzed(text = POSTING): Promise<ApplicationResponse> {
@@ -360,24 +373,43 @@ describe('applications', () => {
     expect(now.score).toMatchObject({ fit: null, unknownCount: 1 });
   });
 
-  it('reads a posting again when no requirement was found in it', async () => {
+  // an application whose reading found no requirement, because no quote was in the posting
+  async function readWithoutRequirements(): Promise<ApplicationResponse> {
     reading = {
       title: '',
       company: '',
       groups: [{ mode: 'all_of', items: [item('Go', 'These words are not in it')] }],
     };
-    const before = await analyzed();
-    expect(before.analysis!.groups).toEqual([]);
-
-    // as another model would be asked
-    await pg.pool.query('DELETE FROM ai_call_cache');
+    const found = await analyzed();
+    expect(found.analysis!.groups).toEqual([]);
     reading = ANALYSIS;
-    const { runId } = (await send(`applications/${before.id}/analyze`).expect(201)).body as {
+    prompts = [];
+    return found;
+  }
+  async function analyzeAgain(id: string, timeout?: number): Promise<ApplicationResponse> {
+    const { runId } = (await send(`applications/${id}/analyze`).expect(201)).body as {
       runId: string;
     };
-    await finished(runId);
-    expect((await detail(before.id)).analysis!.groups).not.toEqual([]);
+    await finished(runId, timeout);
+    return detail(id);
+  }
+
+  it('reads a posting again when no requirement was found in it', async () => {
+    const before = await readWithoutRequirements();
+    expect((await analyzeAgain(before.id)).analysis!.groups).not.toEqual([]);
+    expect(prompts).toHaveLength(1);
   });
+
+  it('pays once for that reading when its step is tried again', async () => {
+    const before = await readWithoutRequirements();
+    afterCall = () => {
+      throw new Error('the worker died before the result was saved');
+    };
+    // the job waits some seconds before it is tried again
+    expect((await analyzeAgain(before.id, 40_000)).analysis!.groups).not.toEqual([]);
+    expect(afterCall).toBeUndefined();
+    expect(prompts).toHaveLength(1);
+  }, 60_000);
 
   it('lists the best application first', async () => {
     await goJob('2020-01');
