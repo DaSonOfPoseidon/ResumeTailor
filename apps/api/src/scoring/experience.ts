@@ -13,10 +13,12 @@ export type Experience = {
 type Range = { from: number; to: number };
 
 // A date as a number of months. A year alone could be any of its months.
-function monthOf(date: string, ifYearOnly: number): number {
+export function monthOf(date: string, ifYearOnly: number): number {
   const [year, month] = date.split('-').map(Number);
   return year! * 12 + (month ?? ifYearOnly) - 1;
 }
+
+export const monthNow = (now: Date) => now.getUTCFullYear() * 12 + now.getUTCMonth();
 
 // The months of a period, both ends included. What the dates leave open counts for the least: a year alone
 // starts in December or ends in January, and a missing date gives nothing.
@@ -24,7 +26,7 @@ function rangeOf(period: Period | null, now: Date): Range | null {
   if (period === null || period.start === null || period.end === null) {
     return null;
   }
-  const today = now.getUTCFullYear() * 12 + now.getUTCMonth();
+  const today = monthNow(now);
   const from = monthOf(period.start, 12);
   const to = Math.min(period.end === 'present' ? today : monthOf(period.end, 1), today);
   return from <= to ? { from, to } : null;

@@ -1,6 +1,6 @@
 import type { FactKind, ItemAssessment, PostingAnalysis, Requirement } from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
-import { backingSkill, monthsBackedBy } from './experience.js';
+import { backingSkill, monthNow, monthOf, monthsBackedBy } from './experience.js';
 import type { SkillEntry } from './terms.js';
 
 // What the user answered about a requirement
@@ -18,6 +18,28 @@ const SHOWN_BY: Partial<Record<Requirement['kind'], FactKind>> = {
 };
 export const canShow = (requirement: Requirement['kind'], fact: FactKind) =>
   (SHOWN_BY[requirement] ?? fact) === fact;
+
+// A certification shows nothing before it is issued, nor once it may have expired: of a year alone, only
+// January is sure.
+function isValid(payload: ApprovedFact['payload'], today: number): boolean {
+  if (payload.kind !== 'certification') {
+    return true;
+  }
+  const { issued, expires } = payload;
+  return (
+    (issued === null || monthOf(issued, 1) <= today) &&
+    (expires === null || monthOf(expires, 1) >= today)
+  );
+}
+
+// Still being earned. A year alone may be over, so only a later one says that.
+function isUnfinished(payload: ApprovedFact['payload'], today: number): boolean {
+  if (payload.kind !== 'education') {
+    return false;
+  }
+  const { end } = payload.period;
+  return end === 'present' || (end !== null && monthOf(end, 1) > today);
+}
 
 function yearsText(months: number): string {
   const years = Math.floor(months / 12);
@@ -38,8 +60,25 @@ export function settleItems(
   skills: readonly SkillEntry[],
   now: Date,
 ): ItemAssessment[] {
-  const kindOf = new Map(facts.map(({ revisionId, payload }) => [revisionId, payload.kind]));
-  const revisionOf = new Map(facts.map(({ factId, revisionId }) => [factId, revisionId]));
+  const today = monthNow(now);
+  const valid = facts.filter(({ payload }) => isValid(payload, today));
+  const kindOf = new Map(valid.map(({ revisionId, payload }) => [revisionId, payload.kind]));
+  const revisionOf = new Map(valid.map(({ factId, revisionId }) => [factId, revisionId]));
+  const unfinished = new Set(
+    facts.filter(({ payload }) => isUnfinished(payload, today)).map(({ revisionId }) => revisionId),
+  );
+
+  // A degree that is not finished shows only a part of what was asked for
+  const capped = (item: Requirement, settled: ItemAssessment): ItemAssessment =>
+    item.kind === 'degree' &&
+    settled.status === 'met' &&
+    settled.evidence.every((id) => unfinished.has(id))
+      ? {
+          ...settled,
+          status: 'partial',
+          reason: 'Your record shows this degree as not finished yet.',
+        }
+      : settled;
 
   const settle = (item: Requirement): ItemAssessment => {
     const answer = answers.find(({ itemId }) => itemId === item.id);
@@ -91,5 +130,5 @@ export function settleItems(
       by: 'model',
     };
   };
-  return analysis.groups.flatMap(({ items }) => items.map(settle));
+  return analysis.groups.flatMap(({ items }) => items.map((item) => capped(item, settle(item))));
 }

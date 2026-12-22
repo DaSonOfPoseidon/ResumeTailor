@@ -158,3 +158,88 @@ describe('settleItems', () => {
     expect(settle([], answer('met', randomUUID())).status).toBe('unknown');
   });
 });
+
+// `now` is December 2026
+describe('settleItems and the dates of a fact', () => {
+  const certificate = (issued: string | null, expires: string | null) =>
+    fact({ kind: 'certification', name: 'CPA', issuer: null, issued, expires });
+  const degree = (end: string | null) =>
+    fact({
+      kind: 'education',
+      institution: null,
+      credential: 'BSc',
+      field: null,
+      period: { start: null, end },
+    });
+  // what the model says about it, and what the user answers with it
+  const both = (kind: Requirement['kind'], shown: ApprovedFact) =>
+    [
+      [says('met', [shown.revisionId]), []],
+      [[], [{ itemId: ITEM, answer: 'met' as const, factId: shown.factId }]],
+    ].map(
+      ([said, answers]) =>
+        settleItems(
+          posting(null, 'x', kind),
+          said as ItemAssessment[],
+          answers as Parameters<typeof settleItems>[2],
+          [shown],
+          [],
+          now,
+        )[0]!,
+    );
+
+  it.each([
+    [null, null],
+    ['2020', '2027'],
+    ['2026', '2026-12'],
+    ['2026-12', '2027-01'],
+  ])('counts a certification issued %s that expires %s', (issued, expires) => {
+    for (const kind of ['certification', 'other'] as const) {
+      expect(both(kind, certificate(issued, expires)).map(({ status }) => status)).toEqual([
+        'met',
+        'met',
+      ]);
+    }
+  });
+
+  it.each([
+    [null, '2020'],
+    [null, '2026-11'],
+    // it could have expired in January
+    [null, '2026'],
+    ['2027', null],
+    ['2027-01', '2030'],
+  ])('takes nothing from a certification issued %s that expires %s', (issued, expires) => {
+    for (const kind of ['certification', 'other'] as const) {
+      for (const item of both(kind, certificate(issued, expires))) {
+        expect(item).toMatchObject({ status: 'unknown', evidence: [] });
+      }
+    }
+  });
+
+  it.each([null, '2020', '2026', '2026-12'])('counts a degree that ended %s', (end) => {
+    expect(both('degree', degree(end)).map(({ status }) => status)).toEqual(['met', 'met']);
+  });
+
+  it.each(['present', '2027', '2027-01'])('counts only a part of a degree that ends %s', (end) => {
+    for (const item of both('degree', degree(end))) {
+      expect(item).toMatchObject({
+        status: 'partial',
+        reason: 'Your record shows this degree as not finished yet.',
+      });
+    }
+  });
+
+  it('counts a finished degree beside one that is still being earned', () => {
+    const [done, open] = [degree('2020'), degree('present')];
+    const [item] = settleItems(
+      posting(null, 'x', 'degree'),
+      says('met', [open.revisionId, done.revisionId]),
+      [],
+      [done, open],
+      [],
+      now,
+    );
+    expect(item!.status).toBe('met');
+  });
+});

@@ -150,3 +150,6 @@ new class.
   shortened through `storableText`. Found by the gate on the posting cleanup (`apps/api/src/postings/injection.ts`).
 - **Evidence of the wrong kind.** A permit counted as met because of an unrelated fact. Check that a fact can show the
   requirement, and not only that it exists. Found by the gate on the scoring (`apps/api/src/scoring/settle.ts`).
+- **A fact that doesn't hold now.** An expired certification still showed a certification requirement as met: only its
+  kind was checked. A fact with dates can be over or not yet true; compare them with `now` in code, on every path that
+  accepts it as evidence. Found by the gate on the scoring (`apps/api/src/scoring/settle.ts`).
