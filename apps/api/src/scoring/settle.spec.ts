@@ -27,7 +27,7 @@ const job = fact(
 const facts = [job, goWork];
 
 const ITEM = randomUUID();
-const posting = (minYears: number | null = null): PostingAnalysis => ({
+const posting = (minYears: number | null = null, term = 'Golang'): PostingAnalysis => ({
   title: null,
   company: null,
   dropped: [],
@@ -39,7 +39,7 @@ const posting = (minYears: number | null = null): PostingAnalysis => ({
         {
           id: ITEM,
           kind: minYears === null ? 'skill' : 'years',
-          term: 'Golang',
+          term,
           importance: 'required',
           hard: false,
           minYears,
@@ -54,10 +54,14 @@ const says = (status: string, evidence: string[]): ItemAssessment[] => [
 ];
 const settle = (
   said: ItemAssessment[],
-  { minYears = null as number | null, answers = [] as Parameters<typeof settleItems>[2] } = {},
+  {
+    minYears = null as number | null,
+    term = 'Golang',
+    answers = [] as Parameters<typeof settleItems>[2],
+  } = {},
 ) =>
   settleItems(
-    posting(minYears),
+    posting(minYears, term),
     said,
     answers,
     facts,
@@ -89,6 +93,10 @@ describe('settleItems', () => {
       by: 'code',
       evidence: [goWork.revisionId],
     });
+    // a job that the model named without calling it evidence
+    expect(settle(says('unknown', [job.revisionId]), { minYears: 1, term: 'Nursing' }).status).toBe(
+      'unknown',
+    );
     const short = settle(says('met', [job.revisionId]), { minYears: 3.5 });
     expect(short.status).toBe('unknown');
     expect(short.reason).toBe(

@@ -309,6 +309,10 @@ describe('applications', () => {
     // a year of Go is a shortfall, and no "no"
     expect(statuses(now)).toMatchObject({ Go: 'met', SQL: 'not_met_confirmed', Golang: 'unknown' });
     expect(now.analysis).toEqual(before.analysis);
+    // what is met now is no question any more, and an answered one stays
+    expect(questionOn(before, 'Go')).toBeDefined();
+    expect(questionOn(now, 'Go')).toBeUndefined();
+    expect(questionOn(now, 'SQL').answer).toEqual({ answer: 'not_met', factId: null });
   });
 
   it('lists the best application first', async () => {

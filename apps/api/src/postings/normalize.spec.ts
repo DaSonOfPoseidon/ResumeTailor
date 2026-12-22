@@ -35,6 +35,10 @@ describe('normalizePosting', () => {
     'style="color:rgb(10 10 10 / 0%)"',
     'style="color:#00000000"',
     'style="color:transparent"',
+    'style="color:white !important"',
+    'style="font-size:1px"',
+    'style="position:absolute;left:-9999px"',
+    'style="text-indent: -9999px"',
     'style="color:hsl(0, 0%, 100%)"',
     'hidden',
   ])('removes text hidden with %s, and flags an instruction in it', (attribute) => {
@@ -50,11 +54,25 @@ describe('normalizePosting', () => {
     '<div style="color:white"><p style="color:#333">Shown</p></div>',
     '<div style="font-size:0"><p style="font-size:14px">Shown</p></div>',
     '<div style="visibility:hidden"><p style="visibility:visible">Shown</p></div>',
+    '<div style="background:navy;color:white">Shown</div>',
+    '<div style="background:hsl(220, 60%, 40%);color:#fff">Shown</div>',
+    '<div style="background-color:var(--white);color:#fff">Shown</div>',
+    '<div style="background:#fff url(dark.png);color:#fff">Shown</div>',
+    '<div style="color:white"><p style="color:navy">Shown</p></div>',
+    '<div style="color:transparent"><p style="color:rgb(10% 10% 10%)">Shown</p></div>',
+    '<p style="visibility:inherit">Shown</p>',
+    '<p style="visibility:initial">Shown</p>',
+    '<p style="left:-5px;text-indent:-20px">Shown</p>',
     '<div style="background:rgba(0,0,0,0)"><p>Shown</p></div>',
     '<p style="color:rgba(0,0,0,0.8)">Shown</p>',
     '<p style="font-size:0.9em;opacity:0.8">Shown</p>',
   ])('keeps text that can be seen: %s', (html) => {
     expect(normalizePosting(html).text).toBe('Shown');
+  });
+
+  it('reads a fragment that starts with text as HTML when it has attributes', () => {
+    const { text } = normalizePosting('Go developer<br><div style="display:none">Rust</div>');
+    expect(text).toBe('Go developer');
   });
 
   it('does not take a text that mentions tags for HTML', () => {
@@ -101,6 +119,9 @@ describe('normalizePosting', () => {
   it.each([
     'You must pass the E-Verify check.',
     'Can lift 50 pounds with or without reasonable accommodation.',
+    'Experience with equal opportunity compliance.',
+    'Knowledge of pay equity regardless of race or gender.',
+    'Analyze employment decisions made on the basis of race.',
     'You must hold a CPA, and we are an equal opportunity employer.',
   ])('keeps the requirement in "%s"', (line) => {
     expect(normalizePosting(line).text).toBe(line);
@@ -111,6 +132,11 @@ describe('normalizePosting', () => {
     for (const part of [' ', '<', '<b>', '. ', 'ignore ', '\n']) {
       normalizePosting(`<p>${part.repeat(200_000 / part.length)}`);
       normalizePosting(part.repeat(200_000 / part.length));
+    }
+    for (const part of ['rgb(', '#', '-', ' ', 'white ', ';', ':', '0']) {
+      const long = part.repeat(200_000 / part.length);
+      normalizePosting(`<p style="color:${long}">a</p>`);
+      normalizePosting(`<p style="${long}">a</p>`);
     }
     expect(Date.now() - started).toBeLessThan(4_000);
   });

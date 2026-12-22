@@ -54,7 +54,9 @@ export function settleItems(
       };
     }
     const said = fromModel.find(({ itemId }) => itemId === item.id);
-    const evidence = [...new Set(said?.evidence ?? [])].filter((id) => approved.has(id));
+    const evidence = [
+      ...new Set(said === undefined || said.status === 'unknown' ? [] : said.evidence),
+    ].filter((id) => approved.has(id));
     if (item.minYears !== null) {
       const backing = new Set([...evidence, ...backingSkill(facts, item.term, skills)]);
       const found = monthsBackedBy(facts, backing, now);

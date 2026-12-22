@@ -267,6 +267,8 @@ export class ApplicationsService implements OnModuleInit {
       .orderBy(desc(workflowRun.createdAt))
       .limit(1);
     const latest = history.at(-1);
+    const isOpen = (itemId: string) =>
+      latest?.items.some((item) => item.itemId === itemId && item.status === 'unknown');
     return {
       id,
       title: row.analysis?.title ?? null,
@@ -284,12 +286,15 @@ export class ApplicationsService implements OnModuleInit {
         source,
         createdAt: createdAt.toISOString(),
       })),
-      questions: (await this.questions(this.db, id)).map((question) => ({
-        id: question.id,
-        itemId: question.itemId,
-        question: question.question,
-        answer: question.answer && { answer: question.answer, factId: question.factId },
-      })),
+      // a requirement that newer facts settled is no question any more
+      questions: (await this.questions(this.db, id))
+        .filter(({ answer, itemId }) => answer !== null || isOpen(itemId))
+        .map((question) => ({
+          id: question.id,
+          itemId: question.itemId,
+          question: question.question,
+          answer: question.answer && { answer: question.answer, factId: question.factId },
+        })),
       run: run ?? null,
     };
   }

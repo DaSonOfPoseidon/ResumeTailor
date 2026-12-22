@@ -12,6 +12,8 @@ const existingImmutable = [
   'prompt_version',
   'fact_revision',
   'fact_revision_decision',
+  'job_posting_revision',
+  'scoring_version',
 ] as const;
 const NEW_REVISION = `INSERT INTO fact_revision (fact_id, number, payload, source)
     SELECT id, (SELECT coalesce(max(number), 0) + 1 FROM fact_revision), '{}', '{}' FROM fact LIMIT 1`;
@@ -28,6 +30,11 @@ const INSERT_ROW: Record<(typeof existingImmutable)[number], string> = {
   fact_revision: NEW_REVISION,
   fact_revision_decision: `WITH revision AS (${NEW_REVISION} RETURNING id)
     INSERT INTO fact_revision_decision (revision_id, decision) SELECT id, 'approved' FROM revision`,
+  job_posting_revision: `INSERT INTO job_posting_revision (job_posting_id, number, raw, text, flags)
+    SELECT id, (SELECT coalesce(max(number), 0) + 1 FROM job_posting_revision), 'x', 'x', '[]'
+    FROM job_posting LIMIT 1`,
+  scoring_version: `INSERT INTO scoring_version (number, weights)
+    VALUES ((SELECT coalesce(max(number), 0) + 1 FROM scoring_version), '{}')`,
 };
 
 beforeAll(async () => {
@@ -42,6 +49,7 @@ beforeAll(async () => {
     `INSERT INTO model_config (provider_id, label) SELECT id, 'c' FROM model_provider LIMIT 1`,
   );
   await owner.query(`INSERT INTO fact (kind) VALUES ('skill_claim')`);
+  await owner.query('INSERT INTO job_posting DEFAULT VALUES');
 }, 180_000);
 
 afterAll(async () => {

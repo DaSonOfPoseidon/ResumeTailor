@@ -143,3 +143,6 @@ new class.
   child of a hidden parent for hidden. List the notations, and test both directions. Found by the gate on the posting cleanup.
 - **An order that is right by accident.** A sorting test created its rows in the order it expected. Create them in the
   opposite order. Found by the gate on the applications (`applications.e2e.spec.ts`).
+- **A guess where the answer is unknown.** A style that the code could not read was replaced by a default, and text on a
+  colored banner was removed. Give "unknown" a value of its own, and let it do the lesser harm. Found by the gate on the
+  posting cleanup (`apps/api/src/postings/normalize.ts`).
