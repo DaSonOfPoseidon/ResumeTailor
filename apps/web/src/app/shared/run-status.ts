@@ -130,6 +130,7 @@ export class RunStatus {
   private timer: ReturnType<typeof setTimeout> | undefined;
   // counts what was started, so an answer to an older request changes nothing
   private turn = 0;
+  private destroyed = false;
 
   constructor() {
     effect(() => {
@@ -141,6 +142,7 @@ export class RunStatus {
       });
     });
     inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
       this.turn += 1;
       clearTimeout(this.timer);
     });
@@ -208,6 +210,10 @@ export class RunStatus {
 
   private async poll(): Promise<void> {
     clearTimeout(this.timer);
+    // an answer can still be on its way when the page is left
+    if (this.destroyed) {
+      return;
+    }
     const turn = ++this.turn;
     let again: boolean;
     try {

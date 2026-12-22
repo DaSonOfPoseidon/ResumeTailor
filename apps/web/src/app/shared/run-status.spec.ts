@@ -161,6 +161,18 @@ describe('RunStatus', () => {
     expect(root.querySelector('[role="alert"]')!.textContent).toContain('not waiting');
   });
 
+  it('starts no new requests when the page was left before an answer arrived', async () => {
+    const { http, tick, answer, button, fixture } = open();
+    await answer({ status: 'awaiting_user', awaiting: { kind: 'permanent_error', message: 'No' } });
+    button('retry')!.click();
+    await tick();
+    const resume = http.expectOne('/api/runs/r/resume');
+    fixture.destroy();
+    resume.flush(null);
+    await vi.advanceTimersByTimeAsync(10_000);
+    http.expectNone('/api/runs/r');
+  });
+
   it('cancels, and asks nothing more once it is gone', async () => {
     const { http, tick, answer, button, fixture, ended } = open();
     await answer({ status: 'running' });
