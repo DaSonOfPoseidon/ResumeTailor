@@ -15,7 +15,7 @@ import { testEnv } from '../../test/support/app.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { currentPeriod, estimateTokens, preflight } from './budget.js';
 import { putCached } from './cache.js';
-import { MalformedOutputError, PermanentTaskError } from './errors.js';
+import { MalformedOutputError, ModelBusyError, PermanentTaskError } from './errors.js';
 import {
   finishAiCall,
   markOrphanedCalls,
@@ -23,6 +23,7 @@ import {
   runTask,
   type RunTaskDeps,
 } from './run-task.js';
+import { Slots } from './slots.js';
 import { defineTask } from './tasks.js';
 import { connectionTestTask } from './tasks/connection-test.js';
 
@@ -879,6 +880,25 @@ describe('maxConcurrency', () => {
     });
   });
 
+  it('waits no longer than maxWaitMs for its turn', async () => {
+    const task = uniqueTask();
+    await seedModel(db, task.name, { revision: { maxConcurrency: 1 } });
+    const { model, seen } = countingModel();
+    const first = runTask(deps(model), task, { echo: 'a' });
+    await vi.waitFor(() => expect(seen.now).toBe(1));
+
+    await expect(
+      runTask(deps(model), task, { echo: 'b' }, { maxWaitMs: 10 }),
+    ).rejects.toBeInstanceOf(ModelBusyError);
+
+    await first;
+    expect(seen.total).toBe(1);
+    // a free model is asked at once, and the limit does not touch the call itself
+    await expect(
+      runTask(deps(model), task, { echo: 'c' }, { maxWaitMs: 10 }),
+    ).resolves.toMatchObject({ cached: false });
+  });
+
   it('a call cancelled while it waits is never sent or logged', async () => {
     const task = uniqueTask();
     await seedModel(db, task.name, { revision: { maxConcurrency: 1 } });
@@ -887,7 +907,12 @@ describe('maxConcurrency', () => {
     const first = runTask(deps(model), task, { echo: 'a' });
     await vi.waitFor(() => expect(seen.now).toBe(1));
 
+    const acquire = vi.spyOn(Slots.prototype, 'acquire');
     const waiting = runTask(deps(model), task, { echo: 'b' }, { signal: controller.signal });
+    // it is in the queue, behind the first
+    await vi.waitFor(() => expect(acquire).toHaveBeenCalledTimes(1), { interval: 1 });
+    acquire.mockRestore();
+    expect(seen.now).toBe(1);
     controller.abort();
 
     await expect(waiting).rejects.toBeInstanceOf(PermanentTaskError);

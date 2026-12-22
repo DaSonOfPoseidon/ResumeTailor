@@ -5,11 +5,12 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import type { LanguageModel } from 'ai';
 import { createOllama } from 'ollama-ai-provider-v2';
-import { Agent, fetch as undiciFetch } from 'undici';
+import { Agent, buildConnector, fetch as undiciFetch } from 'undici';
 import type { Env } from '../config/env.js';
 import type { modelConfigRevision, modelProvider } from '../db/schema/models.js';
 import { readProviderKey } from './api-key.js';
 import {
+  markNeverConnected,
   MissingApiKeyError,
   PermanentTaskError,
   PublicAddressError,
@@ -41,9 +42,22 @@ function fetchThrough(dispatcher: Agent): typeof globalThis.fetch {
   }) as unknown as typeof globalThis.fetch;
 }
 
+// undici's connector, with its failures marked as such
+function connectWith(options: buildConnector.BuildOptions): buildConnector.connector {
+  const connect = buildConnector(options);
+  return (target, callback) =>
+    connect(target, (...result) => {
+      if (result[0] === null) {
+        callback(...result);
+      } else {
+        callback(markNeverConnected(result[0]), null);
+      }
+    });
+}
+
 const providerFetch = {
-  external: fetchThrough(new Agent(patient)),
-  local: fetchThrough(new Agent({ ...patient, connect: { lookup: lookupPrivate } })),
+  external: fetchThrough(new Agent({ ...patient, connect: connectWith({}) })),
+  local: fetchThrough(new Agent({ ...patient, connect: connectWith({ lookup: lookupPrivate }) })),
 };
 
 // The Ollama client wants the API root, which ends in /api; settings store the host URL

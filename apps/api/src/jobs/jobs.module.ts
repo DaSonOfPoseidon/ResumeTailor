@@ -22,7 +22,7 @@ type Pg = ReturnType<typeof createDb>;
 // Starts pg-boss and the workflow workers with the app, and stops them (and the pool) on shutdown
 @Injectable()
 export class JobsRuntime implements OnApplicationBootstrap, OnApplicationShutdown {
-  // true from the end of bootstrap until shutdown begins
+  // true from the end of bootstrap until shutdown begins; /api/health reports a stopped runtime
   started = false;
 
   constructor(

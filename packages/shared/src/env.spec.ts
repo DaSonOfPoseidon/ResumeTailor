@@ -39,6 +39,22 @@ describe('loadEnv', () => {
     expect(() => loadEnv({ ...validEnv, DATABASE_URL: 'x' })).toThrow(/DATABASE_URL/);
   });
 
+  it.each(['localhost:4200', 'ftp://resumetailor.test', 'file:///srv'])(
+    'refuses %s as APP_ORIGIN: no browser sends it as an http origin',
+    (origin) => {
+      expect(() => loadEnv({ ...validEnv, APP_ORIGIN: origin })).toThrow(/APP_ORIGIN/);
+    },
+  );
+
+  it.each(['https://team.cloudflareaccess.com', 'team.cloudflareaccess.com/', 'team', 'a b.com'])(
+    'refuses %j as the Access team domain: it must be a bare host name',
+    (domain) => {
+      expect(() => loadEnv({ ...validEnv, CF_ACCESS_TEAM_DOMAIN: domain })).toThrow(
+        /CF_ACCESS_TEAM_DOMAIN/,
+      );
+    },
+  );
+
   it('names every invalid key in one error', () => {
     expect.assertions(2);
     try {

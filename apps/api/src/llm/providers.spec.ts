@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { createServer as createTlsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { generateText } from 'ai';
 import { Agent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
@@ -330,4 +331,56 @@ describe('the address a local provider is reached at', () => {
       expect(isUnbilled(error)).toBe(true);
     },
   );
+});
+
+describe('a connection that could not be made', () => {
+  it.each([
+    ['the server speaks plain http', () => createServer((_req, res) => res.end('{}'))],
+    // it has no certificate, so it refuses every handshake with an alert
+    ['the server refuses the handshake', () => createTlsServer({})],
+  ])('costs nothing when %s', async (_name, create) => {
+    const server = create();
+    server.on('tlsClientError', () => undefined);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      for (const locality of ['local', 'external'] as const) {
+        const model = createLanguageModel(
+          provider({ locality, baseUrl: `https://127.0.0.1:${port}/v1` }),
+          revision('prompted'),
+          env,
+        );
+
+        const error = await generateText({ model, prompt: 'hi', maxRetries: 0 }).catch(
+          (e: unknown) => e,
+        );
+
+        expect(isUnbilled(error)).toBe(true);
+        expect(classifyError(error)).toBe('transient');
+      }
+    } finally {
+      server.close();
+    }
+  });
+
+  it('is not what a connection dropped after the request is', async () => {
+    const server = createServer((req) => req.socket.destroy());
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const model = createLanguageModel(
+        provider({ locality: 'local', baseUrl: `http://127.0.0.1:${port}/v1` }),
+        revision('prompted'),
+        env,
+      );
+
+      const error = await generateText({ model, prompt: 'hi', maxRetries: 0 }).catch(
+        (e: unknown) => e,
+      );
+
+      expect(isUnbilled(error)).toBe(false);
+    } finally {
+      server.close();
+    }
+  });
 });

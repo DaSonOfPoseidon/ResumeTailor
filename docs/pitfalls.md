@@ -75,8 +75,23 @@ new class.
 - **Money held by nothing.** An amount is reserved in one transaction and the row that explains it is written in the next;
   a crash in between leaves a hold no recovery can find. Write both in one transaction. Found by Codex on PR #3
   (`apps/api/src/llm/run-task.ts`).
+- **A secret inside a field that isn't one.** Keys are refused in their own field but accepted in a URL
+  (`https://user:key@host`, `?api_key=`), and then stored and returned. Accept only the parts of a URL the feature needs.
+  Found by the gate on the settings API (`packages/shared/src/settings.ts`).
+- **A schema wider than its column.** A number above 32 bits, a NUL or an unpaired surrogate passes validation and fails in
+  Postgres as a 500. Give every stored field the limits of its column. Found by the gate on the settings API
+  (`packages/shared/src/settings.ts`).
 - **Checked one lookup, connected with another.** A hostname is resolved and checked, then the HTTP client resolves it
   again and may get a different address. Do the check inside the lookup that the connection uses. Found by Codex on PR #3
   (`apps/api/src/llm/locality.ts`).
 - **A setting nothing reads.** A limit is validated, stored and shown, but no code enforces it. For every setting, test
   what it changes. Found by Codex on PR #3 (`maxConcurrency`, now in `apps/api/src/llm/slots.ts`).
+- **A fake nothing uses any more.** Code moves to another dependency, and the test that overrides the old one still passes
+  for a different reason. Assert that the fake, or the failure it stands for, was reached. Found by the gate on the
+  settings API (`apps/api/src/health/health.e2e.spec.ts`).
+- **Measured after it was over.** A test counts waiting queries, open handles or running calls once everything has
+  finished, so it always finds few. Sample while the work is held up, and see the test fail with the limit removed. Found by
+  the gate on the settings API (`apps/api/src/health/health.spec.ts`).
+- **A list of error codes that is never complete.** Failures are told apart by the names a library gives them, and the
+  next version of it renames one or adds another. Tell them apart by the step they came from where that is possible. Found
+  by the gate on the settings API (`apps/api/src/llm/providers.ts`).
