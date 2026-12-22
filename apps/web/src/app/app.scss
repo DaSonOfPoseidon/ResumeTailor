@@ -1,0 +1,16 @@
+// Forms that work, without polish: Phase 2 brings the real UI
+:host {
+  display: block;
+  font-family: system-ui, sans-serif;
+  padding: 1rem;
+}
+
+nav {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+nav a.active {
+  font-weight: bold;
+}
