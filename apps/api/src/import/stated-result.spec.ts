@@ -235,6 +235,38 @@ describe('resultOf', () => {
     expect(said(count('100+', 'users', { from: '100' }), line)).toBeNull();
   });
 
+  it('places no number without the scale word that the line puts after it', () => {
+    const budget = 'Ran a $2 million budget';
+    expect(counted(budget, '$2', 'budget')).toBeNull();
+    expect(counted(budget, '$2', 'million budget')).toBe('Ran a $2 million budget');
+    expect(byLine('Cut load time by 3 thousand', '3')).toBeNull();
+    expect(byLine('Cut load time by 3 thousand', '3 thousand')).toBe(
+      '3 thousand reduction in load time',
+    );
+    for (const scale of ['hundred', 'billion', 'dozen']) {
+      expect(counted(`Served 3 ${scale} users`, '3'), scale).toBeNull();
+    }
+  });
+
+  it('places no piece of a word or a ratio, such as "7-figure" or "24/7"', () => {
+    expect(counted('Closed 7-figure deals', '7', 'deals')).toBeNull();
+    expect(counted('Ran a 3-day event', '3', 'event')).toBeNull();
+    expect(counted('Gave support 24/7', '24', 'hours')).toBeNull();
+    expect(counted('Gave support 24/7', '7', 'days')).toBeNull();
+    expect(counted('Held 3:1 reviews', '1', 'reviews')).toBeNull();
+    expect(counted('Held 3:1 reviews', '3', 'reviews')).toBeNull();
+    expect(counted('Fixed step 3: reached 40 users', '40')).toBe('reached 40 users');
+  });
+
+  it('places no change that the line states as the value it went to', () => {
+    expect(byLine('Cut load time to 30%', '30%')).toBeNull();
+    expect(byLine('Cut load time by 40 to 30%', '30%')).toBeNull();
+    expect(byLine('Changes led to a 30% cut in load time', '30%')).not.toBeNull();
+    // a range and a count say "to" of their own
+    expect(said(range('40', '5'), 'Cut load time from 40 to 5')).not.toBeNull();
+    expect(counted('Grew the base to 40 users', '40')).toBe('base to 40 users');
+  });
+
   it('places no change or range with "or more"', () => {
     for (const [line, amount] of [
       ['Cut load time by 50%+', '50%+'],

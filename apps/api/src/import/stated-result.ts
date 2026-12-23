@@ -17,9 +17,12 @@ const AMOUNT = new RegExp(`^(${CURRENCY})? ?(\\d+(?:[.,]\\d+)*)(\\+)? ?(.*)$`, '
 // a lone "k", "m" or "bn" scales the number, and is no unit
 const UNIT = /^(%|[$€£]|(?!(k|mm?|bn?)$)\p{L}[\p{L} /.-]*)?$/iu;
 const CURRENCY_BEFORE = new RegExp(`(${CURRENCY}) ?$`, 'iu');
-// letters or a point glued to the front of a number, or the other end of a range before or after it
-const PIECE_BEFORE = /(?:[\p{L}.,]|\d%? ?[-–—] ?|\d\+)$/u;
-const RANGE_AFTER = /^%? ?(?:[-–—] ?|\+)[$€£]?\d/;
+// What makes a number a piece of something else: letters or a point glued to its front, a word joined to it
+// ("7-figure"), a ratio ("24/7"), or the other end of a range
+const PIECE_BEFORE = /(?:[\p{L}.,]|\d%? ?[-–—] ?|\d[+/:])$/u;
+const PIECE_AFTER = /^%?(?: ?(?:[-–—] ?|\+)[$€£]?\d|-\p{L}|[/:]\d)/u;
+// a word after a number that multiplies it, which what is kept must therefore say too
+const SCALE_AFTER = /^ (hundred|thousand|million|billion|trillion|dozen)/i;
 // what belongs to a number in a line: letters glued to it or a unit mark, with a "+" on either side of them
 const AFTER = /^( ?\+)?(\p{L}+| ?(?:%|percent\b|times\b|usd\b|eur\b|gbp\b|[$€£]))?( ?\+)?/iu;
 // the "+" after a word unit, as in "40 hours+", which is not the one of a name such as "C++"
@@ -61,13 +64,14 @@ function placesOf(line: string, value: number) {
     const [sign = '', currency] = CURRENCY_BEFORE.exec(before.slice(-5)) ?? [];
     const head = before.slice(0, before.length - sign.length);
     // a piece of "S3", of ".5" or of "3-5" is not the number
-    if (PIECE_BEFORE.test(head.slice(-5)) || RANGE_AFTER.test(after)) {
+    if (PIECE_BEFORE.test(head.slice(-5)) || PIECE_AFTER.test(after)) {
       return [];
     }
     const [, plus, suffix, plusAfter] = AFTER.exec(after)!;
     const marks = [currency, suffix?.trim()].filter((mark) => mark !== undefined);
     const atLeast = Boolean(plus ?? plusAfter) || WORD_PLUS.test(after);
-    return [{ head, marks, atLeast }];
+    const scale = SCALE_AFTER.exec(after)?.[1]?.toLowerCase() ?? '';
+    return [{ head, marks, atLeast, scale }];
   });
 }
 
@@ -158,18 +162,23 @@ export function resultOf(stated: StatedResult, line: string): Metric | null {
     return null;
   }
   const fitting = places.map((all) =>
-    all.filter(({ marks }) =>
-      marks.every((mark) => unit !== null && written(mark) === written(unit)),
+    all.filter(
+      ({ marks, scale }) =>
+        marks.every((mark) => unit !== null && written(mark) === written(unit)) &&
+        [what, unit ?? ''].some((kept) => fold(kept).startsWith(scale)),
     ),
   );
   const found = fitting.flat();
   const stands = numbersOf(line);
+  const before = found.map(({ head }) => wordsOf(head.slice(-40)).join(' '));
   if (
     fitting.some((all) => all.length === 0) ||
     (unit !== null && isMark(unit) && found.every(({ marks }) => marks.length === 0)) ||
     !numbersOf(`${subject} ${what} ${period}`).every((number) => stands.includes(number)) ||
     // a count keeps a hedge in its lead-in, and the other kinds would lose it
-    (type !== 'count' && found.some(({ head }) => HEDGE.test(wordsOf(head.slice(-40)).join(' '))))
+    (type !== 'count' && before.some((words) => HEDGE.test(words))) ||
+    // "to 30%" says where something ended up, and not how much it changed
+    (type === 'change' && before.some((words) => /(?:^| )to$/i.test(words)))
   ) {
     return null;
   }

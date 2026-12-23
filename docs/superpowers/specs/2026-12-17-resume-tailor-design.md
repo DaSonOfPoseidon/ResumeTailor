@@ -120,11 +120,14 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
       or the unit makes a count "or more"; a change or from-to with one is not placed.
     - Every number of a result, those of its texts included, must stand in the original line as a whole number. A %,
       a currency or an x there, and letters glued to the number, are part of it and must be the result's unit. An
-      end of a range written with a dash ("20 - 30%") is no whole number, and a number with a "+" after it in the
-      line stands only for "or more".
+      end of a range written with a dash ("20 - 30%") is no whole number, nor is a number joined to a word by a
+      hyphen ("7-figure") or part of a ratio ("24/7"). A number with a "+" after it in the line stands only for
+      "or more". A "hundred", "thousand", "million", "billion", "trillion" or "dozen" after it must begin the
+      result's unit or "what".
     - A count's lead-in is copied from the line: the words before the number, back to and including the first that is
       none of a, an, the, about, around, approximately, over, under, nearly, almost, more, less, than, up, to, at,
       least, roughly, some. The line must state the number in one place, with such a word before it.
+    - A change whose line has "to" directly before the amount states where something ended up, and is not placed.
     - A change or from-to whose line has a hedge before an amount ("by about 30%") is not placed, as it would be
       lost.
     - A field that the kind doesn't use must be empty or only repeat a kept value. Used are: change = direction,
