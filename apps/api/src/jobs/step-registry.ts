@@ -9,8 +9,8 @@ export type StepContext = {
   signal: AbortSignal;
   // outputs of the steps already done, by step name
   previous: Record<string, unknown>;
-  // the external models the user approved for this step
-  approvedExternalModelConfigIds: string[];
+  // the external model revisions the user approved for this step
+  approvedExternalRevisionIds: string[];
   db: Db;
 };
 

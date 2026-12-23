@@ -1,0 +1,1 @@
+ALTER TABLE "job_step" DROP COLUMN "approved_external_model_config_ids";

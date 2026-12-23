@@ -78,6 +78,13 @@ const withIds = ({ title, company, groups }: AnalyzedPosting): PostingAnalysis =
   dropped: [],
 });
 
+const answersOf = (
+  questions: readonly Pick<typeof gapQuestion.$inferSelect, 'itemId' | 'answer' | 'factId'>[],
+) =>
+  questions.flatMap(({ itemId, answer, factId }): Answer[] =>
+    answer ? [{ itemId, answer, factId }] : [],
+  );
+
 const questionFor = ({ term, minYears }: Requirement) =>
   minYears === null
     ? `The posting asks for this: ${term}. Does it apply to you?`
@@ -277,6 +284,7 @@ export class ApplicationsService implements OnModuleInit {
       .orderBy(desc(workflowRun.createdAt))
       .limit(1);
     const latest = history.at(-1);
+    const questions = await this.questions(this.db, id);
     const isOpen = (itemId: string) =>
       latest?.items.some((item) => item.itemId === itemId && item.status === 'unknown');
     return {
@@ -289,6 +297,10 @@ export class ApplicationsService implements OnModuleInit {
       flags: row.flags,
       analysis: row.analysis,
       items: latest?.items ?? [],
+      changedEvidence:
+        row.analysis && latest
+          ? await this.changedEvidence(row.analysis, latest, answersOf(questions))
+          : [],
       score: latest?.score ?? null,
       history: history.map(({ number, score, source, createdAt }) => ({
         number,
@@ -297,7 +309,7 @@ export class ApplicationsService implements OnModuleInit {
         createdAt: createdAt.toISOString(),
       })),
       // a requirement that newer facts settled is no question any more
-      questions: (await this.questions(this.db, id))
+      questions: questions
         .filter(({ answer, itemId }) => answer !== null || isOpen(itemId))
         .map((question) => ({
           id: question.id,
@@ -307,6 +319,62 @@ export class ApplicationsService implements OnModuleInit {
         })),
       run: run ?? null,
     };
+  }
+
+  // The requirements that only a new analysis can count again, because a fact that the comparison cited
+  // for them was edited since. Nothing of this is stored, and the score stays as strict.
+  private async changedEvidence(
+    analysis: PostingAnalysis,
+    { items, fromModel }: Pick<typeof strengthAssessment.$inferSelect, 'items' | 'fromModel'>,
+    answers: readonly Answer[],
+  ): Promise<string[]> {
+    const holds = ({ status }: ItemAssessment) => status === 'met' || status === 'partial';
+    const unknown = new Set(
+      items.filter(({ status }) => status === 'unknown').map(({ itemId }) => itemId),
+    );
+    const claimed = fromModel.filter((said) => unknown.has(said.itemId) && holds(said));
+    const cited = await this.db
+      .select({ id: factRevision.id, factId: factRevision.factId })
+      .from(factRevision)
+      .where(
+        inArray(
+          factRevision.id,
+          claimed.flatMap(({ evidence }) => evidence),
+        ),
+      );
+    const approved = await this.facts.approvedFacts();
+    const inUse = new Map(approved.map(({ factId, revisionId }) => [factId, revisionId]));
+    // cited version of a fact to the other one in use now; a retired fact has none
+    const newer = new Map(
+      cited.flatMap(({ id, factId }): [string, string][] => {
+        const now = inUse.get(factId);
+        return now !== undefined && now !== id ? [[id, now]] : [];
+      }),
+    );
+    const edited = claimed.filter(({ evidence }) => evidence.some((id) => newer.has(id)));
+    if (edited.length === 0) {
+      return [];
+    }
+    const skills = await this.db.select().from(skill);
+    const counted = (said: ItemAssessment[]) =>
+      new Set(
+        settleItems(analysis, said, answers, approved, skills, new Date())
+          .filter(holds)
+          .map(({ itemId }) => itemId),
+      );
+    // as if a new analysis cited the new wording for what it cited before. What would not count even
+    // then, such as too few years, is not about the wording.
+    const afresh = counted(
+      edited.map((said) => ({
+        ...said,
+        evidence: said.evidence.map((id) => newer.get(id) ?? id),
+      })),
+    );
+    // and what counts without one needs none
+    const already = counted(edited);
+    return edited
+      .map(({ itemId }) => itemId)
+      .filter((itemId) => afresh.has(itemId) && !already.has(itemId));
   }
 
   private async readPosting(ctx: StepContext): Promise<PostingAnalysis> {
@@ -424,9 +492,7 @@ export class ApplicationsService implements OnModuleInit {
       .from(scoringVersion)
       .orderBy(desc(scoringVersion.number))
       .limit(1);
-    const answers = (await this.questions(tx, applicationId)).flatMap(
-      ({ itemId, answer, factId }): Answer[] => (answer ? [{ itemId, answer, factId }] : []),
-    );
+    const answers = answersOf(await this.questions(tx, applicationId));
     const items = settleItems(
       analysis,
       said,
@@ -523,7 +589,7 @@ export class ApplicationsService implements OnModuleInit {
     return {
       stepId: ctx.stepId,
       signal: ctx.signal,
-      approvedExternalModelConfigIds: ctx.approvedExternalModelConfigIds,
+      approvedExternalRevisionIds: ctx.approvedExternalRevisionIds,
       redaction,
     };
   }

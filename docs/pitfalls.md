@@ -218,3 +218,7 @@ new class.
 - **An exemption decided from one side.** A length of experience was exempted by the words after the number only, so
   "Mentored interns with 5 years of experience" passed on the user's months. A claim is read whole: who it is about
   stands before it. Found by the gate on the code checks (`apps/api/src/truth/code-checks.ts`).
+- **A way out that leads nowhere.** A page said that an edit was why a requirement is unknown, and offered a new analysis,
+  when the edit had shortened a job's dates, which code counts and no analysis changes. Before a page offers an action
+  for a state, work out what the action would do with the data as it is now. Found by the gate on the changed evidence
+  (`apps/api/src/postings/applications.service.ts`).

@@ -50,6 +50,20 @@
       "when": 1797953720980,
       "tag": "0006_seed_scoring",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798039621541,
+      "tag": "0007_odd_talos",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798039623364,
+      "tag": "0008_tearful_deathstrike",
+      "breakpoints": true
     }
   ]
 }

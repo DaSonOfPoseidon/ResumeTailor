@@ -70,6 +70,9 @@ export type ApplicationResponse = ApplicationSummary & {
   flags: PostingFlag[];
   analysis: PostingAnalysis | null;
   items: ItemAssessment[];
+  // the ids of the unknown requirements for which the last analysis cited a fact that was edited since,
+  // and that a new analysis of the new wording could count
+  changedEvidence: string[];
   // every calculation, the oldest first
   history: ScoreEntry[];
   questions: GapQuestionResponse[];

@@ -18,8 +18,8 @@ export type RunStartedResponse = { runId: string };
 export type OpenImportsResponse = { runs: Pick<RunResponse, 'id' | 'status'>[] };
 
 export const ResumeRunRequest = z.object({
-  // the external model the user allows for the waiting step
-  approveExternalModelConfigId: z.uuid().optional(),
+  // the revision of the external model that the user was shown and allows for the waiting step
+  approveExternalRevisionId: z.uuid().optional(),
 });
 export type ResumeRunRequest = z.infer<typeof ResumeRunRequest>;
 

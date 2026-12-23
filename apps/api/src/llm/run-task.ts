@@ -62,9 +62,9 @@ export type RunTaskOptions = {
   signal?: AbortSignal;
   // skip the cache lookup; the fresh result still overwrites the entry
   bypassCache?: boolean;
-  // the external model configs the user approved for this step, one click each; a local primary may
-  // fall back to an external model only if it is one of these
-  approvedExternalModelConfigIds?: readonly string[];
+  // the external model revisions the user approved for this step, one click each; a local primary may
+  // fall back to an external model only if its current revision is one of these
+  approvedExternalRevisionIds?: readonly string[];
   // the applicant's contact details. Whatever they match, any email or phone number found in the text, and
   // any URL that looks like the applicant's (see redactContacts), is swapped for a placeholder before an
   // external model sees it, and put back in the output.
@@ -484,7 +484,7 @@ function taskCacheKey<I, O extends z.ZodTypeAny>(
 // The chain moves to the next model only when the current one is transiently down or keeps returning
 // malformed output; a permanent error stops the run. Local to local and external to external moves are
 // automatic and logged. A local primary never reaches an external model on its own: that move needs
-// that exact model config in `opts.approvedExternalModelConfigIds`, otherwise it throws an
+// that model's current revision in `opts.approvedExternalRevisionIds`, otherwise it throws an
 // AwaitingUserError that carries the prompt that would be sent, before anything is sent or reserved.
 // When the last model fails, its error is rethrown for the job's retry.
 export async function runTask<I, O extends z.ZodTypeAny>(
@@ -509,12 +509,13 @@ export async function runTask<I, O extends z.ZodTypeAny>(
       if (
         primary.provider.locality === 'local' &&
         entry.provider.locality === 'external' &&
-        !opts.approvedExternalModelConfigIds?.includes(entry.config.id)
+        !opts.approvedExternalRevisionIds?.includes(entry.revision.id)
       ) {
         throw new AwaitingUserError({
           kind: 'external_fallback_approval',
           fromModelConfigId: previous.config.id,
           toModelConfigId: entry.config.id,
+          toModelConfigRevisionId: entry.revision.id,
           preview: { system: prepared.system, prompt: prepared.prompt },
         });
       }

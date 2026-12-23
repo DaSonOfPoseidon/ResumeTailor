@@ -48,17 +48,18 @@ export class RunsController {
   }
 
   // Runs the waiting step again. A step that waits for an external model goes on only with an approval of
-  // exactly the model whose prompt the user was shown.
+  // exactly the model revision whose prompt the user was shown. A run parked before approvals named a
+  // revision takes none: its step runs again and asks.
   @Post(':id/resume')
   @HttpCode(204)
   async resume(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown): Promise<void> {
-    const { approveExternalModelConfigId: approved } = parseBody(ResumeRunRequest, body ?? {});
+    const { approveExternalRevisionId: approved } = parseBody(ResumeRunRequest, body ?? {});
     const { status, awaiting } = await this.get(id);
     if (status !== 'awaiting_user' || awaiting === null) {
       throw new ConflictException('This run is not waiting for you');
     }
     const asked =
-      awaiting.kind === 'external_fallback_approval' ? awaiting.toModelConfigId : undefined;
+      awaiting.kind === 'external_fallback_approval' ? awaiting.toModelConfigRevisionId : undefined;
     if (approved !== asked) {
       throw new ConflictException(
         asked === undefined
@@ -68,7 +69,7 @@ export class RunsController {
     }
     await this.workflows.resumeRun(
       id,
-      approved === undefined ? {} : { approveExternalModelConfigId: approved },
+      approved === undefined ? {} : { approveExternalRevisionId: approved },
     );
   }
 
