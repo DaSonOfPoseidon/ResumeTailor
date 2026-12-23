@@ -195,3 +195,6 @@ new class.
   "a maximum of 40 calls" became "of 40 calls", and "Failed to migrate 40 services" became "migrate 40 services". No
   word list says where a qualification starts: copy from the start of the line, or place nothing. Found by the gate
   and Codex on the import of results (`apps/api/src/import/stated-result.ts`).
+- **Half of a pair.** A copied fragment ended inside a bracket, so "Hosted meetups (for 40 users)" was worded
+  "Hosted meetups (for 40 users". When a piece is cut from a line, check that no bracket or quotation mark lost its
+  partner. Found by the gate on the import of results (`apps/api/src/import/stated-result.ts`).

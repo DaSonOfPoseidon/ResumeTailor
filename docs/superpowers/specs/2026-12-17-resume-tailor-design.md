@@ -123,6 +123,8 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
         that nothing that qualifies the number is left behind ("Failed to migrate 40 services"). It is not empty,
         holds no number, is followed by a blank and fits its field (60 characters). A longer line is left to the
         user.
+    - No result is placed whose wording would hold a bracket or double quotation mark without its partner
+      ("Hosted meetups (for 40 users)").
     - An amount is an optional $, € or £, digits, an optional "+", then nothing, "%", "x" or a unit of time or size.
       The "+" may also follow "%" or "x" ("90%+").
       Only a count may be "or more", and a count has no unit of time or size.

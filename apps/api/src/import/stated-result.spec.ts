@@ -262,6 +262,33 @@ describe('resultOf', () => {
     }
   });
 
+  it('places no result that would cut a bracket or a quotation mark from its partner', () => {
+    for (const [line, result] of [
+      ['Hosted meetups (for 40 users)', count('40')],
+      ['Hosted meetups (for 40 users in town)', count('40')],
+      ['Hosted meetups [for 40 users in town]', count('40')],
+      ['Hosted meetups {for 40 users in town}', count('40')],
+      ['Ran the "top 40 users in town" push', count('40')],
+      ['Ran the “top 40 users in town” push', count('40')],
+      ['Ran the «top 40 users in town» push', count('40')],
+      ['Shipped it :) for 40 users', count('40')],
+      ['Served 40 users (EU)', count('40', 'users (EU')],
+      ['Served 40 users in prod (so far)', count('40', 'users', { period: 'in prod (so far' })],
+      ['Cut load time (down by 30%)', change('30%', { subject: 'load time (down' })],
+      ['Cut load time (now from 40 to 5)', range('40', '5', { subject: 'load time (now' })],
+    ] as const) {
+      expect(resultOf(result, line), line).toBeNull();
+    }
+    for (const [line, result] of [
+      ['Built an API (Go) serving 40 users', count('40')],
+      ['Built the "Atlas" portal for 40 users', count('40')],
+      ['Served 40 users (EU)', count('40', 'users (EU)')],
+      ['Cut load time (TTI) by 30%', change('30%', { subject: 'load time (TTI)' })],
+    ] as const) {
+      expect(resultOf(result, line), line).not.toBeNull();
+    }
+  });
+
   it('places a lead-in only as long as its field holds', () => {
     const lead = (length: number) => `Served ${'x'.repeat(length - 'Served '.length)}`;
     expect(resultOf(count('40'), `${lead(60)} 40 users`)).toMatchObject({ lead: lead(60) });

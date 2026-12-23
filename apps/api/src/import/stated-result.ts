@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Metric, numbersIn, VERBS } from '@resumetailor/shared';
+import { Metric, numbersIn, VERBS, wordingsOf } from '@resumetailor/shared';
 import type { StatedResult } from '../llm/tasks/import-resume.js';
 
 // Turns a result as a model stated it into one that a fact keeps. It is placed only where the accomplishment's
@@ -144,6 +144,22 @@ function saysMore(stated: StatedResult, kept: Metric): boolean {
   );
 }
 
+// Whether every bracket and double quotation mark of a text has its partner in it. A wording with only one of a
+// pair was cut out of the middle of what the two hold.
+function paired(text: string): boolean {
+  const nested = ['()', '[]', '{}', '“”', '«»'].every(([open, close]) => {
+    let depth = 0;
+    for (const mark of text) {
+      depth += mark === open ? 1 : mark === close ? -1 : 0;
+      if (depth < 0) {
+        return false;
+      }
+    }
+    return depth === 0;
+  });
+  return nested && text.split('"').length % 2 === 1;
+}
+
 export function resultOf(stated: StatedResult, text: string): Metric | null {
   const line = oneSpace(text);
   const parts = SHAPES[stated.type](stated, line);
@@ -151,5 +167,5 @@ export function resultOf(stated: StatedResult, text: string): Metric | null {
     return null;
   }
   const { data } = Metric.safeParse({ id: randomUUID(), type: stated.type, ...parts });
-  return data && !saysMore(stated, data) ? data : null;
+  return data && !saysMore(stated, data) && wordingsOf(data).every(paired) ? data : null;
 }
