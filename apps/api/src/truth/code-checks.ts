@@ -4,7 +4,9 @@
 // except where ordinary resume text would be blocked all the time.
 // Limits: the text is read as English; a rare phrasing can give a false error; and a technology or a name that
 // neither the dictionary nor the record knows is left to the verifier.
-// The only length of time that needs no metric is one of experience, in this closed form:
+// The only length of time that needs no metric is one of the user's experience. It starts its sentence, also
+// after "With" or "Over", or follows "<a job title of the evidence> with" there, so that "Mentored engineers
+// with 8 years of experience" needs a metric. From the number on it has this closed form:
 //   N years|months [of] [professional, hands-on, ...] [skills] experience [in|with|using skills]
 // and then the phrase ends: the text ends, or "." or ";" follows. After a comma, ":", a bracket or a dash there
 // may only be a list of skills, with or without "in", "with", "using", "including" or "mainly". So "8 years of
@@ -470,21 +472,29 @@ const MORE = new RegExp(
   `^ ?(?:(?:and|or|&) )?(?:(?:mainly|including) )?(?:(?:in|with|using) )?${SKILLS}`,
 );
 
+// where a sentence ends before the next one, but not at "e.g."
+const SENTENCE_END = /(?<!\b(?:e\.g|i\.e|vs|approx))[.!?] /;
+
+// Whether the number stands where the length can only be the user's own: at the start of its sentence, or after
+// "<a job title of the evidence> with"
+function isOwn(lower: string, amount: Amount, titles: readonly string[]): boolean {
+  const sentence = lower
+    .slice(Math.max(0, amount.start - 500), amount.start)
+    .split(SENTENCE_END)
+    .at(-1)!;
+  // "over" may stand before the number
+  const lead = sentence.trimStart().replace(/(^|with )over $/, '$1');
+  return lead === '' || lead === 'with ' || titles.some((title) => lead === `${title} with `);
+}
+
 // The skills of a length of experience that has the closed form, or null when the number needs a metric
 function experienceIn(
   { text, lower }: Text,
   amount: Amount,
   groups: ReadonlyMap<string, ReadonlySet<string>>,
+  titles: readonly string[],
 ): string[] | null {
-  if (amount.unit !== 'year' && amount.unit !== 'month') {
-    return null;
-  }
-  // "the past 3 years" says when, and not only how long
-  if (
-    /\b(?:past|last) (?:(?:over|about|nearly|almost) )?$/.test(
-      lower.slice(Math.max(0, amount.start - 40), amount.start),
-    )
-  ) {
+  if ((amount.unit !== 'year' && amount.unit !== 'month') || !isOwn(lower, amount, titles)) {
     return null;
   }
 
@@ -660,6 +670,12 @@ export function checkUnit(
   );
   const counted = amounts.filter(({ date }) => !date);
   const clauseOf = clausesOf(lower);
+  // the job titles of the evidence
+  const titles = own.flatMap(({ payload }) =>
+    payload.kind === 'employment' && payload.title !== null
+      ? [lowered(tidy(payload.title)).trim()]
+      : [],
+  );
   // the professional months of the evidence, for a skill only of the facts that name it
   const hasExperience = (amount: Amount, skillsAsked: string[]) => {
     const needed = amount.value * (amount.unit === 'year' ? 12 : 1);
@@ -698,7 +714,7 @@ export function checkUnit(
     const previous = counted[order - 1];
     const next = counted[order + 1];
     order += 1;
-    const experience = experienceIn(source, amount, groups);
+    const experience = experienceIn(source, amount, groups, titles);
     if (experience && hasExperience(amount, experience)) {
       return;
     }
@@ -708,7 +724,7 @@ export function checkUnit(
         (amount.unit === 'year' || amount.unit === 'month') &&
         /\bexperience\b/.test(lower.slice(amount.end, amount.end + 100));
       const way = length
-        ? ' Without one, it passes only as a length of experience that the dates of the facts show, in a phrase that ends, or has a full stop, right after "experience" or its skills.'
+        ? ' Without one, it passes only as a length of your experience that the dates of the facts show: in a sentence that starts with it (or with "<job title> with") and that ends, or has a full stop, right after "experience" or its skills.'
         : '';
       results.push(
         problem(
@@ -787,9 +803,6 @@ export function checkUnit(
       : payload.kind === 'skill_claim'
         ? [payload.detail ?? '']
         : [],
-  );
-  const titles = own.flatMap(({ payload }) =>
-    payload.kind === 'employment' && payload.title !== null ? [lowered(payload.title)] : [],
   );
   const titled = new Set(
     TITLED.filter(([title]) => titles.some((held) => title.test(held))).flatMap(([, v]) => v),

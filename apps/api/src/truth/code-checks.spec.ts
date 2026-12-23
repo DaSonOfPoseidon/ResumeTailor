@@ -283,14 +283,15 @@ describe('number_unreferenced', () => {
     '8 years of professional TypeScript experience',
     '8 years of experience with TypeScript',
     '8 years of experience using TypeScript and JavaScript.',
-    'Developer with 8 years of experience, mainly in TypeScript.',
-    'Developer with 8 years of experience (TypeScript).',
-    'Developer with 8 years of experience - including TypeScript',
+    'With over 8 years of TypeScript experience',
+    'Software Engineer with 8 years of experience, mainly in TypeScript.',
+    'software engineer with over 8 years of experience (TypeScript).',
+    'Software Engineer with 8 years of experience - including TypeScript',
+    'Builds editors. With 8 years of experience.',
     '8 years of experience, with TypeScript',
     '8 years of experience. Builds web applications.',
     '8 years of experience: TypeScript.',
-    'Developer with 8 years of experience (TypeScript); builds editors',
-    'Developer (8 years of experience).',
+    '8 years of experience (TypeScript); builds editors',
     '8 years of experience; a builder of editors',
   ])('takes a length of experience that the dates show: %j', (text) => {
     const own = did('Built editors in TypeScript and JavaScript', [], ['TypeScript', 'JavaScript']);
@@ -328,6 +329,15 @@ describe('number_unreferenced', () => {
     '8 years of experience (2019-present)',
     '8 years of experience with TypeScript - building editors',
     '8 years of experience,',
+    'Mentored engineers with 8 years of experience',
+    'Mentored interns with 5 years of experience.',
+    'Hired engineers with 5 years of experience.',
+    'Payments engineer with 8 years of experience',
+    'Mentored a Software Engineer with 8 years of experience',
+    'Led a team averaging 8 years of experience',
+    'Builds editors; 8 years of experience.',
+    'Developer (8 years of experience).',
+    'Hired peers, e.g. 8 years of experience.',
   ])('needs a metric for anything more than a length of experience: %j', (text) => {
     expect(codes(text)).toContain('number_unreferenced');
   });
@@ -335,7 +345,7 @@ describe('number_unreferenced', () => {
   it('says how a length of experience can pass', () => {
     const [result] = check('8 years of experience building editors');
     expect(result!.message).toContain(
-      'ends, or has a full stop, right after "experience" or its skills',
+      'a sentence that starts with it (or with "<job title> with")',
     );
   });
 

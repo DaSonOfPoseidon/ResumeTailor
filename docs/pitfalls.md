@@ -212,3 +212,9 @@ new class.
 - **A plain object looked up by a word of the text.** `SCALES[word]` found `constructor` on the prototype, so
   "constructors" was read as a number. Look up words from input in a `Map` or with `Object.hasOwn`. Found by the gate on
   the code checks (`apps/api/src/truth/numbers.ts`).
+- **A negative end of a slice.** For a number in the first word, `slice(0, -1)` made the last word of the text the word
+  "before" it, so "365 users moved to Office." took 365 for part of "Office 365". Clamp a computed bound at 0. Found by
+  the gate on the code checks (`apps/api/src/truth/numbers.ts`).
+- **An exemption decided from one side.** A length of experience was exempted by the words after the number only, so
+  "Mentored interns with 5 years of experience" passed on the user's months. A claim is read whole: who it is about
+  stands before it. Found by the gate on the code checks (`apps/api/src/truth/code-checks.ts`).
