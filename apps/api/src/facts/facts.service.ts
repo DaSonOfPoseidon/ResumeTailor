@@ -4,17 +4,19 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
-import type {
-  ContainerKind,
-  ContainerResponse,
-  Decision,
-  FactKind,
-  FactPayload,
-  FactResponse,
-  FactRevisionResponse,
-  FactSource,
-  FactsResponse,
+import {
+  type ContainerKind,
+  type ContainerResponse,
+  type Decision,
+  type FactKind,
+  type FactPayload,
+  type FactResponse,
+  type FactRevisionResponse,
+  type FactSource,
+  type FactsResponse,
+  missingPartsText,
 } from '@resumetailor/shared';
 import { asc, desc, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
@@ -126,7 +128,8 @@ export class FactService {
     });
   }
 
-  // Decides a fact's newest revision, once. An approval puts it in use in the same transaction.
+  // Decides a fact's newest revision, once. An approval puts it in use in the same transaction. A free
+  // accomplishment that lacks parts can't be approved; anything can be rejected.
   async decide(revisionId: string, decision: Decision, note: string | null = null): Promise<void> {
     await this.db.transaction(async (tx) => {
       const [revision] = await tx
@@ -139,6 +142,10 @@ export class FactService {
       const { newest } = await this.lockActive(tx, revision.factId);
       if (newest.id !== revisionId) {
         throw new ConflictException('This fact was changed since: decide its newest version');
+      }
+      const missing = decision === 'approved' ? missingPartsText(newest.payload) : null;
+      if (missing !== null) {
+        throw new UnprocessableEntityException(missing);
       }
       const added = await tx
         .insert(factRevisionDecision)

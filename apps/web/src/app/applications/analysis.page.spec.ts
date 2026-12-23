@@ -189,7 +189,9 @@ async function open(app = application(), facts = record()) {
     await settle();
   };
   const type = (name: string, value: string) => {
-    root.querySelector<HTMLInputElement>(`[name="${name}"]`)!.value = value;
+    const field = root.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+    field.value = value;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
   };
   const choose = async (name: string, value: string) => {
     const select = root.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
@@ -514,12 +516,24 @@ describe('AnalysisPage', () => {
     await choose('kind', 'accomplishment');
     await choose('container', 'job-1');
     type('text', 'Built a parser');
+    type('action', 'built');
+    type('object', 'a parser');
     await submit();
     const request = http.expectOne('/api/gap-questions/q5/answer');
     expect(request.request.body).toMatchObject({
       answer: 'met',
       containerId: 'job-1',
-      payload: { kind: 'accomplishment', text: 'Built a parser', period: null, metrics: [] },
+      payload: {
+        kind: 'accomplishment',
+        text: 'Built a parser',
+        use: 'free',
+        action: 'built',
+        object: 'a parser',
+        method: null,
+        context: null,
+        period: null,
+        metrics: [],
+      },
     });
     request.flush(null);
     await settle();

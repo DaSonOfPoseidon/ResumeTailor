@@ -184,3 +184,17 @@ new class.
   when the edit had shortened a job's dates, which code counts and no analysis changes. Before a page offers an action
   for a state, work out what the action would do with the data as it is now. Found by the gate on the changed evidence
   (`apps/api/src/postings/applications.service.ts`).
+- **A list of what is wrong that never ends.** Imported results were read from free text with lists of hedges, ranges,
+  scales and units to refuse, and every review found another. Where a wrong value is worse than none, accept only
+  listed shapes, copy every piece from the source, and test near misses: what may follow and precede each shape. Found
+  by the gate on the import of results (`apps/api/src/import/stated-result.ts`).
+- **A rewording that moves a number.** "Cut load time as sales grew by 30%" became "30% reduction in load time as
+  sales grew": a copied piece may hold a second clause, which code can't tell. Write only wordings that keep the order
+  of the source's words. Found by the gate on the import of results (`packages/shared/src/wordings.ts`).
+- **A cut just after what qualifies it.** A count's lead-in was the words back to the first that was no filler, so
+  "a maximum of 40 calls" became "of 40 calls", and "Failed to migrate 40 services" became "migrate 40 services". No
+  word list says where a qualification starts: copy from the start of the line, or place nothing. Found by the gate
+  and Codex on the import of results (`apps/api/src/import/stated-result.ts`).
+- **Half of a pair.** A copied fragment ended inside a bracket, so "Hosted meetups (for 40 users)" was worded
+  "Hosted meetups (for 40 users", and a list of pairs missed `„` and `（`. When a piece is cut from a line, name the
+  marks that may stay, and test them by Unicode property. Found by the gate on the import of results (`apps/api/src/import/stated-result.ts`).

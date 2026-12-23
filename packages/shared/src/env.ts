@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 
 // Case-insensitive substrings that mark a password as a framework or documentation default
 const FORBIDDEN_PASSWORD_PARTS = [

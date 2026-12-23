@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { ContainerName, FactPayload } from './facts.js';
 import { line, list } from './text.js';
 

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { UnprocessableEntityException } from '@nestjs/common';
 import type { FactPayload } from '@resumetailor/shared';
 import { eq } from 'drizzle-orm';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
@@ -16,6 +17,22 @@ const skill = (name: string): FactPayload => ({
   schemaVersion: 1,
   skill: name,
   detail: null,
+});
+const done = (
+  parts: Partial<Extract<FactPayload, { kind: 'accomplishment' }>> = {},
+): FactPayload => ({
+  kind: 'accomplishment',
+  schemaVersion: 1,
+  text: 'Wrote a sample tool',
+  use: 'free',
+  action: 'wrote',
+  object: 'a sample tool',
+  method: null,
+  context: null,
+  skills: [],
+  period: null,
+  metrics: [],
+  ...parts,
 });
 const employment: FactPayload = {
   kind: 'employment',
@@ -91,6 +108,37 @@ describe('revisions', () => {
     ]);
     expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
     await expect(facts.decide(randomUUID(), 'approved')).rejects.toThrow(/No revision/);
+  });
+
+  it.each([
+    [{ action: null }, 'fill in “What you did (verb)”, or'],
+    [{ object: null }, 'fill in “What it was”, or'],
+    [{ action: null, object: null }, 'fill in “What you did (verb)” and “What it was”, or'],
+  ])('approves no free accomplishment with missing parts: %o', async (parts, named) => {
+    const { factId, revisionId } = await facts.createFact(null, done(parts), manual);
+    const refused = await facts.decide(revisionId, 'approved').catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(UnprocessableEntityException);
+    expect((refused as Error).message).toContain(named);
+    expect((refused as Error).message).toContain('“Quote only”');
+    // nothing was decided, so it can still be turned down
+    expect(await viewOf(factId)).toMatchObject({ current: null, newest: { status: 'pending' } });
+    await facts.decide(revisionId, 'rejected');
+  });
+
+  it('approves a line that is only quoted without parts, and asks for them once it is free', async () => {
+    const bare = { action: null, object: null };
+    const { factId, revisionId } = await facts.createFact(
+      null,
+      done({ ...bare, use: 'quote_only' }),
+      manual,
+    );
+    await facts.decide(revisionId, 'approved');
+    const { revisionId: freed } = await facts.proposeRevision(factId, done(bare), manual);
+    await expect(facts.decide(freed, 'approved')).rejects.toThrow(/fill in/);
+    expect((await inUse(factId))?.revisionId).toBe(revisionId);
+    const { revisionId: filled } = await facts.proposeRevision(factId, done(), manual);
+    await facts.decide(filled, 'approved');
+    expect((await inUse(factId))?.revisionId).toBe(filled);
   });
 
   it('refuses an edit of a revision that is no longer the newest', async () => {

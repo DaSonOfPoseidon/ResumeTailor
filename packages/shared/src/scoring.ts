@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import type { PostingAnalysis, PostingFlag } from './postings.js';
 import type { RunResponse } from './uploads.js';
 
