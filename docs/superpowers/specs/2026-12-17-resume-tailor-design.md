@@ -106,9 +106,25 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
     needs no parts. Only the user sets it: an import never does.
   - **Format rule:** a free accomplishment can't be approved without an action and a "what". It can always be
     rejected.
-  - An import leaves out a result that it can't place without changing what it says: one with words or a number
-    that its kind has no place for, or with a direction its values don't show. A field that only repeats what is
-    kept changes nothing, and neither does an amount beside a range or a direction beside a count.
+  - **Import.** The model states each result in one flat form: type, direction, subject, from, to, amount, what
+    and period, with amounts copied as written ("35%", "$250,000", "50 minutes"). Code places it
+    (`apps/api/src/import/stated-result.ts`) or leaves it out:
+    - An amount is a number, with or without a comma at each thousand, with a currency sign or code before it or a
+      unit after it. Anything else ("1.2k", "$2M", "about 30") is not placed. One side of a from-to may leave the
+      unit to the other, and two different units are not placed. In a count, words after the number that are no %,
+      currency or x/times are what was counted: "what" repeats them or is empty.
+    - Every number of a result, those of its texts included, must stand in the original line as a whole number. A %,
+      a currency or an x there, and letters glued to the number, are part of it and must be the result's unit. An
+      end of a range written with a dash ("20 - 30%") is no whole number.
+    - A count's lead-in is copied from the line: the words before the number, back to and including the first that is
+      none of a, an, the, about, around, approximately, over, under, nearly, almost, more, less, than, up, to, at,
+      least, roughly, some. The line must state the number in one place, with such a word before it.
+    - A change or from-to whose line has a hedge before an amount ("by about 30%") is not placed, as it would be
+      lost.
+    - A field that the kind doesn't use must be empty or only repeat a kept value. Used are: change = direction,
+      subject, amount, period; from-to = subject, from, to, period, and direction only if the values show the same;
+      count = what, amount, period. There are no other exceptions.
+    - An accomplishment's own dates that are not valid are left empty.
   - A number in the original line of a free fact that no result (its words included) or skill holds is noted on
     the page, beside the fact while it waits and in its editor. It doesn't block approval, because such a number
     can't reach a resume.

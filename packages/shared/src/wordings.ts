@@ -91,7 +91,7 @@ const OPENING = new Set('([{<"\'“‘«,;:!?*…');
 const CLOSING = new Set(')]}>"\'”’».,;:!?*…');
 
 // by a loop: a pattern anchored at the end takes quadratic time on a long run of punctuation
-function bare(word: string): string {
+export function bare(word: string): string {
   let start = 0;
   let end = word.length;
   while (start < end && OPENING.has(word[start]!)) {

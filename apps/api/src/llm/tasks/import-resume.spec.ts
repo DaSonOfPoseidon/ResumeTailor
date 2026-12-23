@@ -38,12 +38,9 @@ describe('import_resume', () => {
       type: 'count',
       direction: '',
       subject: '',
-      by: '',
       from: '',
       to: '',
-      unit: '',
-      lead: 'trained',
-      value: '3',
+      amount: '3',
       what: 'people',
       period: '',
     };
@@ -81,7 +78,7 @@ describe('import_resume', () => {
       'results',
     ]);
     const result = (properties.results as { items: JsonObject }).items.properties;
-    expect(Object.values(result).map(({ type }) => type)).toEqual(Array(11).fill('string'));
+    expect(Object.values(result).map(({ type }) => type)).toEqual(Array(8).fill('string'));
   });
 
   it('fails no reply over a result or a part that code cannot place', () => {
@@ -89,12 +86,9 @@ describe('import_resume', () => {
       type: 'ratio',
       direction: 'sideways',
       subject: 'x'.repeat(500),
-      by: 'about 30',
       from: '',
       to: '',
-      unit: '',
-      lead: '',
-      value: '',
+      amount: 'about 30',
       what: '',
       period: '',
     };
@@ -105,7 +99,7 @@ describe('import_resume', () => {
       method: '',
       context: '',
       skills: [],
-      period: { start: '', end: '' },
+      period: { start: 'May', end: '9 months' },
       results: Array.from({ length: 30 }, () => odd),
     };
     const projects = [{ name: '', accomplishments: [accomplishment] }];

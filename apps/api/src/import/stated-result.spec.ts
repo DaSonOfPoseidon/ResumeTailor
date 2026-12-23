@@ -1,0 +1,310 @@
+import { wordingsOf } from '@resumetailor/shared';
+import type { StatedResult } from '../llm/tasks/import-resume.js';
+import { resultOf } from './stated-result.js';
+
+const stated = (fields: Partial<StatedResult>): StatedResult => ({
+  type: '',
+  direction: '',
+  subject: '',
+  from: '',
+  to: '',
+  amount: '',
+  what: '',
+  period: '',
+  ...fields,
+});
+const change = (amount: string, fields: Partial<StatedResult> = {}) =>
+  stated({ type: 'change', direction: 'decrease', subject: 'load time', amount, ...fields });
+const range = (from: string, to: string, fields: Partial<StatedResult> = {}) =>
+  stated({ type: 'from_to', subject: 'load time', from, to, ...fields });
+const count = (amount: string, what = 'users', fields: Partial<StatedResult> = {}) =>
+  stated({ type: 'count', amount, what, ...fields });
+
+// the last wording of a result, which states all of its parts, or null when it isn't placed
+const said = (result: StatedResult, line: string) => {
+  const metric = resultOf(result, line);
+  return metric && wordingsOf(metric).at(-1);
+};
+const byLine = (line: string, amount: string) => said(change(amount), line);
+const counted = (line: string, amount: string, what = 'users') => said(count(amount, what), line);
+
+describe('resultOf', () => {
+  it('splits an amount as written into its number and unit', () => {
+    for (const [amount, written] of [
+      ['35%', '35%'],
+      ['35 percent', '35%'],
+      ['$250,000', '$250,000'],
+      ['USD 5,000', '$5,000'],
+      ['€ 40', '€40'],
+      ['40€', '€40'],
+      ['gbp300', '£300'],
+      ['50 minutes', '50 minutes'],
+      ['200ms', '200 ms'],
+      ['3x', '3x'],
+      ['2.5', '2.5'],
+      ['2,400', '2,400'],
+    ] as const) {
+      expect(byLine(`Cut load time by ${amount}`, amount), amount).toBe(
+        `${written} reduction in load time`,
+      );
+    }
+  });
+
+  it('places no amount that is more than a number and one unit', () => {
+    for (const amount of [
+      '',
+      'half',
+      '1.2k',
+      '$2M',
+      '$ 2 million',
+      '2 bn',
+      '5mm',
+      'about 30',
+      '30+',
+      '30% faster',
+      '5 to 10',
+      '12,00',
+      '-5',
+      '0',
+    ]) {
+      expect(byLine(`Cut load time by ${amount}`, amount), amount).toBeNull();
+    }
+  });
+
+  it('gives a range the unit that one of its sides states', () => {
+    const line = 'Cut load time from 40 to 5 min';
+    expect(said(range('40', '5 min'), line)).toBe('load time from 40 min to 5 min');
+    expect(said(range('$40', '5'), 'Cut fees from $40 to 5')).toBe('load time from $40 to $5');
+    expect(said(range('40%', '5 percent'), 'Cut load from 40% to 5 percent')).toBe(
+      'load time from 40% to 5%',
+    );
+    expect(said(range('40 min', '5 s'), 'Cut load time from 40 min to 5 s')).toBeNull();
+    expect(said(range('$40', '€5'), 'Cut fees from $40 to €5')).toBeNull();
+    expect(said(range('5', '5'), 'Kept load time from 5 to 5')).toBeNull();
+  });
+
+  it('takes the words after the number of a count as what was counted', () => {
+    const line = 'Serves 2,400 clinics';
+    expect(said(count('2,400 clinics', 'Clinics'), line)).toBe('Serves 2,400 clinics');
+    expect(said(count('2,400 clinics', ''), line)).toBe('Serves 2,400 clinics');
+    expect(said(count('2,400', 'clinics'), line)).toBe('Serves 2,400 clinics');
+    expect(said(count('2,400 clinics', 'patients'), line)).toBeNull();
+    expect(said(count('2,400 clinics', 'clinics in Ohio'), line)).toBeNull();
+    expect(said(count('2,400', ''), line)).toBeNull();
+  });
+
+  it("copies a count's lead-in from the line, back to the first word that says something", () => {
+    for (const [line, lead] of [
+      ['Serves 40 users', 'Serves'],
+      ['Managed a 40 user rollout', 'Managed a'],
+      ['Resolved about 40 user issues', 'Resolved about'],
+      ['Ran the desk for over 40 users', 'for over'],
+      ['Supported up to 40 users', 'Supported up to'],
+      ['Grew the base to at least 40', 'base to at least'],
+      ['Hosted a meetup (40 users)', 'meetup'],
+      ['Hosted "about 40" users', 'Hosted about'],
+      ['Onboarded, roughly, 40 users', 'Onboarded roughly'],
+    ] as const) {
+      expect(counted(line, '40'), line).toBe(`${lead} 40 users`);
+    }
+  });
+
+  it('keeps the currency of a count, which stays out of its lead-in', () => {
+    expect(counted('Secured $50,000 in grants', '$50,000', 'in grants')).toBe(
+      'Secured $50,000 in grants',
+    );
+    expect(counted('Raised USD 5,000', 'USD 5,000', 'for charity')).toBe(
+      'Raised $5,000 for charity',
+    );
+    expect(counted('Raised 5,000€ in a week', '€5,000', 'in a week')).toBe(
+      'Raised €5,000 in a week',
+    );
+  });
+
+  it('places no count without words before its number, or with a mark that would be lost', () => {
+    for (const line of [
+      '40 users joined',
+      '(40 users)',
+      'About 40 users joined',
+      'Answered ~40 users',
+      'Answered <40 users',
+      'Reached users — 40 of them',
+    ]) {
+      expect(counted(line, '40'), line).toBeNull();
+    }
+  });
+
+  it('places a count only when the line states its number in exactly one place', () => {
+    expect(counted('Trained 5 users', '5')).toBe('Trained 5 users');
+    expect(counted('Trained 5 users in 5 days', '5')).toBeNull();
+    expect(counted('Moved 1,200 rows for 1200 users', '1,200')).toBeNull();
+    expect(counted('Trained five users', '5')).toBeNull();
+    expect(counted('Trained 50 users', '5')).toBeNull();
+    expect(counted('Trained 1,200 users', '200')).toBeNull();
+    expect(counted('Trained 2.5 users', '5')).toBeNull();
+    expect(counted('Moved S3 users', '3')).toBeNull();
+    expect(counted('Led 3-5 users', '3')).toBeNull();
+    expect(counted('Led 3–5 users', '5')).toBeNull();
+    expect(counted('Trained 1200 users', '1,200')).toBe('Trained 1,200 users');
+  });
+
+  it('places neither end of a range written with a dash, spaced or not', () => {
+    for (const [line, amount] of [
+      ['Cut load time by 20 - 30%', '30%'],
+      ['Cut load time by 20% – 30%', '30%'],
+      ['Cut load time by 20% – 30%', '20%'],
+      ['Cut fees by $20 — $30', '$30'],
+      ['Cut fees by $20 — $30', '$20'],
+    ] as const) {
+      expect(byLine(line, amount), `${line} ${amount}`).toBeNull();
+    }
+    expect(byLine('Cut load time by 30% - a record', '30%')).toBe('30% reduction in load time');
+  });
+
+  it('places no number that the line glues to another unit, currency or scale', () => {
+    for (const [line, amount] of [
+      ['Cut load time by 30%', '30'],
+      ['Cut load time by 30 percent', '30'],
+      ['Cut load time by 30 pages', '30%'],
+      ['Cut load time by $30', '30'],
+      ['Cut load time by 30€', '30'],
+      ['Cut load time by 30', '$30'],
+      ['Cut load time by €30', '$30'],
+      ['Cut load time 3x', '3'],
+      ['Cut load time by 3 times', '3'],
+      ['Cut load time by 1.2k', '1.2'],
+      ['Cut load time by $2M', '$2'],
+      ['Cut load time by 40min', '40'],
+      ['Cut load time by .5', '5'],
+    ] as const) {
+      expect(byLine(line, amount), line).toBeNull();
+    }
+    expect(byLine('Cut load time 3x', '3x')).toBe('3x reduction in load time');
+    expect(byLine('Cut load time by 30 %', '30%')).toBe('30% reduction in load time');
+    expect(byLine('Cut load time by 40min', '40 min')).toBe('40 min reduction in load time');
+  });
+
+  it('places no change or range with a hedge before an amount', () => {
+    for (const hedge of [
+      'about',
+      'Around',
+      'approximately',
+      'over',
+      'under',
+      'nearly',
+      'almost',
+      'more than',
+      'less than',
+      'up to',
+      'at least',
+      'roughly',
+      'some',
+      'about a',
+      '~',
+      '≈',
+      '>',
+    ]) {
+      expect(byLine(`Cut load time by ${hedge} 30%`, '30%'), hedge).toBeNull();
+    }
+    expect(byLine('Cut load time by ~30%', '30%')).toBeNull();
+    expect(byLine('Cut load time by about $30', '$30')).toBeNull();
+    expect(byLine('Cut load time by a 30% margin', '30%')).toBe('30% reduction in load time');
+    const to = range('40 min', '5 min');
+    expect(said(to, 'Cut load time from about 40 min to 5 min')).toBeNull();
+    expect(said(to, 'Cut load time from 40 min to under 5 min')).toBeNull();
+    expect(said(to, 'Cut load time from 40 min to 5 min over a year')).toBe(
+      'load time from 40 min to 5 min',
+    );
+  });
+
+  it('places no result with a number that the line does not state', () => {
+    const line = 'Cut tier 2 load time by 30% in 6 months';
+    const tier = { subject: 'tier 2 load time', period: 'in 6 months' };
+    expect(said(change('30%', tier), line)).toBe('30% reduction in tier 2 load time in 6 months');
+    expect(said(change('20%', tier), line)).toBeNull();
+    expect(said(change('30%', { period: 'in 9 months' }), line)).toBeNull();
+    expect(said(change('30%', { subject: 'tier 3 load time' }), line)).toBeNull();
+    expect(said(change('30%', { period: 'in six months' }), line)).toBeNull();
+    expect(said(count('6', 'months of 40'), line)).toBeNull();
+    expect(said(range('30%', '20%'), line)).toBeNull();
+  });
+
+  it('places no result that fills a field its kind does not use with something else', () => {
+    const line = 'Cut load time of 40 pages from 50 to 30 by 20';
+    for (const result of [
+      change('20', { from: '50' }),
+      change('20', { to: '30' }),
+      change('20', { what: 'pages' }),
+      range('50', '30', { amount: '20' }),
+      range('50', '30', { what: 'of pages' }),
+      range('50', '30', { direction: 'increase' }),
+      range('50', '30', { direction: 'down' }),
+      count('40', 'pages', { direction: 'decrease' }),
+      count('40', 'pages', { subject: 'load time' }),
+      count('40', 'pages', { from: '50' }),
+      count('40', 'pages', { to: '30' }),
+    ]) {
+      expect(resultOf(result, line), JSON.stringify(result)).toBeNull();
+    }
+  });
+
+  it('keeps a result whose unused field only repeats a kept value', () => {
+    const line = 'Cut load time of 40 pages from 50 to 30 by 20';
+    for (const result of [
+      change('20', { from: '20', what: 'Load  time' }),
+      range('50', '30', { amount: '30', what: 'load time', direction: ' decrease ' }),
+      count('40', 'pages', { subject: 'Pages', from: '40' }),
+      count('40 pages', '', { subject: 'pages' }),
+    ]) {
+      expect(resultOf(result, line), JSON.stringify(result)).not.toBeNull();
+    }
+  });
+
+  it('keeps the parts of each kind, and places no unknown kind or direction', () => {
+    const line = 'Cut load time by 30% from 40 min to 5 min for 1,200 users';
+    const id = expect.any(String) as string;
+    expect(resultOf(change('30%', { period: ' ' }), line)).toEqual({
+      id,
+      type: 'change',
+      direction: 'decrease',
+      subject: 'load time',
+      by: 30,
+      unit: '%',
+      period: null,
+    });
+    expect(resultOf(range('40 min', '5 min'), line)).toEqual({
+      id,
+      type: 'from_to',
+      subject: 'load time',
+      from: 40,
+      to: 5,
+      unit: 'min',
+      period: null,
+    });
+    expect(resultOf(count('1,200'), line)).toEqual({
+      id,
+      type: 'count',
+      lead: 'for',
+      value: 1200,
+      unit: null,
+      what: 'users',
+      period: null,
+    });
+    expect(resultOf(change('30%', { type: 'ratio' }), line)).toBeNull();
+    expect(resultOf(change('30%', { type: 'toString' }), line)).toBeNull();
+    expect(resultOf(change('30%', { type: '' }), line)).toBeNull();
+    expect(resultOf(change('30%', { direction: 'down' }), line)).toBeNull();
+    expect(resultOf(change('30%', { subject: '' }), line)).toBeNull();
+  });
+
+  it('reads a long line in no time', () => {
+    const started = Date.now();
+    for (const line of ['~'.repeat(1000), '5 '.repeat(500), `${'$ '.repeat(499)}5`]) {
+      for (let i = 0; i < 100; i += 1) {
+        resultOf(change(`5${' x'.repeat(2000)}!`), line);
+        resultOf(count('5', 'x'.repeat(5000)), line);
+      }
+    }
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+});

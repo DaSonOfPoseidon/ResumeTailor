@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   ConflictException,
   Inject,
@@ -12,8 +12,8 @@ import {
   type ConfirmedContact,
   type FactPayload,
   type FactSource,
-  Metric,
   type OpenImportsResponse,
+  Period,
   type UploadResponse,
 } from '@resumetailor/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
@@ -29,12 +29,9 @@ import { WorkflowService } from '../jobs/workflow.service.js';
 import { PermanentTaskError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
 import { orNull } from '../llm/tasks/fields.js';
-import {
-  type ImportedResume,
-  importResumeTask,
-  type StatedResult,
-} from '../llm/tasks/import-resume.js';
+import { type ImportedResume, importResumeTask } from '../llm/tasks/import-resume.js';
 import { detectContact } from './contact-block.js';
+import { resultOf } from './stated-result.js';
 import { extractText, MIME, UnreadableFileError } from './upload.js';
 
 const WORKFLOW = 'import';
@@ -47,63 +44,14 @@ const periodOf = ({ start, end }: { start: string; end: string }) => ({
   end: orNull(end),
 });
 
-// a number only in digits, with or without a comma at each thousand
-const NUMBER = /^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
-const numberOf = (text: string) =>
-  NUMBER.test(text.trim()) ? Number(text.replaceAll(',', '')) : undefined;
-
-const fold = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
-
-// whether each stated field is empty, or only says again what is kept
-const noOtherWords = (stated: string[], kept: string[]) =>
-  stated.every((text) => fold(text) === '' || kept.some((words) => fold(words) === fold(text)));
-const noOtherNumbers = (stated: string[], kept: number[]) =>
-  stated.every((text) => text.trim() === '' || kept.includes(numberOf(text)!));
-
-// Whether a result states something that its kind doesn't keep, and that changes what the rest says
-function saysMore(stated: StatedResult, kept: Metric): boolean {
-  if (kept.type === 'count') {
-    // a count has no direction: its lead-in says what happened
-    return (
-      !noOtherWords([stated.subject], [kept.lead, kept.what]) ||
-      !noOtherNumbers([stated.by, stated.from, stated.to], [kept.value])
-    );
-  }
-  // words before the number, such as "up to", or about what was counted
-  if (!noOtherWords([stated.lead, stated.what], [kept.subject])) {
-    return true;
-  }
-  if (kept.type === 'change') {
-    // the amount may then be the value that it went to
-    return !noOtherNumbers([stated.from, stated.to, stated.value], [kept.by]);
-  }
-  // a direction that the two values don't show. An amount beside a range leaves the range as it is.
-  const shown = kept.to < kept.from ? 'decrease' : 'increase';
-  return !['', shown].includes(stated.direction.trim());
-}
-
-// The result a fact keeps, or null when what was stated can't be placed: nothing is guessed
-function resultOf(stated: StatedResult): Metric | null {
-  const { by, from, to, value, unit, period } = stated;
-  const parsed = Metric.safeParse({
-    ...stated,
-    id: randomUUID(),
-    by: numberOf(by),
-    from: numberOf(from),
-    to: numberOf(to),
-    value: numberOf(value),
-    unit: unit.trim() === '' ? null : unit,
-    period: period.trim() === '' ? null : period,
-  });
-  return parsed.success && !saysMore(stated, parsed.data) ? parsed.data : null;
-}
-
 // a part that doesn't fit its field, an empty one included, is left for the user
 const partOf = (field: z.ZodType<string | null>, stated: string) =>
   field.safeParse(stated).data ?? null;
 
 const accomplishmentFact = (accomplishment: Accomplishment): FactPayload => {
   const { text, action, object, method, context, skills, period, results } = accomplishment;
+  const dates =
+    period.start === '' && period.end === '' ? undefined : Period.safeParse(periodOf(period)).data;
   return {
     kind: 'accomplishment',
     schemaVersion: 1,
@@ -114,9 +62,10 @@ const accomplishmentFact = (accomplishment: Accomplishment): FactPayload => {
     method: partOf(AccomplishmentFields.shape.method, method),
     context: partOf(AccomplishmentFields.shape.context, context),
     skills,
-    period: period.start === '' && period.end === '' ? null : periodOf(period),
+    // dates that can't be read are left out, and the line still states them
+    period: dates ?? null,
     metrics: results
-      .map(resultOf)
+      .map((result) => resultOf(result, text))
       .filter((metric) => metric !== null)
       .slice(0, 20),
   };
