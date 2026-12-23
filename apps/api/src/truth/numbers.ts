@@ -23,10 +23,6 @@ export type Amount = {
   // set for a calendar year or date: its first and last month, counted as year * 12 + month
   // `opens` is the first month of the time that this date ends: "2019" in "2012-2019"
   date: { from: number; to: number; ongoing?: true; opens?: number } | null;
-  // a length of experience ("8 years of Go"), and not a saving ("cut by 2 months")
-  experience: boolean;
-  // the experience reaches up to now: "for the last 2 years"
-  recent: boolean;
 };
 
 const UNIT_NAMES: [RegExp, string][] = [
@@ -102,20 +98,10 @@ const MULTIPLIERS: [RegExp, Change][] = [
     new RegExp(`\\bhalf(?= of\\b)${NOT_A_SCALE}`, 'g'),
     { value: 50, unit: 'percent', direction: null },
   ],
-  // a fraction matches no metric, and is put right by writing the number
-  [
-    new RegExp(`\\b(?:a|one)[ -](?:third|quarter|fifth|tenth)(?= of\\b)${NOT_A_SCALE}`, 'g'),
-    { value: NaN, unit: null, direction: null },
-  ],
   [/\bthrice\b/g, { value: 3, unit: 'times', direction: null }],
   [/\ban order of magnitude\b/g, { value: 10, unit: 'times', direction: null }],
   [/\borders of magnitude\b/g, { value: 100, unit: 'times', direction: null }],
   [/\btwice\b/g, { value: 2, unit: 'times', direction: null }],
-  // a fraction matches no metric, and is put right by writing the number
-  [
-    /(?<=\bby )(?:a|one) (?:third|quarter|fifth|tenth)\b/g,
-    { value: NaN, unit: null, direction: null },
-  ],
   [/\b(?:a|one) decade\b/g, { value: 10, unit: 'year', direction: null }],
   [/\bdecades\b/g, { value: 20, unit: 'year', direction: null }],
   [/\b(?:single|double|triple)-digit\b/g, { value: NaN, unit: null, direction: null }],
@@ -164,20 +150,6 @@ const YEAR_CUE =
 const COUNTED =
   /^ (?:of\b|(?:(?!(?:as|at|with|for|to|and|across|by|on|from|while|after|before|of|in|is|was)\b)(?![a-z]+ed\b)[a-z]+ )?(?!(?:as|its|this|across|is|was|plus|towards|onwards)\b)[a-z]{2,}s\b)/;
 
-const SAVING =
-  /\b(?:by|to|from|in|within|under|just|only|sav\w*|cut\w*|reduc\w*|shorten\w*|shav\w*|gain\w*|recover\w*|free[ds]?(?: up)?) (?:(?:over|about|around|nearly|almost|roughly|more than|up to|an estimated) )?$/;
-const HEDGE_BEFORE =
-  '(?:(?:the )?(?:past|last) )?(?:(?:over|about|around|nearly|almost|roughly|more than) )?';
-const RECENT = /\b(?:past|last) (?:(?:over|about|around|nearly|almost|roughly|more than) )?$/;
-const SPENT = new RegExp(`\\b(?:for|spanning) ${HEDGE_BEFORE}$`);
-const OPENS = new RegExp(
-  `(?:^|[.;:!?] |\\(|\\b(?:with|for|spanning|bringing|has|have) )${HEDGE_BEFORE}$`,
-);
-const EXPERIENCE = /^'?s? ?(?:of )?(?:[\w.+#-]+ ){0,4}(?:experience|career|tenure)\b/;
-const DOING = /^'?s? ?(?:(?:in|as|with)\b|(?:of )?[a-z]+ing\b)/;
-// "6 months in advance", "2 months to spare"
-const EARLY = /^ (?:in advance|ahead|early|to spare|left|remaining)\b/;
-
 const match = (pattern: RegExp, text: string, at: number) => {
   pattern.lastIndex = at;
   return pattern.exec(text);
@@ -222,17 +194,6 @@ function readSuffix(lower: string, at: number) {
   }
   return { end, scale, unit: null };
 }
-
-const isExperience = (lower: string, start: number, end: number) => {
-  // the mark keeps the cut from looking like the start of the text
-  const before = (start > 40 ? '~' : '') + lower.slice(Math.max(0, start - 40), start);
-  const after = lower.slice(end, end + 80);
-  return (
-    !SAVING.test(before) &&
-    !EARLY.test(after) &&
-    (EXPERIENCE.test(after) || SPENT.test(before) || (OPENS.test(before) && DOING.test(after)))
-  );
-};
 
 // A word without the punctuation around it. Only ever called on short pieces.
 const bare = (word: string) =>
@@ -297,8 +258,6 @@ const plain = {
   direction: null,
   atLeast: false,
   date: null,
-  experience: false,
-  recent: false,
 } as const;
 
 function digitAmounts(
@@ -514,8 +473,6 @@ function digitAmounts(
       unit,
       scale: suffix.scale,
       sign: signed ? (signed[1] === '+' ? 1 : -1) : null,
-      experience: (unit === 'year' || unit === 'month') && isExperience(lower, start, end),
-      recent: RECENT.test(lower.slice(Math.max(0, start - 30), start)),
     });
   }
   for (const { date, start, end } of found) {
@@ -534,6 +491,22 @@ function digitAmounts(
 const ONE_UNIT =
   /(?<=\b(?:in|within|under|to|than|from|by|just|half) )(?:a|an) (?:single )?(second(?! [a-z])|minute|hour|day|week|month|year)(?![a-z-])/g;
 
+const DENOMINATOR = /^(?:half|halves|thirds?|quarters?|fifths?|sixths?|eighths?|tenths?)$/;
+
+// Whether "a quarter" or "one-third" states a part of something: "a third party" doesn't
+function isFraction(lower: string, numerator: string, from: number, end: number): boolean {
+  const after = lower.slice(end, end + 20);
+  // "a quarter of a million" is read as a number
+  if (/^(?:-\p{L}| party)|^ of (?:a |an )?(?:hundred|thousand|million|billion)/u.test(after)) {
+    return false;
+  }
+  if (numerator !== 'a' && numerator !== 'an') {
+    return Object.hasOwn(NUMBER_WORDS, numerator);
+  }
+  const before = lower.slice(Math.max(0, from - 10), from);
+  return /\b(?:by|to|nearly|almost|over|about) $/.test(before) || /^ of\b/.test(after);
+}
+
 function wordAmounts(text: string, lower: string, digits: readonly Amount[]): Amount[] {
   const found: Amount[] = [];
   const add = (from: number, to: number, change: Change, part: Partial<Amount> = {}) => {
@@ -548,9 +521,6 @@ function wordAmounts(text: string, lower: string, digits: readonly Amount[]): Am
       from,
       to,
       text: shown(text, from, end),
-      experience:
-        (change.unit === 'year' || change.unit === 'month') && isExperience(lower, from, end),
-      recent: RECENT.test(lower.slice(Math.max(0, from - 30), from)),
     });
   };
 
@@ -599,6 +569,28 @@ function wordAmounts(text: string, lower: string, digits: readonly Amount[]): Am
       continue;
     }
     const next = words[index + 1]?.[0] ?? '';
+    if (DENOMINATOR.test(next) && (gap(index) === ' ' || gap(index) === '-')) {
+      const end = words[index + 1]!.index + next.length;
+      // a fraction matches no metric, and is put right by writing the number
+      if (isFraction(lower, first, from, end)) {
+        add(from, end, { value: NaN, unit: null, direction: null });
+        index += 1;
+        continue;
+      }
+    }
+    if (first === 'zero') {
+      // "to zero" is a result, "zero-downtime" and "zero trust" are names
+      if (
+        /\b(?:to|at|reach(?:ed|es|ing)?|hit(?:ting)?) $/.test(
+          lower.slice(Math.max(0, from - 10), from),
+        ) &&
+        !/^(?:-| trust\b)/.test(lower.slice(from + 4, from + 11))
+      ) {
+        const suffix = readSuffix(lower, from + 4);
+        add(from, from + 4, { value: 0, unit: suffix.unit, direction: null }, { end: suffix.end });
+      }
+      continue;
+    }
     // "tens of thousands"
     const many = first === 'tens' ? 10 : first === 'hundreds' ? 100 : 0;
     const of = many && next === 'of' ? scaleOf(words[index + 2]?.[0] ?? '') : undefined;

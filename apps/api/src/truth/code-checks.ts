@@ -3,7 +3,9 @@
 // worse, though the separate verifier and the user's approval come after it. So in doubt an error is reported,
 // except where ordinary resume text would be blocked all the time.
 // Limits: the text is read as English; a rare phrasing can give a false error; and a technology or a name that
-// neither the dictionary nor the record knows is left to the verifier.
+// neither the dictionary nor the record knows is left to the verifier. The only length of time that needs no
+// metric is one of experience ("8 years of Go experience"), so "for 7 years" or "over the past 3 years" needs
+// one like any other number.
 import type {
   CodeCheckCode,
   CodeCheckResult,
@@ -14,7 +16,7 @@ import type {
 } from '@resumetailor/shared';
 import { findWhole, lowered, tidy } from '../common/words.js';
 import type { ApprovedFact } from '../facts/facts.service.js';
-import { monthNow, monthOf, monthsBackedBy } from '../scoring/experience.js';
+import { backingSkill, monthNow, monthOf, monthsBackedBy } from '../scoring/experience.js';
 import { isValid } from '../scoring/settle.js';
 import { type SkillEntry, termIndex } from '../scoring/terms.js';
 import { type Amount, findAmounts, isAmountWord, matchesMetric } from './numbers.js';
@@ -137,13 +139,38 @@ const COMPARED = new RegExp(
 );
 // "used by 5,000" says who, not by how much
 const BY = new RegExp(
-  `(?:(?<!\\b(?:used|trusted|adopted|loved|read|viewed|visited|played) )\\bby|\\b${CHANGE_NOUN} of|\\b(?:added|gained)) ${HEDGE}$`,
+  `(?:(?<!\\b(?:used|trusted|adopted|loved|read|viewed|visited|played) )\\bby|\\b${CHANGE_NOUN} of) ${HEDGE}$`,
 );
 const UP_OR_DOWN = new RegExp(`\\b(up|down) (?:by )?${HEDGE}$`);
 // "to 30%" states where something ended up, but "led to 30% faster pages" doesn't
 const ENDED = new RegExp(
   `(?<!\\b(?:up|close|led|due|contributing|leading|thanks|amounted|amounting|translating) )\\b(?:to|at|reach(?:ed|es|ing)?|hit(?:s|ting)?|attain(?:ed|s|ing)?) ${HEDGE}$`,
 );
+
+// where something ended up or stayed
+const LEVEL = new RegExp(`\\b(?:to|at|under|below|reach(?:ed|es|ing)?|hit(?:s|ting)?) ${HEDGE}$`);
+// words that take a number of things away
+const REMOVES = /^(?:remov\w*|delet\w*|retir\w*|decommission\w*)$/;
+const takesAway = (word: string) => DOWN.test(word) || REMOVES.test(word);
+
+// "cut 1,200 users" and "1,200 users removed" take the amount away, "cut costs for 1,200 users" doesn't
+function isTakenAway(before: string, after: string): boolean {
+  const words = wordsOf(before);
+  const last = words.findLastIndex((word) => UP.test(word) || takesAway(word));
+  const between = words.slice(last + 1);
+  if (
+    last >= 0 &&
+    takesAway(words[last]!) &&
+    between.length <= 4 &&
+    !between.some((word) => /^(?:for|of|across|in|on|with|to|at|from|among|and)$/.test(word))
+  ) {
+    return true;
+  }
+  const following = after.split(
+    /[,;(]|\b(?:and|with|for|to|by|in|on|at|while|from|of|after|before|during|without|using)\b/,
+  )[0]!;
+  return wordsOf(following).slice(0, 4).some(takesAway);
+}
 
 // a resume rarely boasts of these, and they are the opposite of an improvement
 const WORSE = /^ ?(?:slower|worse|costlier|pricier)\b/;
@@ -268,7 +295,7 @@ const GENERIC = new Set(
 // a word of change says that something changed, not what
 const changes = (word: string) => UP.test(word) || DOWN.test(word) || CHANGE.test(word);
 
-type Backed = { spans: Span[]; metric: Metric; about: Text };
+type Backed = { spans: Span[]; metric: Metric; about: Text; own: string };
 
 // What the metric measures, as stems. Numbers and units would match the amount itself.
 function subjectOf({ metric, about }: Backed): Set<string> {
@@ -336,17 +363,22 @@ function saysSame(
     : (earlier.at(-1) ?? plainly(after).map(wayOf).find(Boolean));
 
   if (metric.direction === 'absolute') {
-    const changeWord = plainly(before).findLast((word) => UP.test(word) || DOWN.test(word));
-    const sinceChange =
-      changeWord === undefined ? '' : before.slice(before.lastIndexOf(changeWord));
+    const words = plainly(before);
+    const last = words.findLastIndex((word) => UP.test(word) || takesAway(word));
     const claimsChange =
       amount.sign !== null ||
       amount.direction !== null ||
       BY.test(before) ||
       COMPARED.test(after) ||
+      // unless the fact itself speaks of what was taken away: "300 manual steps removed"
+      (!LEVEL.test(before) && !wordsOf(backed.own).some(takesAway) && isTakenAway(before, after)) ||
+      // "increased uptime 99.9%"
       ((amount.unit === 'percent' || amount.unit === 'times') &&
-        changeWord !== undefined &&
-        !/\b(?:to|at|of|with|from|reach\w*|hit\w*|attain\w*)\b/.test(sinceChange));
+        last >= 0 &&
+        UP.test(words[last]!) &&
+        !words
+          .slice(last + 1)
+          .some((word) => /^(?:to|at|of|with|from|reach\w*|hit\w*)$/.test(word)));
     return !claimsChange;
   }
   // "achieved 30% coverage" states a level, and the metric is a change
@@ -373,26 +405,26 @@ function isDuring(
 ): boolean {
   const wholeYear = date.to - date.from >= 11;
   return facts.some(({ payload }) => {
-    const ranges: [string | null, string | null][] =
-      payload.kind === 'certification'
-        ? [
-            [payload.issued, payload.issued],
-            [payload.expires, payload.expires],
-          ]
-        : 'period' in payload && payload.period
-          ? [[payload.period.start, payload.period.end]]
-          : [];
-    return ranges.some(([first, last]) => {
-      const start = first ?? (last === 'present' ? null : last);
-      // without an end, only the start is known
-      const end = last ?? first;
-      if (start === null || end === null || (date.ongoing && last !== 'present')) {
-        return false;
-      }
-      const from = monthOf(start, wholeYear ? 1 : 12);
-      const to = Math.min(end === 'present' ? today : monthOf(end, wholeYear ? 12 : 1), today);
-      return from <= to && date.from <= to && date.to >= from;
-    });
+    // a certificate holds from its issue to its expiry, and that may lie ahead
+    const certificate = payload.kind === 'certification';
+    const period = certificate
+      ? { start: payload.issued, end: payload.expires }
+      : 'period' in payload
+        ? payload.period
+        : null;
+    const first = period?.start ?? null;
+    const last = period?.end ?? null;
+    const start = first ?? (last === 'present' ? null : last);
+    // without an end, only the start is known
+    const end = last ?? first;
+    // a certificate that is evidence still holds
+    if (start === null || end === null || (date.ongoing && !certificate && last !== 'present')) {
+      return false;
+    }
+    const from = monthOf(start, wholeYear ? 1 : 12);
+    const written = end === 'present' ? today : monthOf(end, wholeYear ? 12 : 1);
+    const to = certificate ? written : Math.min(written, today);
+    return from <= to && date.from <= to && date.to >= from;
   });
 }
 
@@ -417,18 +449,73 @@ function isUnbroken(
   return true;
 }
 
-// Whether the dated facts hold every month of "the past 3 years"
-function isRecent(amount: Amount, facts: readonly ApprovedFact[], today: number): boolean {
-  const months = amount.value * (amount.unit === 'year' ? 12 : 1);
-  if (!(months <= 1200)) {
-    return false;
+// words that say nothing about what the experience is in
+const QUALIFIERS = new Set(
+  'professional work industry hands-on relevant combined total and or'.split(' '),
+);
+const WORD = /[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*/gu;
+
+// The skills of "8 years of Go experience" or "8 years of experience with Go", or null when the number states
+// no length of experience that can be checked: then it needs a metric like any other number
+function experienceIn(
+  { text, lower }: Text,
+  amount: Amount,
+  groups: ReadonlyMap<string, ReadonlySet<string>>,
+): string[] | null {
+  if (amount.unit !== 'year' && amount.unit !== 'month') {
+    return null;
   }
-  for (let month = today; month > today - months; month -= 1) {
-    if (!isDuring({ from: month, to: month }, facts, today)) {
-      return false;
+  const found = /^'? ?(?:of )?((?:[^.;:!?()\s]+ ){0,8}?)experience\b/.exec(
+    lower.slice(amount.end, amount.end + 120),
+  );
+  const before = lower.slice(Math.max(0, amount.start - 40), amount.start);
+  // "the past 3 years" says when, and not only how long
+  if (!found || /\b(?:past|last) (?:(?:over|about|nearly|almost) )?$/.test(before)) {
+    return null;
+  }
+  const skills = new Set<string>();
+  // a part of the text with its skills taken out, and noted
+  const rest = (from: number, to: number) => {
+    const part = { text: text.slice(from, to), lower: lower.slice(from, to) };
+    let left = part.lower;
+    for (const [key, names] of groups) {
+      for (const { start, end } of [...names].flatMap((name) => skillSpans(part, name))) {
+        skills.add(key);
+        left = left.slice(0, start) + '|'.repeat(end - start) + left.slice(end);
+      }
+    }
+    return left;
+  };
+  const known = (words: string) => (words.match(WORD) ?? []).every((word) => QUALIFIERS.has(word));
+
+  const end = amount.end + found[0].length;
+  if (!known(rest(end - 'experience'.length - found[1]!.length, end - 'experience'.length))) {
+    return null;
+  }
+  const following = /^[^,.;:!?()]*/.exec(lower.slice(end, end + 100))![0];
+  if (!/^ (?:with|in|using|of) /.test(following)) {
+    // "building Go services", "as a Go developer"
+    rest(end, end + following.length);
+    return [...skills];
+  }
+  const listed = rest(end, end + /^[^.;:!?()]*/.exec(lower.slice(end, end + 100))![0].length);
+  // what follows "with" is a list of skills, which ends at "in production" or "building"
+  const items = listed.replace(/^ (?:with|in|using|of) /, '').split(/(,| and | or |&|\/)/);
+  for (let index = 0; index < items.length; index += 2) {
+    const item = items[index]!.trim();
+    const skill = /^\|+(?: \|+)*/.exec(item)?.[0];
+    const next = item.slice(skill?.length ?? 0).trim();
+    if (skill === undefined) {
+      // a word that can't be checked, or the next part of the sentence
+      return index > 0 && /^\w+(?:ing|ed)\b/.test(item) ? [...skills] : null;
+    }
+    if (next !== '') {
+      return /^(?:in|for|at|on|across|as|to|from|within|since|\w+ing)\b/.test(next)
+        ? [...skills]
+        : null;
     }
   }
-  return true;
+  return [...skills];
 }
 
 // after "to" and "helped", the base form is the verb
@@ -498,7 +585,12 @@ export function checkUnit(
       const why = metric ? 'is not in the text' : 'has no metric in the supporting facts';
       results.push(problem('evidence_invalid', quote, `The number "${quote}" ${why}.`));
     } else {
-      backed.push({ spans, metric, about: read(metric.subject ?? fact.payload.text) });
+      backed.push({
+        spans,
+        metric,
+        about: read(metric.subject ?? fact.payload.text),
+        own: lowered(tidy(`${metric.subject ?? ''}; ${fact.payload.text}`)),
+      });
     }
   }
 
@@ -550,7 +642,15 @@ export function checkUnit(
   );
   const counted = amounts.filter(({ date }) => !date);
   const clauseOf = clausesOf(lower);
-  const months = monthsBackedBy(facts, new Set(evidence.keys()), now).professional;
+  // the professional months of the evidence, for a skill only of the facts that name it
+  const hasExperience = (amount: Amount, skillsAsked: string[]) => {
+    const needed = amount.value * (amount.unit === 'year' ? 12 : 1);
+    const asked = skillsAsked.map((skill) => backingSkill(facts, skill, skills));
+    return (asked.length > 0 ? asked : [new Set(evidence.keys())]).every((revisions) => {
+      const cited = new Set([...revisions].filter((id) => evidence.has(id)));
+      return monthsBackedBy(facts, cited, now).professional >= needed;
+    });
+  };
 
   // where each ref's quote covers a number
   const covering = amounts.map((): Backed[] => []);
@@ -580,11 +680,8 @@ export function checkUnit(
     const previous = counted[order - 1];
     const next = counted[order + 1];
     order += 1;
-    if (
-      amount.experience &&
-      months >= amount.value * (amount.unit === 'year' ? 12 : 1) &&
-      (!amount.recent || isRecent(amount, dated, today))
-    ) {
+    const experience = experienceIn(source, amount, groups);
+    if (experience && hasExperience(amount, experience)) {
       return;
     }
     const refs = covering[index]!;

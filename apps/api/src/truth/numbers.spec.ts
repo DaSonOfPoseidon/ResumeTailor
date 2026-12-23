@@ -1,15 +1,8 @@
 import type { Metric } from '@resumetailor/shared';
 import { type Amount, findAmounts, matchesMetric } from './numbers.js';
 
-const show = ({ value, unit, direction, date, experience }: Amount) =>
-  [
-    date ? 'date' : String(value),
-    unit ?? '',
-    direction === null ? '' : direction,
-    experience ? 'experience' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+const show = ({ value, unit, direction, date }: Amount) =>
+  [date ? 'date' : String(value), unit ?? '', direction ?? ''].filter(Boolean).join(' ');
 const found = (text: string, names: string[] = [], texts: string[] = []) =>
   findAmounts(text, names, texts).map(show);
 
@@ -63,6 +56,14 @@ describe('findAmounts', () => {
     ['Grew by an order of magnitude', ['10 times']],
     ['Automated half of the checks', ['50 percent']],
     ['Automated one third of the checks', ['NaN']],
+    ['Cut it by one-third', ['NaN']],
+    ['Cut it by two thirds', ['NaN']],
+    ['Two-thirds of the checks', ['NaN']],
+    ['Cut it to a quarter', ['NaN']],
+    ['Cut it by a third', ['NaN']],
+    ['A third of the checks', ['NaN']],
+    ['Cut it to zero', ['0']],
+    ['Kept errors at zero', ['0']],
     ['Answered within one second', ['1 s']],
     ['Cut it to one hour', ['1 h']],
     ['Grew one percent', ['1 percent']],
@@ -95,6 +96,9 @@ describe('findAmounts', () => {
     'Improved the onboarding flow',
     'Added a double-check and a double opt-in to one-click checkout',
     'Served requests all day, a day at a time',
+    'Built a third-party tool for a quarter-end close and added a third party',
+    'Moved to zero-downtime deploys and adopted zero trust',
+    'Grew it from zero',
   ])('takes nothing from %j', (text) => {
     expect(found(text)).toEqual([]);
   });
@@ -160,30 +164,6 @@ describe('findAmounts', () => {
     'Saved $2000',
   ])('does not take a count for a year in %j', (text) => {
     expect(findAmounts(text, []).map(({ date }) => date)).toEqual([null]);
-  });
-
-  it.each([
-    '8 years of experience',
-    '8+ years of Go experience',
-    "8 years' experience",
-    'eight years building services',
-    'Ran the platform for 3 years',
-    '8 years in payments',
-    'over 18 months as a lead',
-  ])('reads a length of experience in %j', (text) => {
-    expect(findAmounts(text, []).map(({ experience }) => experience)).toEqual([true]);
-  });
-
-  it.each([
-    'Cut onboarding by 2 months',
-    'Delivered it in 2 months',
-    'Saved 6 months of manual work',
-    'Delivered 3 months early',
-    'Reduced the cycle to 2 months',
-    'Shipped it 6 months in advance',
-    'Gained 3 months with automation',
-  ])('does not take a saving for experience in %j', (text) => {
-    expect(findAmounts(text, []).map(({ experience }) => experience)).toEqual([false]);
   });
 
   it('runs in linear time on hostile text', () => {

@@ -160,6 +160,9 @@ describe('number_unreferenced', () => {
     'Halved page load latency',
     'Served thousands of users',
     'Cut page load latency by a third',
+    'Cut page load latency by one-third',
+    'Cut page load latency by two thirds',
+    'Cut page load latency to zero',
     'A decade of building pages',
     'Decades of building pages',
     'Migrated the 2024 legacy servers',
@@ -187,9 +190,9 @@ describe('number_unreferenced', () => {
     'Ran the editor 2019-2021',
     'Ran the editor since 2019',
     '8 years of experience',
-    'Built editors for over 8 years',
     'Wrote one of the first editors',
     'Watched p95 and p99 in 1:1 reviews',
+    'Shipped zero-downtime deploys with a third-party tool',
   ])('takes a date or a length of time that the evidence has: %j', (text) => {
     expect(codes(text)).toEqual([]);
   });
@@ -201,6 +204,10 @@ describe('number_unreferenced', () => {
     'Ran the editor 2016-2021',
     '9 years of experience',
     'Cut review time by 2 months',
+    'Built editors for over 8 years',
+    'Worked on a 5-year contract',
+    'Retained audit logs for 7 years',
+    'Signed the client for 5 years',
     'Eliminated 2 months of manual testing',
     'Trimmed 2 months in lead time',
     'Slashed 2 months with automation',
@@ -259,38 +266,6 @@ describe('number_unreferenced', () => {
     );
   });
 
-  it('takes "the last 2 years" only from work that goes on', () => {
-    const ran = did('Ran the editor', [], [], otherJob);
-    const at = (text: string) => codes(text, [], [ran], [there, ran]);
-    expect(at('Ran the editor for the last 2 years')).toEqual(['number_unreferenced']);
-    expect(at('2 years of experience in the past 2 years')).toContain('number_unreferenced');
-    expect(codes('Ran the editor for the past 2 years')).toEqual([]);
-  });
-
-  it('takes a range only where the dates have no gap', () => {
-    const ran = did('Ran the editor', [], [], otherJob);
-    const late = did('Built the editor');
-    const at = (when: string) =>
-      codes(`Ran the editor ${when}`, [], [ran, late], [there, here, ran, late]);
-    for (const when of ['2012-2019', 'from 2012 to 2019', '2012 through 2019']) {
-      expect(at(when), when).toEqual(['number_unreferenced']);
-    }
-    expect(at('from 2012 to 2015')).toEqual([]);
-    expect(at('in 2012 and 2019')).toEqual([]);
-    expect(codes('Ran the editor 2019-2024')).toEqual([]);
-  });
-
-  it('counts "the past 5 years" inside those years only', () => {
-    const fresh = employment(job, 'Example Works', null, '2026-11', 'present');
-    const ran = did('Ran the editor', [], [], otherJob);
-    const now = did('Built the editor');
-    const all = [there, fresh, ran, now];
-    const at = (text: string) => codes(text, [], [ran, now], all);
-    expect(at('3 years of experience in the past 3 years')).toContain('number_unreferenced');
-    expect(at('Built editors for the last 3 years')).toEqual(['number_unreferenced']);
-    expect(codes('Built editors for the last 7 years')).toEqual([]);
-  });
-
   it('knows nothing of a time that the fact does not state', () => {
     const vague = employment(otherJob, 'Northwind Labs', null, '2012', null);
     const old = did('Ran the editor', [], [], otherJob);
@@ -299,6 +274,61 @@ describe('number_unreferenced', () => {
     expect(at('Ran the editor in 2013')).toEqual(['number_unreferenced']);
     expect(at('Ran the editor since 2012')).toEqual(['number_unreferenced']);
     expect(at('Ran the editor for 2 years')).toEqual(['number_unreferenced']);
+  });
+
+  it.each([
+    "8+ years' professional experience",
+    'Over 8 years of hands-on industry experience',
+    '8 years of TypeScript experience',
+    '8 years of experience with TypeScript',
+    '8 years of experience with TypeScript at Example Works',
+    'Engineer with 8 years of experience building editors',
+  ])('takes a length of experience that the dates show: %j', (text) => {
+    expect(codes(text)).toEqual([]);
+  });
+
+  it.each([
+    '8 years of payments experience',
+    '8 years of experience in payments',
+    '8 years of experience with TypeScript and payments',
+    'Over the past 3 years of experience',
+  ])('cannot check an experience in something it does not know: %j', (text) => {
+    expect(codes(text)).toEqual(['number_unreferenced']);
+  });
+
+  it.each([
+    '8 years of Kubernetes experience',
+    '8 years of experience with Kubernetes',
+    '8 years of TypeScript and Kubernetes experience',
+    '8 years of experience building Kubernetes tools',
+  ])('counts only the facts that name the skill: %j', (text) => {
+    const recent = fact(job, {
+      kind: 'accomplishment',
+      schemaVersion: 1,
+      text: 'Ran the Kubernetes clusters',
+      skills: ['K8s'],
+      period: { start: '2026-01', end: 'present' },
+      metrics: [],
+    });
+    const all = [...facts, recent];
+    const at = (claim: string) => codes(claim, [], [work, recent], all);
+    expect(at(text)).toEqual(['number_unreferenced']);
+    expect(at('8 years of experience')).toEqual([]);
+    expect(at('11 months of Kubernetes experience')).toEqual([]);
+  });
+
+  it('takes a certificate to hold from its issue to its expiry', () => {
+    const held = certification('Certified Cloud Practitioner', '2024-01', '2027-01');
+    const at = (text: string, cert = held) => codes(text, [], [cert], [cert]);
+    for (const text of ['valid until 2027', '2024-2027', 'since 2024', 'held in 2025']) {
+      expect(at(`Certified Cloud Practitioner, ${text}`), text).toEqual([]);
+    }
+    expect(at('Certified Cloud Practitioner, valid until 2028')).toEqual(['number_unreferenced']);
+    const open = certification('Certified Cloud Practitioner', '2024-01', null);
+    expect(at('Certified Cloud Practitioner, 2024', open)).toEqual([]);
+    expect(at('Certified Cloud Practitioner, valid until 2027', open)).toEqual([
+      'number_unreferenced',
+    ]);
   });
 
   it('keeps to the dates of an accomplishment that has its own', () => {
@@ -350,6 +380,9 @@ describe('metric_mismatch', () => {
     ['Built pages used by 1,200 active users', users, '1,200'],
     ['Made page load latency 30% lower', latency, '30%'],
     ['Page load latency: down 30%', latency, '30%'],
+    ['Cut hosting costs for 1,200 active users', users, '1,200'],
+    ['Cut the number of active users to 1,200', users, '1,200'],
+    ['Reduced load on 1,200 active users', users, '1,200'],
     ['Improved page load latency by 30%', latency, '30%'],
   ])('passes %j', (text, of, quote) => {
     expect(check(text, [[quote, of]])).toEqual([]);
@@ -372,7 +405,11 @@ describe('metric_mismatch', () => {
     ['Served 1,200 servers', users, '1,200'],
     ['Served $1,200 active users', users, '$1,200'],
     ['Saved $1.2M in hosting cost', saved, '$1.2M'],
-    ['Added 1,200 active users', users, '1,200'],
+    ['Cut 1,200 active users', users, '1,200'],
+    ['Eliminated 1,200 active users', users, '1,200'],
+    ['Removed all 1,200 active users', users, '1,200'],
+    ['1,200 active users removed', users, '1,200'],
+    ['Reduced uptime 99.9%', uptime, '99.9%'],
     // a level, and the metric is a change
     ['Achieved 30% request throughput', throughput, '30%'],
     ['Request throughput of 30%', throughput, '30%'],
@@ -389,6 +426,17 @@ describe('metric_mismatch', () => {
     expect(at('Served half a million active users', 'half a million', served)).toEqual([]);
     expect(at('Served half a million active users', 'half a million', many)).toEqual(mismatch);
     expect(at('Served a quarter of a million active users', 'a million', many)).toEqual(mismatch);
+  });
+
+  it('takes a level that was reached by removing, and counts of what was added', () => {
+    const removed = metric(300, null, 'absolute', 'manual steps');
+    const tests = metric(40, null, 'absolute', 'tests');
+    const own = did('Removed 300 manual steps and wrote tests', [removed, tests]);
+    const at = (text: string, quote: string, of: Metric) =>
+      codes(text, [[quote, of, own]], [own], [...facts, own]);
+    expect(at('300 manual steps removed', '300', removed)).toEqual([]);
+    expect(at('Removed 300 manual steps', '300', removed)).toEqual([]);
+    expect(at('Added 40 tests', '40', tests)).toEqual([]);
   });
 
   it('looks at each use of a number', () => {

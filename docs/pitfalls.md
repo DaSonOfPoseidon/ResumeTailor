@@ -193,3 +193,6 @@ new class.
 - **A claim recognised in one wording only.** "since 2019" was held to a job that goes on, but "since early 2019" and
   "2019 to present" were not, and "faster" passed where it meant the opposite. List the other ways to write a claim, and
   test each. Found by the gate on the code checks (`apps/api/src/truth/code-checks.ts`).
+- **A future date treated as impossible.** Every period was cut at today, as experience is, so the expiry that a
+  certificate states was reported as not covered by it. Cap what counts time served, not what a fact states. Found by
+  the gate on the code checks (`apps/api/src/truth/code-checks.ts`).
