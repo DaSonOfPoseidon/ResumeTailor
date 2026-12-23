@@ -1,0 +1,246 @@
+import type { Metric } from '@resumetailor/shared';
+import { type Amount, findAmounts, matchesMetric } from './numbers.js';
+
+const show = ({ value, unit, direction, date, experience }: Amount) =>
+  [
+    date ? 'date' : String(value),
+    unit ?? '',
+    direction === null ? '' : direction,
+    experience ? 'experience' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+const found = (text: string, known: string[] = []) => findAmounts(text, known).map(show);
+
+describe('findAmounts', () => {
+  it.each<[string, string[]]>([
+    ['', []],
+    ['   ', []],
+    ['Served 1,200 users', ['1200']],
+    ['Served 1.2k users', ['1200']],
+    ['Served 1.1k users', ['1100']],
+    ['Saved $1.2M a year', ['1200000 usd']],
+    ['Saved $1.2k', ['1200 usd']],
+    ['Saved USD 500', ['500 usd']],
+    ['Saved 500 dollars', ['500 usd']],
+    ['Raised £3 million', ['3000000 gbp']],
+    ['Handled 5 thousand requests', ['5000']],
+    ['Reached 2 billion rows', ['2000000000']],
+    ['Reached 5M users', ['5000000']],
+    ['Faster by 30%', ['30 percent']],
+    ['Faster by 30 percent', ['30 percent']],
+    ['Faster by 30 per cent', ['30 percent']],
+    ['Up 5 percentage points', ['5 points']],
+    ['Kept 99.9% uptime', ['99.9 percent']],
+    ['Changed it -5%', ['5 percent']],
+    ['10x faster', ['10 times']],
+    ['10× faster', ['10 times']],
+    ['x10 faster', ['10 times']],
+    ['5 times faster', ['5 times']],
+    ['a 3-fold gain', ['3 times']],
+    ['a tenfold gain', ['10 times']],
+    ['a two-fold gain', ['2 times']],
+    ['Doubled throughput', ['2 times increase']],
+    ['Tripled throughput', ['3 times increase']],
+    ['Quadrupled throughput', ['4 times increase']],
+    ['Halved the build time', ['50 percent decrease']],
+    ['Cut the bill in half', ['50 percent decrease']],
+    ['Ran it twice as fast', ['2 times']],
+    ['thirty percent less', ['30 percent']],
+    ['Led twenty-five people', ['25']],
+    ['one hundred and twenty tests', ['120']],
+    ['a dozen services', ['12']],
+    ['a hundred services', ['100']],
+    ['thousands of users', ['1000']],
+    ['tens of thousands of users', ['10000']],
+    ['double-digit growth', ['NaN']],
+    ['over 30% faster', ['30 percent']],
+    ['nearly 30% faster', ['30 percent']],
+    ['200+ tests', ['200']],
+    ['5-10% faster', ['5 percent', '10 percent']],
+    ['P95 of 200ms', ['95', '200 ms']],
+    ['from 3 weeks to 2 days', ['3 week', '2 day']],
+    ['Moved 10GB an hour', ['10 gb']],
+    ['the same 5 and 5 again', ['5', '5']],
+    ['Split\n30\n%', ['30 percent']],
+    ['Release 3.2.1 shipped', ['NaN']],
+    ['Kept 24/7 cover', ['NaN']],
+    ['Wrote Python 3 services', ['3']],
+  ])('reads %j', (text, expected) => {
+    expect(found(text)).toEqual(expected);
+  });
+
+  it.each([
+    'one of the first to use it',
+    'the 2nd and third releases, 1st place',
+    'Built 3rd-party integrations',
+    'Added two-factor sign-in to a three-tier B2B app with 3D views',
+    'Improved the onboarding flow',
+  ])('takes nothing from %j', (text) => {
+    expect(found(text)).toEqual([]);
+  });
+
+  it('leaves out digits inside a name that the evidence has', () => {
+    const known = [
+      'S3',
+      'Office 365',
+      'Wrote Python 3 services with 24/7 cover',
+      '7-Eleven',
+      'ISO 27001',
+    ];
+    const text = 'Moved S3, Office 365, Python 3, 7-Eleven and ISO 27001 work to 24/7 cover';
+    expect(found(text, known)).toEqual([]);
+    expect(found('Moved S3, EC2 and Office 365 work', ['Used s3'])).toEqual(['2', '365']);
+  });
+
+  it('does not take a count for a name', () => {
+    expect(found('Trained 3 people', ['Python 3'])).toEqual(['3']);
+    expect(found('Ran a 3-month pilot', ['Ran a 3-month pilot'])).toEqual(['3 month']);
+    expect(found('Grew revenue 30%', ['Grew revenue 30%'])).toEqual(['30 percent']);
+  });
+
+  it.each([
+    'Shipped it in 2021',
+    'Shipped it in March 2021',
+    'Shipped it on March 3, 2021',
+    'Shipped it in Q3 2021',
+    'Shipped it in 2021-03',
+    'Shipped it in 03/2021',
+    'Led the 2021 redesign',
+    'Won the award (2021)',
+  ])('reads a date in %j', (text) => {
+    expect(found(text)).toEqual(['date']);
+  });
+
+  it('reads both years of a range', () => {
+    expect(found('Ran it 2019-2021')).toEqual(['date', 'date']);
+    expect(found('Ran it from 2019 to 2021')).toEqual(['date', 'date']);
+    expect(found('Ran it between 2019 and 2021')).toEqual(['date', 'date']);
+  });
+
+  it('knows the months of a date', () => {
+    const months = (text: string) => findAmounts(text, []).map(({ date }) => date);
+    expect(months('in Q3 2021')).toEqual([{ from: 2021 * 12 + 6, to: 2021 * 12 + 8 }]);
+    expect(months('in March 2021')).toEqual([{ from: 2021 * 12 + 2, to: 2021 * 12 + 2 }]);
+    expect(months('in 2021')).toEqual([{ from: 2021 * 12, to: 2021 * 12 + 11 }]);
+    expect(months('since 2021')).toEqual([{ from: 2021 * 12, to: 2021 * 12 + 11, ongoing: true }]);
+  });
+
+  it.each([
+    'Served 2000 users',
+    'Grew it to 2000',
+    'Cut 2000 lines',
+    'resulting in 2000 new signups',
+    'Ran 2000+ jobs',
+    'Saved $2000',
+  ])('does not take a count for a year in %j', (text) => {
+    expect(findAmounts(text, []).map(({ date }) => date)).toEqual([null]);
+  });
+
+  it.each([
+    '8 years of experience',
+    '8+ years of Go experience',
+    "8 years' experience",
+    'eight years building services',
+    'Ran the platform for 3 years',
+    '8 years in payments',
+    'over 18 months as a lead',
+  ])('reads a length of experience in %j', (text) => {
+    expect(findAmounts(text, []).map(({ experience }) => experience)).toEqual([true]);
+  });
+
+  it.each([
+    'Cut onboarding by 2 months',
+    'Delivered it in 2 months',
+    'Saved 6 months of manual work',
+    'Delivered 3 months early',
+    'Reduced the cycle to 2 months',
+  ])('does not take a saving for experience in %j', (text) => {
+    expect(findAmounts(text, []).map(({ experience }) => experience)).toEqual([false]);
+  });
+
+  it('runs in linear time on hostile text', () => {
+    const size = 200_000;
+    const fill = (part: string) => part.repeat(Math.ceil(size / part.length)).slice(0, size);
+    for (const part of [
+      '1,',
+      '1 ',
+      '1-',
+      '1.',
+      '$',
+      ' ',
+      'two ',
+      'two-',
+      'and ',
+      'a ',
+      'in 2021 ',
+      '2019-',
+      'x1',
+      'S3 ',
+      'for 3 years ',
+    ]) {
+      const started = performance.now();
+      findAmounts(fill(part), ['S3']);
+      expect(performance.now() - started, JSON.stringify(part)).toBeLessThan(2000);
+    }
+    const huge = findAmounts(`Served ${'9'.repeat(size)} users`, []);
+    expect(huge.map(({ value }) => value)).toEqual([Infinity]);
+    expect(huge[0]!.text.length).toBeLessThanOrEqual(100);
+  });
+});
+
+describe('matchesMetric', () => {
+  const metric = (value: number, unit: string | null, direction = 'increase'): Metric => ({
+    id: '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a01',
+    value,
+    unit,
+    direction: direction as Metric['direction'],
+    subject: 'throughput',
+    period: null,
+    scope: null,
+  });
+  const matches = (text: string, of: Metric) => matchesMetric(findAmounts(text, [])[0]!, of);
+
+  it.each<[string, Metric]>([
+    ['30%', metric(30, '%')],
+    ['30 percent', metric(30, 'percent')],
+    ['1,200 users', metric(1200, 'users')],
+    ['1.2k users', metric(1200, 'users')],
+    ['1,200 users', metric(1.2, 'thousand users')],
+    ['1.1k', metric(1100, null)],
+    ['$1.2k', metric(1200, 'USD')],
+    ['$1.2M', metric(1.2, 'million USD')],
+    ['200ms', metric(200, 'milliseconds', 'absolute')],
+    ['2x', metric(2, 'x')],
+    ['doubled', metric(2, 'x')],
+    ['doubled', metric(100, '%')],
+    ['100%', metric(2, 'times')],
+    ['halved', metric(50, '%', 'decrease')],
+    ['halved', metric(2, 'x', 'decrease')],
+    ['-5%', metric(5, '%', 'decrease')],
+    ['-5%', metric(-5, '%', 'absolute')],
+    ['thousands of users', metric(5000, 'users')],
+  ])('takes %j for its metric', (text, of) => {
+    expect(matches(text, of)).toBe(true);
+  });
+
+  it.each<[string, Metric]>([
+    ['40%', metric(20, '%')],
+    ['30%', metric(30, null)],
+    ['30%', metric(30, 'USD')],
+    ['30', metric(30, '%')],
+    ['30 users', metric(30, '%')],
+    ['$30', metric(30, 'EUR')],
+    ['200ms', metric(200, 's')],
+    ['200', metric(200, 'ms')],
+    ['doubled', metric(100, '%', 'decrease')],
+    ['halved', metric(50, '%')],
+    ['+30%', metric(30, '%', 'decrease')],
+    ['-30%', metric(30, '%')],
+    ['-5%', metric(5, '%', 'absolute')],
+    ['thousands of users', metric(1500, 'users')],
+    ['9'.repeat(400), metric(1, null)],
+  ])('refuses %j', (text, of) => {
+    expect(matches(text, of)).toBe(false);
+  });
+});
