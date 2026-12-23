@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   ConflictException,
   Inject,
@@ -7,14 +7,17 @@ import {
   type OnModuleInit,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import type {
-  ConfirmedContact,
-  FactPayload,
-  FactSource,
-  OpenImportsResponse,
-  UploadResponse,
+import {
+  AccomplishmentFields,
+  type ConfirmedContact,
+  type FactPayload,
+  type FactSource,
+  type OpenImportsResponse,
+  Period,
+  type UploadResponse,
 } from '@resumetailor/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
 import { profile } from '../db/schema/facts.js';
 import { storedFile } from '../db/schema/files.js';
@@ -28,6 +31,7 @@ import { LlmService } from '../llm/llm.module.js';
 import { orNull } from '../llm/tasks/fields.js';
 import { type ImportedResume, importResumeTask } from '../llm/tasks/import-resume.js';
 import { detectContact } from './contact-block.js';
+import { resultOf } from './stated-result.js';
 import { extractText, MIME, UnreadableFileError } from './upload.js';
 
 const WORKFLOW = 'import';
@@ -40,20 +44,32 @@ const periodOf = ({ start, end }: { start: string; end: string }) => ({
   end: orNull(end),
 });
 
-const accomplishmentFact = ({ metrics, period, ...fields }: Accomplishment): FactPayload => ({
-  kind: 'accomplishment',
-  schemaVersion: 1,
-  ...fields,
-  period: period.start === '' && period.end === '' ? null : periodOf(period),
-  metrics: metrics.map((metric) => ({
-    ...metric,
-    id: randomUUID(),
-    unit: orNull(metric.unit),
-    subject: orNull(metric.subject),
-    period: orNull(metric.period),
-    scope: orNull(metric.scope),
-  })),
-});
+// a part that doesn't fit its field, an empty one included, is left for the user
+const partOf = (field: z.ZodType<string | null>, stated: string) =>
+  field.safeParse(stated).data ?? null;
+
+const accomplishmentFact = (accomplishment: Accomplishment): FactPayload => {
+  const { text, action, object, method, context, skills, period, results } = accomplishment;
+  const dates =
+    period.start === '' && period.end === '' ? undefined : Period.safeParse(periodOf(period)).data;
+  return {
+    kind: 'accomplishment',
+    schemaVersion: 1,
+    text,
+    use: 'free',
+    action: partOf(AccomplishmentFields.shape.action, action),
+    object: partOf(AccomplishmentFields.shape.object, object),
+    method: partOf(AccomplishmentFields.shape.method, method),
+    context: partOf(AccomplishmentFields.shape.context, context),
+    skills,
+    // dates that can't be read are left out, and the line still states them
+    period: dates ?? null,
+    metrics: results
+      .map((result) => resultOf(result, text))
+      .filter((metric) => metric !== null)
+      .slice(0, 20),
+  };
+};
 
 // Reads an uploaded resume, and turns it into pending facts once the user confirmed their contact details
 @Injectable()

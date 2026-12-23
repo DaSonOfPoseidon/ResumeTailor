@@ -39,7 +39,7 @@ const lines = (items: readonly object[]) =>
 // Compares the approved facts with the requirements. Code checks the evidence, and counts years itself.
 export const fitAssessmentTask = defineTask<FitInput, typeof schema>({
   name: 'fit_assessment',
-  promptVersion: 1,
+  promptVersion: 2,
   schemaVersion: 1,
   schema,
   system: `You compare an applicant's facts with the requirements of a job. You only point out what the facts show.

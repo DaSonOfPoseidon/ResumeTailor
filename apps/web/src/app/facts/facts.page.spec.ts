@@ -5,21 +5,28 @@ import { provideRouter } from '@angular/router';
 import type { FactPayload, FactResponse, FactRevisionResponse } from '@resumetailor/shared';
 import { FactsPage } from './facts.page';
 
+type Accomplishment = Extract<FactPayload, { kind: 'accomplishment' }>;
+
 const result = (text: string): FactPayload => ({
   kind: 'accomplishment',
   schemaVersion: 1,
   text,
+  use: 'free',
+  action: 'cut',
+  object: 'page load time',
+  method: null,
+  context: null,
   skills: ['TypeScript'],
   period: null,
   metrics: [
     {
+      type: 'change',
       id: '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a01',
-      value: 30,
+      by: 30,
       unit: '%',
       direction: 'decrease',
       subject: 'page load time',
       period: null,
-      scope: null,
     },
   ],
 });
@@ -92,7 +99,8 @@ describe('FactsPage', () => {
       '1 in use, 1 waiting for you',
     );
     expect(root.querySelector('h2')!.textContent).toBe('Example Works');
-    expect(root.textContent).toContain('30% decrease in page load time');
+    expect(root.textContent).toContain('Result: reduced page load time by 30%');
+    expect(root.textContent).toContain('What you did: cut');
   });
 
   it('approves the version that is shown, and loads the result', async () => {
@@ -129,6 +137,90 @@ describe('FactsPage', () => {
     expect(root.querySelector('[role="alert"]')!.textContent).toContain('changed since');
   });
 
+  const lacking = (id: string, revisionId: string) => {
+    const made = revision(revisionId, 'Unsplit line', 'pending');
+    return factOf(id, {
+      ...made,
+      payload: { ...(made.payload as Accomplishment), action: null, object: null },
+    });
+  };
+
+  it('says what a waiting fact lacks, and leaves it out of "Approve all"', async () => {
+    const { http, click, root, fixture, answer } = await render([
+      factOf('a', revision('r1', 'One', 'pending')),
+      factOf('b', revision('r2', 'Two', 'pending')),
+      lacking('c', 'r3'),
+    ]);
+    const notes = Array.from(root.querySelectorAll('[data-test="fact"]'), (row) =>
+      row.querySelector('[data-test="missing"]')?.textContent?.trim(),
+    );
+    expect(notes).toEqual([
+      undefined,
+      undefined,
+      'To approve this, fill in “What you did (verb)” and “What it was”, or mark it “Quote only”.',
+    ]);
+    expect(root.querySelector('[data-test="approve-all"]')!.textContent).toContain('Approve all 2');
+    await click('approve-all');
+    http.expectOne('/api/facts/revisions/r1/decision').flush(null);
+    await settle(fixture);
+    http.expectOne('/api/facts/revisions/r2/decision').flush(null);
+    await settle(fixture);
+    http.expectNone('/api/facts/revisions/r3/decision');
+    await answer();
+  });
+
+  it('shows why the server refused to approve a fact that lacks parts', async () => {
+    const { http, click, root, fixture, answer } = await render([lacking('c', 'r3')]);
+    await click('approve');
+    const message = 'To approve this, fill in “What it was”, or mark it “Quote only”.';
+    http
+      .expectOne('/api/facts/revisions/r3/decision')
+      .flush({ message }, { status: 422, statusText: 'Unprocessable Entity' });
+    await settle(fixture);
+    await answer();
+    expect(root.querySelector('[role="alert"]')!.textContent).toContain('What it was');
+  });
+
+  it('notes each number that no result holds beside a free fact that waits', async () => {
+    const line = 'Led 12 engineers and cut p95 by 30%';
+    const waiting = revision('r1', line, 'pending');
+    const approved = revision('r2', line, 'approved');
+    const quoted = revision('r3', line, 'pending');
+    const { root } = await render([
+      factOf('a', waiting),
+      factOf('b', approved, approved),
+      factOf('c', {
+        ...quoted,
+        payload: { ...(quoted.payload as Accomplishment), use: 'quote_only' },
+      }),
+    ]);
+    const notes = Array.from(root.querySelectorAll('[data-test="fact"]'), (row) =>
+      Array.from(row.querySelectorAll('[data-test="uncovered"]'), (note) =>
+        note.textContent!.trim(),
+      ),
+    );
+    expect(notes).toEqual([
+      [
+        "“12”: This number can't be used until you add it as a result.",
+        "“p95”: This number can't be used until you add it as a result.",
+      ],
+      [],
+      [],
+    ]);
+  });
+
+  it('marks a line that is only quoted', async () => {
+    const made = revision('r1', 'Head of a new team', 'pending');
+    const { root } = await render([
+      factOf('f', {
+        ...made,
+        payload: { ...(made.payload as Accomplishment), use: 'quote_only', action: null },
+      }),
+    ]);
+    expect(root.textContent).toContain('Quote only');
+    expect(root.querySelector('[data-test="missing"]')).toBeNull();
+  });
+
   it('sends an edit with its numbers as fields, and keeps the form open when it is refused', async () => {
     const { http, click, root, fixture, answer } = await render([
       factOf('f', revision('r1', 'Text', 'pending')),
@@ -146,12 +238,12 @@ describe('FactsPage', () => {
       await settle(fixture);
     };
     type('text', 'Better text');
-    type('value', 'thirty');
+    type('by', 'thirty');
     await save();
-    expect(root.querySelector('[role="alert"]')!.textContent).toContain('as a number');
+    expect(root.querySelector('[role="alert"]')!.textContent).toContain('enter a number');
 
-    type('value', '35.5');
-    type('scope', 'the store');
+    type('by', '35.5');
+    type('context', 'the store');
     type('skills', 'TypeScript\n\nHazard analysis (HAZOP, FMEA)');
     await save();
     const refused = http.expectOne('/api/facts/f/revisions');
@@ -161,13 +253,14 @@ describe('FactsPage', () => {
       payload: {
         ...payload,
         skills: ['TypeScript', 'Hazard analysis (HAZOP, FMEA)'],
-        metrics: [{ ...payload.metrics[0], value: 35.5, scope: 'the store' }],
+        context: 'the store',
+        metrics: [{ ...payload.metrics[0], by: 35.5 }],
       },
     });
     refused.flush({ message: 'Too long' }, { status: 400, statusText: 'Bad Request' });
     await settle(fixture);
     expect(root.querySelector('[role="alert"]')!.textContent).toContain('Too long');
-    expect([field('text').value, field('value').value]).toEqual(['Better text', '35.5']);
+    expect([field('text').value, field('by').value]).toEqual(['Better text', '35.5']);
 
     await save();
     http.expectOne('/api/facts/f/revisions').flush({ revisionId: 'r2' });
@@ -183,7 +276,7 @@ describe('FactsPage', () => {
     ];
     const { http, click, root, fixture, answer } = await render(facts());
     await click('edit');
-    const value = () => root.querySelector<HTMLInputElement>('[name="value"]')!;
+    const value = () => root.querySelector<HTMLInputElement>('[name="by"]')!;
     value().value = '77';
     value().dispatchEvent(new Event('input', { bubbles: true }));
     await settle(fixture);
@@ -208,6 +301,7 @@ describe('FactsPage', () => {
       await settle(fixture);
     };
     text().value = 'Mine';
+    text().dispatchEvent(new Event('input', { bubbles: true }));
     await save();
     http
       .expectOne('/api/facts/f/revisions')
@@ -234,7 +328,9 @@ describe('FactsPage', () => {
       factOf('f', current, current),
     ]);
     await click('edit');
-    root.querySelector<HTMLTextAreaElement>('[name="text"]')!.value = 'Mine';
+    const box = root.querySelector<HTMLTextAreaElement>('[name="text"]')!;
+    box.value = 'Mine';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
     const save = async () => {
       root
         .querySelector('form')!
@@ -313,7 +409,9 @@ describe('FactsPage', () => {
       factOf('f', revision('r1', 'Text', 'pending')),
     ]);
     await click('edit');
-    root.querySelector<HTMLTextAreaElement>('[name="text"]')!.value = 'Mine';
+    const box = root.querySelector<HTMLTextAreaElement>('[name="text"]')!;
+    box.value = 'Mine';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
     root
       .querySelector('form')!
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));

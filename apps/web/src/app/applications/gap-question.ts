@@ -49,7 +49,19 @@ function starter(kind: AnswerKind): FactPayload {
     case 'certification':
       return { kind, schemaVersion, name: '', issuer: null, issued: null, expires: null };
     case 'accomplishment':
-      return { kind, schemaVersion, text: '', skills: [], period: null, metrics: [] };
+      return {
+        kind,
+        schemaVersion,
+        text: '',
+        use: 'free',
+        action: null,
+        object: null,
+        method: null,
+        context: null,
+        skills: [],
+        period: null,
+        metrics: [],
+      };
     case 'skill_claim':
       return { kind, schemaVersion, skill: '', detail: null };
   }

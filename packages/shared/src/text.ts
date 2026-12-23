@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 
 // Postgres can't store NUL or an unpaired surrogate, and one line of text needs no control character
 export const line = (max: number) =>

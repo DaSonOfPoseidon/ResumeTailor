@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 
 export const BackupRunDetails = z.object({
   file: z.string().optional(),
