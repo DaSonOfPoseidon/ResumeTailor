@@ -1,22 +1,45 @@
 import { z } from 'zod';
-import { ConfirmedContact, FactPayload, PartialDate, Period } from './facts.js';
+import {
+  ConfirmedContact,
+  FactPayload,
+  Metric,
+  missingParts,
+  PartialDate,
+  Period,
+} from './facts.js';
 
-const metric = (id: string) => ({
+const id = '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a01';
+const change = {
+  type: 'change',
   id,
-  value: 30,
-  unit: '%',
   direction: 'decrease',
   subject: 'page load time',
+  by: 30,
+  unit: '%',
   period: null,
-  scope: null,
-});
+};
+const fromTo = {
+  type: 'from_to',
+  id,
+  subject: 'build time',
+  from: 40,
+  to: 5,
+  unit: 'min',
+  period: null,
+};
+const count = { type: 'count', id, lead: 'serving', value: 1200, what: 'users', period: null };
 const accomplishment = {
   kind: 'accomplishment',
   schemaVersion: 1,
   text: 'Cut page load time by 30%',
+  use: 'free',
+  action: 'cut',
+  object: 'page load time',
+  method: null,
+  context: null,
   skills: ['TypeScript'],
   period: null,
-  metrics: [metric('3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a01')],
+  metrics: [change],
 };
 
 describe('dates', () => {
@@ -50,13 +73,110 @@ describe('FactPayload', () => {
   });
 
   it('refuses two metrics with one id', () => {
-    const [only] = accomplishment.metrics;
-    expect(FactPayload.safeParse({ ...accomplishment, metrics: [only, only] }).success).toBe(false);
+    const metrics = [change, { ...count, id }];
+    expect(FactPayload.safeParse({ ...accomplishment, metrics }).success).toBe(false);
+  });
+
+  it('keeps the parts of an accomplishment, each on one line and within its length', () => {
+    expect(
+      FactPayload.parse({ ...accomplishment, method: '  by adding\n a cache ' }),
+    ).toMatchObject({
+      method: 'by adding a cache',
+    });
+    for (const [part, max] of [
+      ['action', 60],
+      ['object', 200],
+      ['method', 300],
+      ['context', 200],
+    ] as const) {
+      const accepts = (value: unknown) =>
+        FactPayload.safeParse({ ...accomplishment, [part]: value }).success;
+      expect([accepts(null), accepts('x'.repeat(max))], part).toEqual([true, true]);
+      expect([accepts(''), accepts('x'.repeat(max + 1)), accepts(undefined)], part).toEqual([
+        false,
+        false,
+        false,
+      ]);
+    }
+  });
+
+  it('says whether an accomplishment may be reworded', () => {
+    const accepts = (use: unknown) => FactPayload.safeParse({ ...accomplishment, use }).success;
+    expect([accepts('free'), accepts('quote_only')]).toEqual([true, true]);
+    expect([accepts(undefined), accepts('quoted')]).toEqual([false, false]);
   });
 
   it('asks a model for no JSON Schema keyword that providers refuse', () => {
     const schema = JSON.stringify(z.toJSONSchema(FactPayload, { io: 'input' }));
     expect(schema).not.toMatch(/"(minLength|maxLength|maxItems|minItems)"/);
+  });
+});
+
+describe('Metric', () => {
+  const accepts = (metric: object) => Metric.safeParse(metric).success;
+
+  it.each([
+    ['change', change],
+    ['from_to', fromTo],
+    ['count', count],
+  ])('keeps a %s result, with and without a time span', (_type, metric) => {
+    expect(Metric.parse(metric)).toEqual(metric);
+    expect(accepts({ ...metric, period: 'in 6 months' })).toBe(true);
+    expect(accepts({ ...metric, period: '' })).toBe(false);
+    expect(accepts({ ...metric, period: 'x'.repeat(101) })).toBe(false);
+    expect(accepts({ ...metric, id: 'first' })).toBe(false);
+    expect(accepts({ ...metric, type: 'absolute' })).toBe(false);
+  });
+
+  it('takes no number that is negative, not finite or too large to be kept exactly', () => {
+    for (const bad of [-1, -0.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1, '30', null]) {
+      expect(accepts({ ...change, by: bad }), `by ${bad}`).toBe(false);
+      expect(accepts({ ...fromTo, from: bad }), `from ${bad}`).toBe(false);
+      expect(accepts({ ...fromTo, to: bad }), `to ${bad}`).toBe(false);
+      expect(accepts({ ...count, value: bad }), `value ${bad}`).toBe(false);
+    }
+    expect(accepts({ ...count, value: Number.MAX_SAFE_INTEGER })).toBe(true);
+    expect(accepts({ ...change, by: 0.0000001 })).toBe(true);
+  });
+
+  it('takes 0 for a count or an end of a range, but not as the amount of a change', () => {
+    expect(accepts({ ...count, value: 0 })).toBe(true);
+    expect(accepts({ ...fromTo, from: 0 })).toBe(true);
+    expect(accepts({ ...fromTo, to: 0 })).toBe(true);
+    expect(accepts({ ...change, by: 0 })).toBe(false);
+  });
+
+  it('refuses a range that goes nowhere', () => {
+    expect(accepts({ ...fromTo, from: 5, to: 5 })).toBe(false);
+  });
+
+  it('needs the words of its kind, and no unit', () => {
+    expect(accepts({ ...change, unit: null })).toBe(true);
+    expect(accepts({ ...change, unit: '' })).toBe(false);
+    expect(accepts({ ...change, subject: null })).toBe(false);
+    expect(accepts({ ...change, direction: 'absolute' })).toBe(false);
+    expect(accepts({ ...count, lead: '' })).toBe(false);
+    expect(accepts({ ...count, lead: 'x'.repeat(61) })).toBe(false);
+    expect(accepts({ ...count, what: '' })).toBe(false);
+  });
+});
+
+describe('missingParts', () => {
+  const missing = (change: object) =>
+    missingParts(FactPayload.parse({ ...accomplishment, ...change }));
+
+  it('names the action and the object that a free accomplishment lacks', () => {
+    expect(missing({})).toEqual([]);
+    expect(missing({ action: null })).toEqual(['action']);
+    expect(missing({ object: null })).toEqual(['object']);
+    expect(missing({ action: null, object: null })).toEqual(['action', 'object']);
+  });
+
+  it('asks nothing of a line that is only quoted, or of another kind of fact', () => {
+    expect(missing({ use: 'quote_only', action: null, object: null })).toEqual([]);
+    expect(
+      missingParts({ kind: 'skill_claim', schemaVersion: 1, skill: 'Go', detail: null }),
+    ).toEqual([]);
   });
 });
 

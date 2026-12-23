@@ -38,17 +38,46 @@ export const Period = z
   );
 export type Period = z.infer<typeof Period>;
 
-export const MetricFields = z.object({
-  value: z.number(),
-  // "%", "USD", "ms", "users"
-  unit: line(40).nullable(),
-  direction: z.enum(['increase', 'decrease', 'absolute']),
-  // what was measured, such as "page load time"
-  subject: line(200).nullable(),
-  period: line(100).nullable(),
-  scope: line(200).nullable(),
+// A number that can't be kept exactly would be written as another one, so it is refused
+const Amount = z.number().refine((value) => value >= 0 && value <= Number.MAX_SAFE_INTEGER, {
+  message: `must be between 0 and ${Number.MAX_SAFE_INTEGER}`,
 });
-export const Metric = MetricFields.extend({ id: z.uuid() });
+const result = {
+  id: z.uuid(),
+  // written with its preposition, such as "in 6 months"
+  period: line(100).nullable(),
+};
+// One measured result of an accomplishment. wordings.ts turns it into the words that may state it.
+export const Metric = z.discriminatedUnion('type', [
+  z.object({
+    ...result,
+    type: z.literal('change'),
+    direction: z.enum(['increase', 'decrease']),
+    // what was measured, such as "page load time"
+    subject: line(200),
+    by: Amount.refine((value) => value > 0, { message: 'must be above 0' }),
+    // "%", "USD", "ms"
+    unit: line(40).nullable(),
+  }),
+  z
+    .object({
+      ...result,
+      type: z.literal('from_to'),
+      subject: line(200),
+      from: Amount,
+      to: Amount,
+      unit: line(40).nullable(),
+    })
+    .refine(({ from, to }) => from !== to, { message: 'must differ from "from"', path: ['to'] }),
+  z.object({
+    ...result,
+    type: z.literal('count'),
+    // the words before the number, such as "serving" or "migrated"
+    lead: line(60),
+    value: Amount,
+    what: line(200),
+  }),
+]);
 export type Metric = z.infer<typeof Metric>;
 
 // A resume may leave anything out, and null says that it did
@@ -59,7 +88,15 @@ export const EmploymentFields = z.object({
   period: Period,
 });
 export const AccomplishmentFields = z.object({
+  // the line as it was written
   text: line(1000),
+  // a line that is only quoted is used word for word, or not at all
+  use: z.enum(['free', 'quote_only']),
+  // the parts of the line, which a sentence is built from: null is one that it doesn't state
+  action: line(60).nullable(),
+  object: line(200).nullable(),
+  method: line(300).nullable(),
+  context: line(200).nullable(),
   skills: list(line(100), 40),
   period: Period.nullable(),
 });
@@ -110,6 +147,24 @@ export const FactPayload = z.discriminatedUnion('kind', [
   EligibilityFields.extend({ kind: z.literal('eligibility'), schemaVersion: z.literal(1) }),
 ]);
 export type FactPayload = z.infer<typeof FactPayload>;
+
+const NEEDED = { action: 'What you did (verb)', object: 'What it was' } as const;
+
+// The parts that a free accomplishment still lacks, without which it can't be approved
+export function missingParts(payload: FactPayload): (keyof typeof NEEDED)[] {
+  if (payload.kind !== 'accomplishment' || payload.use !== 'free') {
+    return [];
+  }
+  return (['action', 'object'] as const).filter((part) => payload[part] === null);
+}
+
+// The same in words, or null when nothing is missing
+export function missingPartsText(payload: FactPayload): string | null {
+  const names = missingParts(payload).map((part) => `“${NEEDED[part]}”`);
+  return names.length === 0
+    ? null
+    : `To approve this, fill in ${names.join(' and ')}, or mark it “Quote only”.`;
+}
 
 export const FactKind = z.enum([
   'employment',

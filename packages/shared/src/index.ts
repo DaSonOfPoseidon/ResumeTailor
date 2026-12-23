@@ -6,3 +6,4 @@ export * from './postings.js';
 export * from './scoring.js';
 export * from './settings.js';
 export * from './uploads.js';
+export * from './wordings.js';

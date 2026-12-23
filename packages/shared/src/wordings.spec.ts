@@ -1,0 +1,243 @@
+import type { Metric } from './facts.js';
+import { amountText, numbersIn, uncoveredNumbers, wordingsOf } from './wordings.js';
+
+const id = '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a01';
+
+describe('amountText', () => {
+  it.each<[number, string | null, string]>([
+    [0, null, '0'],
+    [40, null, '40'],
+    [1200, null, '1,200'],
+    [1234567.891, null, '1,234,567.891'],
+    [2.5, null, '2.5'],
+    [30, '%', '30%'],
+    [30, 'Percent', '30%'],
+    [5000, 'USD', '$5,000'],
+    [5000, 'usd', '$5,000'],
+    [5000, '$', '$5,000'],
+    [5000, 'EUR', '€5,000'],
+    [5000, '€', '€5,000'],
+    [5000, 'GBP', '£5,000'],
+    [5000, '£', '£5,000'],
+    [3, 'x', '3x'],
+    [3, 'Times', '3x'],
+    [40, 'min', '40 min'],
+    [1, 'users', '1 users'],
+    // never in exponent form, and never rounded
+    [1e21, null, '1,000,000,000,000,000,000,000'],
+    [1.5e22, 'USD', '$15,000,000,000,000,000,000,000'],
+    [1e-7, null, '0.0000001'],
+    [1.5e-7, '%', '0.00000015%'],
+    [0.1234567891234, null, '0.1234567891234'],
+    [-0, null, '0'],
+  ])('writes %s with the unit %s as %s', (value, unit, text) => {
+    expect(amountText(value, unit)).toBe(text);
+  });
+});
+
+describe('wordingsOf', () => {
+  const change: Metric = {
+    type: 'change',
+    id,
+    direction: 'decrease',
+    subject: 'page load time',
+    by: 30,
+    unit: '%',
+    period: null,
+  };
+  const fromTo: Metric = {
+    type: 'from_to',
+    id,
+    subject: 'build time',
+    from: 40,
+    to: 5,
+    unit: 'min',
+    period: null,
+  };
+
+  it('words a decrease', () => {
+    expect(wordingsOf(change)).toEqual([
+      'reduced page load time by 30%',
+      'cut page load time by 30%',
+      'lowered page load time by 30%',
+      'reducing page load time by 30%',
+      'cutting page load time by 30%',
+      'lowering page load time by 30%',
+      '30% reduction in page load time',
+    ]);
+  });
+
+  it('words an increase', () => {
+    expect(wordingsOf({ ...change, direction: 'increase', subject: 'sales', unit: null })).toEqual([
+      'increased sales by 30',
+      'raised sales by 30',
+      'grew sales by 30',
+      'increasing sales by 30',
+      'raising sales by 30',
+      'growing sales by 30',
+      '30 increase in sales',
+    ]);
+  });
+
+  it('words a range that went down, and one that went up', () => {
+    expect(wordingsOf(fromTo)).toEqual([
+      'reduced build time from 40 min to 5 min',
+      'cut build time from 40 min to 5 min',
+      'lowered build time from 40 min to 5 min',
+      'reducing build time from 40 min to 5 min',
+      'cutting build time from 40 min to 5 min',
+      'lowering build time from 40 min to 5 min',
+      'build time from 40 min to 5 min',
+    ]);
+    expect(wordingsOf({ ...fromTo, subject: 'uptime', from: 0, to: 99.9, unit: '%' })).toEqual([
+      'increased uptime from 0% to 99.9%',
+      'raised uptime from 0% to 99.9%',
+      'grew uptime from 0% to 99.9%',
+      'increasing uptime from 0% to 99.9%',
+      'raising uptime from 0% to 99.9%',
+      'growing uptime from 0% to 99.9%',
+      'uptime from 0% to 99.9%',
+    ]);
+  });
+
+  it('words a count with its own lead-in, as it was typed', () => {
+    const count = {
+      type: 'count',
+      id,
+      lead: 'serving',
+      value: 1200,
+      what: 'active users',
+      period: null,
+    } as const;
+    expect(wordingsOf(count)).toEqual(['serving 1,200 active users']);
+    expect(wordingsOf({ ...count, value: 1 })).toEqual(['serving 1 active users']);
+  });
+
+  it('adds a second form of each wording that ends with the time span', () => {
+    const count: Metric = {
+      type: 'count',
+      id,
+      lead: 'migrated',
+      value: 40,
+      what: 'services',
+      period: 'in 6 months',
+    };
+    expect(wordingsOf(count)).toEqual(['migrated 40 services', 'migrated 40 services in 6 months']);
+    const all = wordingsOf({ ...change, period: 'within a year' });
+    expect(all).toHaveLength(14);
+    expect(all.slice(7)).toEqual(wordingsOf(change).map((wording) => `${wording} within a year`));
+    expect(new Set(all).size).toBe(14);
+  });
+});
+
+describe('numbersIn', () => {
+  it('finds the words with a digit, without the punctuation around them', () => {
+    expect(numbersIn('Saved $5M (40%) for 1.2k users of S3, 2019–2021. Added +30%!')).toEqual([
+      '$5M',
+      '40%',
+      '1.2k',
+      'S3',
+      '2019',
+      '2021',
+      '+30%',
+    ]);
+  });
+
+  it('finds number words, but not "one"', () => {
+    expect(
+      numbersIn(
+        'One of two teams: Twelve, thirteen, twenty-five, a dozen, hundreds, Thousands, one million, billion, half, twice, doubled, tripled, halved, percent.',
+      ),
+    ).toEqual([
+      'two',
+      'Twelve',
+      'thirteen',
+      'twenty-five',
+      'dozen',
+      'hundreds',
+      'Thousands',
+      'million',
+      'billion',
+      'half',
+      'twice',
+      'doubled',
+      'tripled',
+      'halved',
+      'percent',
+    ]);
+    expect(numbersIn('Someone often wrote a network of tensors')).toEqual([]);
+  });
+
+  it('takes no time over a long run of punctuation', () => {
+    const started = Date.now();
+    expect(numbersIn(`1${'.'.repeat(200_000)}x ${'('.repeat(200_000)}`)).toHaveLength(1);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+});
+
+describe('uncoveredNumbers', () => {
+  const uncovered = (text: string, metrics: Metric[] = [], skills: string[] = []) =>
+    uncoveredNumbers({ text, metrics, skills });
+  const count = (value: number, period: string | null = null): Metric => ({
+    type: 'count',
+    id,
+    lead: 'serving',
+    value,
+    what: 'users',
+    period,
+  });
+  const change = (by: number, unit: string | null): Metric => ({
+    type: 'change',
+    id,
+    direction: 'decrease',
+    subject: 'cost',
+    by,
+    unit,
+    period: null,
+  });
+
+  it('names every number that no result, time span or skill holds, once', () => {
+    expect(uncovered('Cut cost by 30% for 1,200 users in 2021, then 30% more')).toEqual([
+      '30%',
+      '1,200',
+      '2021',
+    ]);
+    expect(uncovered('Wrote a tool')).toEqual([]);
+  });
+
+  it('knows the number of each kind of result', () => {
+    const fromTo: Metric = {
+      type: 'from_to',
+      id,
+      subject: 'build time',
+      from: 40,
+      to: 5,
+      unit: 'min',
+      period: null,
+    };
+    expect(uncovered('From 40 to 5 min', [fromTo])).toEqual([]);
+    expect(uncovered('Cut cost by 30% across 3 sites', [change(30, '%'), count(3)])).toEqual([]);
+    expect(
+      uncovered('Saved $5,000 and ran 3x faster', [change(5000, 'USD'), change(3, 'x')]),
+    ).toEqual([]);
+  });
+
+  it('takes "1200" for "1,200", and "30 percent" for 30 with "%"', () => {
+    expect(uncovered('Served 1200 users', [count(1200)])).toEqual([]);
+    expect(uncovered('Served 1,200 users', [count(1200)])).toEqual([]);
+    expect(uncovered('Cut cost 30 percent', [change(30, '%')])).toEqual([]);
+  });
+
+  it('counts anything doubtful as not held', () => {
+    expect(uncovered('Cut cost 30', [change(30, '%')])).toEqual(['30']);
+    expect(uncovered('Cut cost 30%', [count(30)])).toEqual(['30%']);
+    expect(uncovered('Served 1.2k users', [count(1200)])).toEqual(['1.2k']);
+    expect(uncovered('Served 12,00 users', [count(1200)])).toEqual(['12,00']);
+    expect(uncovered('Doubled sales', [change(2, 'x')])).toEqual(['Doubled']);
+  });
+
+  it('knows the numbers of a time span and of a skill', () => {
+    expect(uncovered('Served 5 users in 6 months', [count(5, 'in 6 months')])).toEqual([]);
+    expect(uncovered('Moved files to S3 and office 365', [], ['s3', 'Office 365'])).toEqual([]);
+  });
+});

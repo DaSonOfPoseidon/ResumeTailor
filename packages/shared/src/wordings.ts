@@ -1,0 +1,148 @@
+import type { FactPayload, Metric } from './facts.js';
+
+// The words that may state a result, written by code from its parts: a short, closed list. Nothing here reads
+// or understands a sentence.
+
+// The shortest digits that give the number back, without an exponent and with a comma at each thousand
+function digitsOf(value: number): string {
+  const [digits = '', exponent = '0'] = String(value).split('e');
+  const [whole = '', fraction = ''] = digits.split('.');
+  const all = whole + fraction;
+  const point = whole.length + Number(exponent);
+  if (point <= 0) {
+    return `0.${'0'.repeat(-point)}${all}`;
+  }
+  const integer = all.slice(0, point).padEnd(point, '0');
+  const rest = all.slice(point);
+  const grouped = integer.replace(/\B(?=(\d{3})+$)/g, ',');
+  return rest === '' ? grouped : `${grouped}.${rest}`;
+}
+
+const CURRENCIES = new Map([
+  ['usd', '$'],
+  ['$', '$'],
+  ['eur', '€'],
+  ['€', '€'],
+  ['gbp', '£'],
+  ['£', '£'],
+]);
+
+// One way to write an amount. Any other unit stays as the user typed it: nothing is made plural.
+export function amountText(value: number, unit: string | null): string {
+  const number = digitsOf(value);
+  if (unit === null) {
+    return number;
+  }
+  const known = unit.toLowerCase();
+  const currency = CURRENCIES.get(known);
+  if (currency !== undefined) {
+    return `${currency}${number}`;
+  }
+  if (known === '%' || known === 'percent') {
+    return `${number}%`;
+  }
+  return known === 'x' || known === 'times' ? `${number}x` : `${number} ${unit}`;
+}
+
+const VERBS = {
+  decrease: ['reduced', 'cut', 'lowered', 'reducing', 'cutting', 'lowering'],
+  increase: ['increased', 'raised', 'grew', 'increasing', 'raising', 'growing'],
+};
+
+function withoutPeriod(metric: Metric): string[] {
+  if (metric.type === 'count') {
+    return [`${metric.lead} ${amountText(metric.value, null)} ${metric.what}`];
+  }
+  const { subject, unit } = metric;
+  if (metric.type === 'change') {
+    const by = amountText(metric.by, unit);
+    const noun = metric.direction === 'decrease' ? 'reduction' : 'increase';
+    return [
+      ...VERBS[metric.direction].map((verb) => `${verb} ${subject} by ${by}`),
+      `${by} ${noun} in ${subject}`,
+    ];
+  }
+  const range = `${subject} from ${amountText(metric.from, unit)} to ${amountText(metric.to, unit)}`;
+  const direction = metric.to < metric.from ? 'decrease' : 'increase';
+  return [...VERBS[direction].map((verb) => `${verb} ${range}`), range];
+}
+
+// Every wording of a result. With a time span, each of them also in a form that ends with it.
+export function wordingsOf(metric: Metric): string[] {
+  const wordings = withoutPeriod(metric);
+  const { period } = metric;
+  const timed = period === null ? [] : wordings.map((wording) => `${wording} ${period}`);
+  return [...new Set([...wordings, ...timed])];
+}
+
+const NUMBER_WORDS = new Set(
+  [
+    'two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen',
+    'seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety',
+    'dozen dozens hundred hundreds thousand thousands million millions billion billions',
+    'half twice doubled tripled halved percent',
+  ]
+    .join(' ')
+    .split(' '),
+);
+
+// punctuation that stands around a word, and is no part of a number
+const OPENING = new Set('([{<"\'“‘«,;:!?*…');
+const CLOSING = new Set(')]}>"\'”’».,;:!?*…');
+
+// by a loop: a pattern anchored at the end takes quadratic time on a long run of punctuation
+function bare(word: string): string {
+  let start = 0;
+  let end = word.length;
+  while (start < end && OPENING.has(word[start]!)) {
+    start += 1;
+  }
+  while (end > start && CLOSING.has(word[end - 1]!)) {
+    end -= 1;
+  }
+  return word.slice(start, end);
+}
+
+// The words of a text that state a number: those with a digit, and a fixed list of number words. "one" is
+// not among them, as it mostly isn't a number.
+export function numbersIn(text: string): string[] {
+  return text
+    .split(/[\s–—]+/)
+    .map(bare)
+    .filter(
+      (word) =>
+        /\p{N}/u.test(word) || word.split('-').some((part) => NUMBER_WORDS.has(part.toLowerCase())),
+    );
+}
+
+// "30 percent" is read as "30%"
+const numbersOf = (text: string) => numbersIn(text.replace(/(\d)\s*(?:percent\b|%)/gi, '$1%'));
+
+// "1,200" and "1200" are one number
+const same = (word: string) => word.replace(/(?<=\d),(?=\d{3}(?!\d))/g, '').toLowerCase();
+
+function amountsOf(metric: Metric): string[] {
+  if (metric.type === 'count') {
+    return [amountText(metric.value, null)];
+  }
+  const values = metric.type === 'change' ? [metric.by] : [metric.from, metric.to];
+  return values.map((value) => amountText(value, metric.unit));
+}
+
+// The numbers of an accomplishment's line that no result, time span or skill of it holds. It is a hint for
+// the user, and anything doubtful counts as not held.
+export function uncoveredNumbers({
+  text,
+  metrics,
+  skills,
+}: Pick<
+  Extract<FactPayload, { kind: 'accomplishment' }>,
+  'text' | 'metrics' | 'skills'
+>): string[] {
+  const held = new Set(
+    [...metrics.flatMap((metric) => [...amountsOf(metric), metric.period ?? '']), ...skills]
+      .flatMap(numbersOf)
+      .map(same),
+  );
+  return [...new Set(numbersOf(text).filter((word) => !held.has(same(word))))];
+}
