@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { FactPayload } from '@resumetailor/shared';
 import { importResumeTask } from './import-resume.js';
 
+type JsonObject = { properties: Record<string, { type?: string }> };
+
 const nothing = {
   jobs: [],
   projects: [],
@@ -32,15 +34,21 @@ describe('import_resume', () => {
 
   it('never makes the model invent what a resume leaves out', () => {
     const period = { start: '', end: '' };
-    const metric = {
-      value: 3,
-      unit: '',
-      direction: 'absolute',
+    const result = {
+      type: 'count',
+      direction: '',
       subject: '',
+      by: '',
+      from: '',
+      to: '',
+      unit: '',
+      lead: 'trained',
+      value: '3',
+      what: 'people',
       period: '',
-      scope: '',
     };
-    const accomplishment = { text: 'Trained 3', skills: [], period, metrics: [metric] };
+    const parts = { action: '', object: '', method: '', context: '' };
+    const accomplishment = { text: 'Trained 3', ...parts, skills: [], period, results: [result] };
     const accepts = (part: object) =>
       importResumeTask.schema.safeParse({ ...nothing, ...part }).success;
     const job = { employer: '', title: '', location: '', period, accomplishments: [] };
@@ -53,6 +61,55 @@ describe('import_resume', () => {
     // an entry about nothing is no fact
     expect(accepts({ jobs: [job] })).toBe(false);
     expect(accepts({ education: [school] })).toBe(false);
+  });
+
+  it('asks for the parts and results as flat strings, and never for how a line may be used', () => {
+    const schema = z.toJSONSchema(importResumeTask.schema) as unknown as {
+      properties: {
+        projects: { items: { properties: { accomplishments: { items: JsonObject } } } };
+      };
+    };
+    const { properties } = schema.properties.projects.items.properties.accomplishments.items;
+    expect(Object.keys(properties)).toEqual([
+      'text',
+      'action',
+      'object',
+      'method',
+      'context',
+      'skills',
+      'period',
+      'results',
+    ]);
+    const result = (properties.results as { items: JsonObject }).items.properties;
+    expect(Object.values(result).map(({ type }) => type)).toEqual(Array(11).fill('string'));
+  });
+
+  it('fails no reply over a result or a part that code cannot place', () => {
+    const odd = {
+      type: 'ratio',
+      direction: 'sideways',
+      subject: 'x'.repeat(500),
+      by: 'about 30',
+      from: '',
+      to: '',
+      unit: '',
+      lead: '',
+      value: '',
+      what: '',
+      period: '',
+    };
+    const accomplishment = {
+      text: 'Did it',
+      action: 'x'.repeat(500),
+      object: '',
+      method: '',
+      context: '',
+      skills: [],
+      period: { start: '', end: '' },
+      results: Array.from({ length: 30 }, () => odd),
+    };
+    const projects = [{ name: '', accomplishments: [accomplishment] }];
+    expect(importResumeTask.schema.safeParse({ ...nothing, projects }).success).toBe(true);
   });
 
   it('accepts no skill that is too long for a fact', () => {

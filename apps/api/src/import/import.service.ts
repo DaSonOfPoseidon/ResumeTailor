@@ -7,14 +7,17 @@ import {
   type OnModuleInit,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import type {
-  ConfirmedContact,
-  FactPayload,
-  FactSource,
-  OpenImportsResponse,
-  UploadResponse,
+import {
+  AccomplishmentFields,
+  type ConfirmedContact,
+  type FactPayload,
+  type FactSource,
+  Metric,
+  type OpenImportsResponse,
+  type UploadResponse,
 } from '@resumetailor/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
 import { profile } from '../db/schema/facts.js';
 import { storedFile } from '../db/schema/files.js';
@@ -26,7 +29,11 @@ import { WorkflowService } from '../jobs/workflow.service.js';
 import { PermanentTaskError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
 import { orNull } from '../llm/tasks/fields.js';
-import { type ImportedResume, importResumeTask } from '../llm/tasks/import-resume.js';
+import {
+  type ImportedResume,
+  importResumeTask,
+  type StatedResult,
+} from '../llm/tasks/import-resume.js';
 import { detectContact } from './contact-block.js';
 import { extractText, MIME, UnreadableFileError } from './upload.js';
 
@@ -40,20 +47,50 @@ const periodOf = ({ start, end }: { start: string; end: string }) => ({
   end: orNull(end),
 });
 
-const accomplishmentFact = ({ metrics, period, ...fields }: Accomplishment): FactPayload => ({
-  kind: 'accomplishment',
-  schemaVersion: 1,
-  ...fields,
-  period: period.start === '' && period.end === '' ? null : periodOf(period),
-  metrics: metrics.map((metric) => ({
-    ...metric,
+// a number only in digits, with or without a comma at each thousand
+const NUMBER = /^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
+const numberOf = (text: string) =>
+  NUMBER.test(text.trim()) ? Number(text.replaceAll(',', '')) : undefined;
+
+// The result a fact keeps, or null when what was stated can't be placed: nothing is guessed
+function resultOf(stated: StatedResult): Metric | null {
+  const { by, from, to, value, unit, period } = stated;
+  const parsed = Metric.safeParse({
+    ...stated,
     id: randomUUID(),
-    unit: orNull(metric.unit),
-    subject: orNull(metric.subject),
-    period: orNull(metric.period),
-    scope: orNull(metric.scope),
-  })),
-});
+    by: numberOf(by),
+    from: numberOf(from),
+    to: numberOf(to),
+    value: numberOf(value),
+    unit: unit.trim() === '' ? null : unit,
+    period: period.trim() === '' ? null : period,
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+// a part that doesn't fit its field, an empty one included, is left for the user
+const partOf = (field: z.ZodType<string | null>, stated: string) =>
+  field.safeParse(stated).data ?? null;
+
+const accomplishmentFact = (accomplishment: Accomplishment): FactPayload => {
+  const { text, action, object, method, context, skills, period, results } = accomplishment;
+  return {
+    kind: 'accomplishment',
+    schemaVersion: 1,
+    text,
+    use: 'free',
+    action: partOf(AccomplishmentFields.shape.action, action),
+    object: partOf(AccomplishmentFields.shape.object, object),
+    method: partOf(AccomplishmentFields.shape.method, method),
+    context: partOf(AccomplishmentFields.shape.context, context),
+    skills,
+    period: period.start === '' && period.end === '' ? null : periodOf(period),
+    metrics: results
+      .map(resultOf)
+      .filter((metric) => metric !== null)
+      .slice(0, 20),
+  };
+};
 
 // Reads an uploaded resume, and turns it into pending facts once the user confirmed their contact details
 @Injectable()
