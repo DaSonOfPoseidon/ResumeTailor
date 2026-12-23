@@ -11,7 +11,18 @@ const fact = (payload: object, containerId: string | null = null): ApprovedFact 
   payload: { schemaVersion: 1, ...payload } as ApprovedFact['payload'],
 });
 const goWork = fact(
-  { kind: 'accomplishment', text: 'Built it', skills: ['Go'], period: null, metrics: [] },
+  {
+    kind: 'accomplishment',
+    text: 'Built it',
+    use: 'free',
+    action: 'built',
+    object: 'it',
+    method: null,
+    context: null,
+    skills: ['Go'],
+    period: null,
+    metrics: [],
+  },
   'job',
 );
 const job = fact(
@@ -309,7 +320,21 @@ describe('settleItems and the dates of a fact', () => {
           period,
         }),
       ],
-      ['skill', fact({ kind: 'accomplishment', text: 'x', skills: [], metrics: [], period })],
+      [
+        'skill',
+        fact({
+          kind: 'accomplishment',
+          text: 'x',
+          use: 'quote_only',
+          action: null,
+          object: null,
+          method: null,
+          context: null,
+          skills: [],
+          metrics: [],
+          period,
+        }),
+      ],
     ] as const;
   };
 

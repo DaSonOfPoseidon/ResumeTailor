@@ -196,6 +196,11 @@ async function goJob(start: string): Promise<void> {
   await approved(id, {
     kind: 'accomplishment',
     text: 'Robin Sample built a store in Go',
+    use: 'free',
+    action: 'built',
+    object: 'a store',
+    method: 'in Go',
+    context: null,
     skills: ['Go'],
     period: null,
     metrics: [],
@@ -291,6 +296,41 @@ describe('applications', () => {
     expect(now.score!.fit).toBe(25);
     await send(`applications/${before.id}/score`).expect(204);
     expect((await detail(before.id)).history).toHaveLength(3);
+  });
+
+  it('refuses to approve an answer whose achievement lacks its parts', async () => {
+    const before = await analyzed();
+    const { id } = questionOn(before, 'SQL');
+    const payload = {
+      kind: 'accomplishment',
+      schemaVersion: 1,
+      text: 'Tuned SQL queries',
+      use: 'free',
+      action: null,
+      object: null,
+      method: null,
+      context: null,
+      skills: ['SQL'],
+      period: null,
+      metrics: [],
+    };
+    await send(`gap-questions/${id}/answer`, { answer: 'met', containerId: null, payload }).expect(
+      204,
+    );
+    const { factId } = questionOn(await detail(before.id), 'SQL').answer!;
+    const [pending] = await facts.history(factId!);
+    const refused = await send(`facts/revisions/${pending!.id}/decision`, {
+      decision: 'approved',
+    }).expect(422);
+    expect((refused.body as { message: string }).message).toContain('“What you did (verb)”');
+    expect((await facts.history(factId!))[0]).toMatchObject({ status: 'pending' });
+
+    await send(`facts/${factId}/revisions`, {
+      basedOnRevisionId: pending!.id,
+      payload: { ...payload, action: 'tuned', object: 'SQL queries' },
+    }).expect(201);
+    const [filled] = await facts.history(factId!);
+    await send(`facts/revisions/${filled!.id}/decision`, { decision: 'approved' }).expect(204);
   });
 
   it('takes no skill as the answer to a question about a permit', async () => {
@@ -603,6 +643,11 @@ describe('applications', () => {
     kind: 'accomplishment',
     schemaVersion: 1,
     text,
+    use: 'free',
+    action: 'built',
+    object: 'a store',
+    method: 'in Go',
+    context: null,
     skills: ['Go'],
     period: null,
     metrics: [],
