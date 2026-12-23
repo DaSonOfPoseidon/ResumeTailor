@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Metric, VERBS } from '@resumetailor/shared';
+import { Metric, numbersIn, VERBS } from '@resumetailor/shared';
 import type { StatedResult } from '../llm/tasks/import-resume.js';
 
 // Turns a result as a model stated it into one that a fact keeps. It is placed only where the accomplishment's
@@ -12,7 +12,7 @@ const AMOUNT =
 // What may follow the last amount of a change or a range, what a count counted, and a time span, so that none
 // of them is cut from what goes on: "2 hours and 30 minutes", "40 hours per week", "40 users or more"
 const END =
-  /^(?=$|[,.;)](?! ?\d)| (?:by|in|within|for|through|using|with|while|across|after|over|during)(?![\p{L}\d-]))/iu;
+  /^(?=$|[,.;)](?! ?(?:\d|or ))| (?:by|in|within|for|through|using|with|while|across|after|over|during)(?![\p{L}\d-]))/iu;
 // the words that don't say what a count is of, so its lead-in goes back past them
 const FILLER = new RegExp(
   `(?:^| )(?:${[
@@ -29,6 +29,8 @@ const DIRECTION = new Map(
   ),
 );
 const VERB = `(?:${[...DIRECTION.keys()].join('|')})`;
+// what a subject holds when it reaches into another clause, as its wordings move it to their end
+const OTHER_CLAUSE = new RegExp(`[,;:.!?](?: |$)|(?:^| )(?:and|while|by|from|${VERB})(?: |$)`, 'i');
 // the fields that each kind keeps
 const USED: Record<Metric['type'], string[]> = {
   change: ['direction', 'subject', 'amount', 'period'],
@@ -44,17 +46,20 @@ const piece = (stated: string) =>
   `(${oneSpace(stated)
     .slice(0, 1001)
     .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`;
-// where a shape stands in a line, never starting within a word or a number
-const places = (line: string, shape: string) => [
-  ...line.matchAll(new RegExp(`(?<![^ (])${shape}`, 'giu')),
-];
-const ends = (line: string, match: RegExpExecArray) =>
-  END.test(line.slice(match.index + match[0].length));
+const after = (line: string, match: RegExpExecArray) => line.slice(match.index + match[0].length);
 
-// the only place of a shape in a line, if what follows it there is allowed
+// The only place of a shape in a line, never starting within a word or a number, if what follows it there is
+// allowed
 function only(line: string, shape: string) {
-  const [match, second] = places(line, shape);
-  return match && !second && ends(line, match) ? match : null;
+  const [match, second] = line.matchAll(new RegExp(`(?<![^ (])${shape}`, 'giu'));
+  return match && !second && END.test(after(line, match)) ? match : null;
+}
+
+// the time span as the line writes it right after the result, or null: one from elsewhere may be of another
+function periodAfter(stated: string, line: string, match: RegExpExecArray) {
+  const rest = after(line, match);
+  const found = new RegExp(`^ ${piece(stated)}`, 'iu').exec(rest);
+  return (found && END.test(rest.slice(found[0].length)) && found[1]) || null;
 }
 
 function amountOf(written: string) {
@@ -86,51 +91,64 @@ function leadIn(head: string): string {
   return lead.every((word) => /^\p{L}[\p{L}'’-]*$/u.test(word)) ? lead.join(' ') : '';
 }
 
-// "<verb> <subject> by <amount>", at the start of the line: a word before the verb may turn it round
-function change(stated: StatedResult, line: string) {
-  const shape = `^(${VERB}) ${piece(stated.subject)} by ${piece(stated.amount)}`;
-  const [, verb = '', subject, written = ''] = only(line, shape) ?? [];
+// "<verb> <subject> " and the rest of a shape, at the start of the line: a word before the verb may turn it
+// round, and nothing but a verb of the table is known to say what the values did
+function verbed(stated: StatedResult, line: string, rest: string) {
+  const match = only(line, `^(${VERB}) ${piece(stated.subject)} ${rest}`);
+  const [, verb = '', subject = '', ...amounts] = match ?? [];
   const direction = DIRECTION.get(verb.toLowerCase());
-  const amount = amountOf(written);
-  // only a count may be "or more", and a stated direction must be the verb's
-  return amount && !amount.atLeast && ['', direction].includes(fold(stated.direction))
-    ? { direction, subject, by: amount.value, unit: amount.unit }
+  return match && direction && !OTHER_CLAUSE.test(subject)
+    ? { match, direction, subject, amounts: amounts.map(amountOf) }
     : null;
 }
 
-// "<subject> from <amount> to <amount>", at the start of the line or after a first word that is a verb of the
-// table. Such a verb must agree with the two values.
-function range(stated: StatedResult, line: string) {
-  const [subjectShape, fromShape, toShape] = [stated.subject, stated.from, stated.to].map(piece);
-  const shape = `^(?:(${VERB}) |(?!${VERB} ))${subjectShape} from ${fromShape} to ${toShape}`;
-  const [, verb, subject, first = '', last = ''] = only(line, shape) ?? [];
-  const from = amountOf(first);
-  const to = amountOf(last);
-  if (!from || !to || from.atLeast || to.atLeast || from.unit !== to.unit) {
+// "<verb> <subject> by <amount>"
+function change(stated: StatedResult, line: string) {
+  const found = verbed(stated, line, `by ${piece(stated.amount)}`);
+  const amount = found?.amounts[0];
+  // only a count may be "or more", and a stated direction must be the verb's
+  if (
+    !found ||
+    !amount ||
+    amount.atLeast ||
+    !['', found.direction].includes(fold(stated.direction))
+  ) {
     return null;
   }
-  const shown = to.value < from.value ? 'decrease' : 'increase';
-  return verb && DIRECTION.get(verb.toLowerCase()) !== shown
-    ? null
-    : { subject, from: from.value, to: to.value, unit: from.unit };
+  const { direction, subject, match } = found;
+  const period = periodAfter(stated.period, line, match);
+  return { direction, subject, by: amount.value, unit: amount.unit, period };
+}
+
+// "<verb> <subject> from <amount> to <amount>", where the verb agrees with the two values
+function range(stated: StatedResult, line: string) {
+  const found = verbed(stated, line, `from ${piece(stated.from)} to ${piece(stated.to)}`);
+  const [from, to] = found?.amounts ?? [];
+  if (!found || !from || !to || from.atLeast || to.atLeast || from.unit !== to.unit) {
+    return null;
+  }
+  const { direction, subject, match } = found;
+  const period = periodAfter(stated.period, line, match);
+  return direction === (to.value < from.value ? 'decrease' : 'increase')
+    ? { subject, from: from.value, to: to.value, unit: from.unit, period }
+    : null;
 }
 
 // "<lead-in> <amount> <what>"
 function count(stated: StatedResult, line: string) {
   const match = only(line, `${piece(stated.amount)} ${piece(stated.what)}`);
   const amount = amountOf(match?.[1] ?? '');
-  if (!match || !amount || amount.word) {
+  const head = line.slice(0, match?.index);
+  // a number before it may make it the second part of a quantity, or one end of a range
+  if (!match || !amount || amount.word || numbersIn(head).length > 0) {
     return null;
   }
   const { value, atLeast, unit } = amount;
-  return { lead: leadIn(line.slice(0, match.index)), value, atLeast, unit, what: match[2] };
+  const period = periodAfter(stated.period, line, match);
+  return { lead: leadIn(head), value, atLeast, unit, what: match[2], period };
 }
 
 const SHAPES = { change, from_to: range, count };
-
-// a time span as the line writes it, or null when the line doesn't state it word for word
-const periodOf = (stated: string, line: string) =>
-  places(line, piece(stated)).find((match) => ends(line, match))?.[1] || null;
 
 // Whether a field that the kind doesn't use holds something else than a kept value, which might change what
 // the rest says
@@ -156,11 +174,6 @@ export function resultOf(stated: StatedResult, text: string): Metric | null {
   if (!parts) {
     return null;
   }
-  const { data } = Metric.safeParse({
-    id: randomUUID(),
-    type: stated.type,
-    period: periodOf(stated.period, line),
-    ...parts,
-  });
+  const { data } = Metric.safeParse({ id: randomUUID(), type: stated.type, ...parts });
   return data && !saysMore(stated, data) ? data : null;
 }

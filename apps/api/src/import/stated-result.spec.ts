@@ -48,17 +48,16 @@ describe('resultOf', () => {
     }
   });
 
-  it('places a range that starts the line, or follows a first verb that agrees with it', () => {
+  it('places a range only where a verb of the table that agrees with it starts the line', () => {
     for (const line of [
-      'Load time from 40 min to 5 min; held there',
       'Cut load time from 40 min to 5 min with a cache',
+      'Reducing load time from 40 min to 5 min',
     ]) {
-      expect(said(range('40 min', '5 min'), line)?.toLowerCase(), line).toBe(
-        'load time from 40 min to 5 min',
-      );
+      expect(said(range('40 min', '5 min'), line), line).toBe('load time from 40 min to 5 min');
     }
     for (const line of [
-      'Failed to cut load time from 40 min to 5 min',
+      'Load time from 40 min to 5 min',
+      'Shortened load time from 40 min to 5 min',
       'Never cut load time from 40 min to 5 min',
       'Cut page load time from 40 min to 5 min',
       'Added a cache that took load time from 40 min to 5 min',
@@ -67,9 +66,32 @@ describe('resultOf', () => {
     ]) {
       expect(resultOf(range('40 min', '5 min'), line), line).toBeNull();
     }
-    // the line's verb is no part of what was measured
-    const verbToo = range('40 min', '5 min', { subject: 'Cut load time' });
-    expect(resultOf(verbToo, 'Cut load time from 40 min to 5 min')).toBeNull();
+    const failed = range('40 min', '5 min', { subject: 'Failed to cut load time' });
+    expect(resultOf(failed, 'Failed to cut load time from 40 min to 5 min')).toBeNull();
+  });
+
+  it('places no change or range whose subject reaches into another clause', () => {
+    for (const subject of [
+      'load time and raised sales',
+      'load time while raising sales',
+      'load time, raising sales',
+      'load time. Raised sales',
+      'load time by half; sales',
+      'sales from load time',
+      'load time then raised sales',
+    ]) {
+      expect(resultOf(change('30%', { subject }), `Cut ${subject} by 30%`), subject).toBeNull();
+      const ranged = range('40', '5', { subject });
+      expect(resultOf(ranged, `Cut ${subject} from 40 to 5`), subject).toBeNull();
+    }
+    // a hyphen, a point within a word or a word that only starts like these joins no clause
+    for (const subject of ['end-to-end Node.js build time', 'byte and-or android load']) {
+      const clean = subject.replace(' and-or', '');
+      expect(
+        resultOf(change('30%', { subject: clean }), `Cut ${clean} by 30%`),
+        clean,
+      ).not.toBeNull();
+    }
   });
 
   it('places a count at the start, the middle and the end of a line', () => {
@@ -319,6 +341,17 @@ describe('resultOf', () => {
     ['Cut load time by 2 hours and 30 minutes', change('2 hours')],
     ['Cut load time by 2 hours, 30 minutes', change('2 hours')],
     ['Cut load time from 3 hours to 1 hours and 30 minutes', range('3 hours', '1 hours')],
+    // the other half of a quantity, or of a range
+    ['Cut load time by 2 hours and 30 minutes', count('30', 'minutes')],
+    ['Cut load time by two hours plus 30 minutes', count('30', 'minutes')],
+    ['Led 3 teams serving 40 users', count('40')],
+    // any verb or negation before a range's subject
+    [
+      'Failed to cut load time from 40 min to 5 min',
+      range('40 min', '5 min', { subject: 'Failed to cut load time' }),
+    ],
+    // a hedge after a comma
+    ['Cut load time by 30%, or so', change('30%')],
   ])('leaves out "%s", a review finding', (line, result) => {
     expect(resultOf(result, line)).toBeNull();
   });
@@ -356,18 +389,20 @@ describe('resultOf', () => {
     expect(resultOf(result, line)).toBeNull();
   });
 
-  it('keeps a time span only where the line states it word for word', () => {
+  it('keeps a time span only where the line states it word for word right after the result', () => {
     const span = (line: string, period: string) =>
       resultOf(count('7', 'users', { period }), line)?.period;
     expect(span('Served 7 users over 5 years', 'over 5 years')).toBe('over 5 years');
-    expect(span('Served 7 users, (over 5 years).', 'over 5 years')).toBe('over 5 years');
     for (const [line, period] of [
+      // from another clause, or not right after the result
+      ['Served 7 users, then cut costs in 6 months', 'in 6 months'],
+      ['In the spring, served 7 users', 'In the spring'],
+      ['Served 7 users, over 5 years', 'over 5 years'],
       ['Served 7 users', ' '],
       ['Served 7 users over 5 years', 'in 5 years'],
       ['Served 7 users over 5 years', 'over five years'],
       ['Served 7 users over 5+ years', 'over 5'],
       ['Served 7 users over 5.5 years', 'over 5'],
-      ['Served 7 users, moreover 5 years', 'over 5 years'],
       ['Served 7 users in 1 year and 6 months', 'in 1 year'],
       ['Served 7 users in 1 year, 6 months', 'in 1 year'],
       ['Served 7 users in 2 weeks of launch', 'in 2 weeks'],
@@ -405,7 +440,7 @@ describe('resultOf', () => {
   });
 
   it('keeps the parts of each kind', () => {
-    const line = 'Cut load time by 30% for 1,200 users';
+    const line = 'Cut load time by 30%';
     const id = expect.any(String) as string;
     expect(resultOf(change('30%', { period: ' ' }), line)).toEqual({
       id,
@@ -425,7 +460,7 @@ describe('resultOf', () => {
       unit: 'min',
       period: null,
     });
-    expect(resultOf(count('1,200'), line)).toEqual({
+    expect(resultOf(count('1,200'), 'Built it for 1,200 users')).toEqual({
       id,
       type: 'count',
       lead: 'for',
