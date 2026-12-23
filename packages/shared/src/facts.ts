@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { ContactInfo } from './llm.js';
 import { line, list } from './text.js';
 

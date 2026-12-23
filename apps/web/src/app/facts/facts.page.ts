@@ -1,11 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type {
-  FactPayload,
-  FactResponse,
-  FactRevisionResponse,
-  FactsResponse,
+import {
+  type FactPayload,
+  type FactResponse,
+  type FactRevisionResponse,
+  type FactsResponse,
+  missingPartsText,
 } from '@resumetailor/shared';
 import { ConfirmButton } from '../shared/confirm-button';
 import { errorText } from '../shared/error-text';
@@ -122,6 +123,9 @@ const isSettledAway = (row: Row) =>
                       (cancelled)="editing.set(null)"
                     />
                   } @else if (row.fact.status === 'active') {
+                    @if (row.waiting && missing(row.fact.newest); as lacking) {
+                      <p class="note beside" data-test="missing">{{ lacking }}</p>
+                    }
                     <div class="actions beside">
                       @if (row.waiting) {
                         <button
@@ -246,7 +250,10 @@ export class FactsPage {
       id,
       name,
       rows: own,
-      waiting: own.filter((row) => row.waiting).map((row) => row.fact.newest.id),
+      // one that lacks parts would be refused, and would stop the others
+      waiting: own
+        .filter((row) => row.waiting && missingPartsText(row.fact.newest.payload) === null)
+        .map((row) => row.fact.newest.id),
     });
     return [
       ...(this.data()?.containers ?? []).map(({ id, name }) =>
@@ -271,6 +278,7 @@ export class FactsPage {
   }
 
   protected text = (revision: FactRevisionResponse) => factText(revision.payload);
+  protected missing = (revision: FactRevisionResponse) => missingPartsText(revision.payload);
 
   protected edit({ fact, versions }: Row): void {
     this.editError.set(null);

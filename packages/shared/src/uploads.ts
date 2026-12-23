@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { ConfirmedContact } from './facts.js';
 import type { AwaitingUserReason, ContactInfo } from './llm.js';
 

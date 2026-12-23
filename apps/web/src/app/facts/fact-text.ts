@@ -1,4 +1,10 @@
-import type { FactPayload, FactRevisionResponse, Metric, Period } from '@resumetailor/shared';
+import {
+  type FactPayload,
+  type FactRevisionResponse,
+  type Metric,
+  type Period,
+  wordingsOf,
+} from '@resumetailor/shared';
 
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 
@@ -17,12 +23,30 @@ export function periodText(period: Period | null): string {
   return `${start === null ? 'start not stated' : dateText(start)} to ${to}`;
 }
 
-export function metricText({ value, unit, direction, subject, period, scope }: Metric): string {
-  const amount = unit === null ? `${value}` : unit === '%' ? `${value}%` : `${value} ${unit}`;
-  const change = direction === 'absolute' ? '' : ` ${direction}`;
-  const of = subject === null ? '' : direction === 'absolute' ? `, ${subject}` : ` in ${subject}`;
-  return [`${amount}${change}${of}`, scope, period].filter(Boolean).join(', ');
+// A result without a verb, such as "30% reduction in page load time": the last of its wordings, which
+// has the time span when there is one
+export function metricText(metric: Metric): string {
+  return wordingsOf(metric).at(-1)!;
 }
+
+type Accomplishment = Extract<FactPayload, { kind: 'accomplishment' }>;
+
+const PART_NAMES = [
+  ['action', 'What you did'],
+  ['object', 'What it was'],
+  ['method', 'How'],
+  ['context', 'For whom or where'],
+] as const;
+
+const accomplishmentDetails = (payload: Accomplishment): string[] => [
+  ...(payload.use === 'quote_only' ? ['Quote only'] : []),
+  ...PART_NAMES.flatMap(([key, name]) =>
+    payload[key] === null ? [] : [`${name}: ${payload[key]}`],
+  ),
+  ...payload.metrics.map((metric) => `Result: ${metricText(metric)}`),
+  ...(payload.skills.length > 0 ? [`Skills: ${payload.skills.join(', ')}`] : []),
+  ...(payload.period === null ? [] : [periodText(payload.period)]),
+];
 
 export const TOPICS = {
   work_authorization: 'Work authorization',
@@ -44,14 +68,7 @@ export function factText(payload: FactPayload): FactText {
         details: [periodText(payload.period), ...present(payload.location)],
       };
     case 'accomplishment':
-      return {
-        main: payload.text,
-        details: [
-          ...payload.metrics.map(metricText),
-          ...(payload.skills.length > 0 ? [`Skills: ${payload.skills.join(', ')}`] : []),
-          ...(payload.period === null ? [] : [periodText(payload.period)]),
-        ],
-      };
+      return { main: payload.text, details: accomplishmentDetails(payload) };
     case 'skill_claim':
       return { main: payload.skill, details: present(payload.detail) };
     case 'education':
