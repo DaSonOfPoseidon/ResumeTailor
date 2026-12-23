@@ -97,7 +97,7 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
     | ------- | -------------------------------- | ------------------------------------------------------------------------ |
     | change  | direction, subject, amount, unit | "reduced page load time by 30%", "30% reduction in page load time"       |
     | from-to | subject, from, to, unit          | "cut build time from 40 min to 5 min", "build time from 40 min to 5 min" |
-    | count   | lead-in, value, what             | "serving 1,200 active users"                                             |
+    | count   | lead-in, value, unit, what       | "serving 1,200 active users", "secured $50,000 in grants"                |
 
     Code turns each result into a short, closed list of wordings (`packages/shared/src/wordings.ts`), with one
     number format (1,200, 2.5, 30%, $5,000) and a second form of each that ends with the time span. It makes
@@ -106,8 +106,11 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
     needs no parts. Only the user sets it: an import never does.
   - **Format rule:** a free accomplishment can't be approved without an action and a "what". It can always be
     rejected.
-  - A number in the original line that no result, time span or skill holds is noted on the page. It doesn't block
-    approval, because such a number can't reach a resume.
+  - An import leaves out a result that it can't place without changing what it says: one that states a number or
+    words its kind doesn't hold, or a direction its values don't show.
+  - A number in the original line of a free fact that no result (its words included) or skill holds is noted on
+    the page, beside the fact while it waits and in its editor. It doesn't block approval, because such a number
+    can't reach a resume.
 - **Approval is kept in its own table, so revisions are never changed.**
   - `fact_revision_decision` is an append-only list of events: {revision_id, decision (approved /
     rejected), decided_at, note}.
