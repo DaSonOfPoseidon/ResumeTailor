@@ -184,10 +184,7 @@ new class.
   when the edit had shortened a job's dates, which code counts and no analysis changes. Before a page offers an action
   for a state, work out what the action would do with the data as it is now. Found by the gate on the changed evidence
   (`apps/api/src/postings/applications.service.ts`).
-- **A field dropped without a word.** A schema keeps only its own keys, so a mapping can lose part of what was stated,
-  and what is kept then says something else: a count lost its "$" and "50,000 in grants" was no longer money. For every
-  field a mapping drops, ask whether the rest still means the same, and leave the whole item out when it doesn't. The
-  same holds for what the source line has around a number, such as a hedge, a sign, a unit glued to it or a word
-  that makes it a value reached rather than a change. Test each kind with the fields of the others filled in, and the
-  several ways people write each of these. Found by the gate on the import of results
-  (`apps/api/src/import/stated-result.ts`).
+- **A list of what is wrong that never ends.** Imported results were read from free text with lists of hedges, ranges,
+  scales and units to refuse, and every review found another. Where a wrong value is worse than none, accept only
+  listed shapes, copy every piece from the source, and test near misses: what may follow and precede each shape. Found
+  by the gate on the import of results (`apps/api/src/import/stated-result.ts`).

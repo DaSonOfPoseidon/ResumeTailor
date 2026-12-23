@@ -113,29 +113,19 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
     and period, with amounts copied as written ("35%", "$250,000", "50 minutes"). Code places it
     (`apps/api/src/import/stated-result.ts`) or leaves it out. The type is one of the three kinds: a reply with
     another is asked again, like any malformed one. The other fields are free.
-    - An amount is a number, with or without a comma at each thousand, with a currency sign or code before it or a
-      unit after it. Anything else ("1.2k", "$2M", "about 30") is not placed. One side of a from-to may leave the
-      unit to the other, and two different units are not placed. In a count, words after the number that are no %,
-      currency or x/times are what was counted: "what" repeats them or is empty. A "+" directly after the number
-      or the unit makes a count "or more"; a change or from-to with one is not placed.
-    - Every number of a result, those of its texts included, must stand in the original line as a whole number. A %,
-      a currency or an x there, and letters glued to the number, are part of it and must be the result's unit. It is
-      no whole number at either end of a range written with a dash ("20 - 30%"), joined to a word by a hyphen
-      ("7-figure"), in a ratio ("24/7") or beside a currency other than $, € and £. A number with a "+" after it in
-      the line stands only for "or more". A scale after it ("million", "dozen", "M", "K") must begin the result's
-      unit or "what". "or more", "or so", "on average" and the like after it make it inexact, and it is not placed.
-    - A count's lead-in is copied from the line: the words before the number, back to and including the first that is
-      neither an article, a hedge nor one of "more", "less", "up", "to" and "at". The line must state the number in
-      one place, with such a word before it.
-    - A change or from-to whose line has a hedge before an amount ("by about 30%", "upwards of", "as much as",
-      "within") is not placed, as it would be lost. The hedges are a fixed list in the code.
-    - A change whose amount follows "to", "at", "from", "reaching", "achieving" or the like states where something
-      ended up, and is not placed, unless a word such as "reduction" or "faster" follows the amount.
-    - A from-to is placed only where the line has "to" or an arrow before the "to" value, so that the two are a
-      range and are not swapped.
-    - A field that the kind doesn't use must be empty or only repeat a kept value. Used are: change = direction,
-      subject, amount, period; from-to = subject, from, to, period, and direction only if the values show the same;
-      count = what, amount, period. There are no other exceptions.
+    - A result is placed only where the line says it in one of these shapes, exactly once, ignoring case and runs
+      of blanks. Every piece of it is copied from the line, and it never starts within a word or a number.
+      - change: `<verb> <subject> by <amount>`, with a verb of the wordings' table, which gives the direction. A
+        stated direction that differs is not placed.
+      - from-to: `<subject> from <amount> to <amount>`, with the same unit on both sides as written.
+      - count: `<lead-in> <amount> <what>`. The lead-in is the words before the number, back to the first that is
+        no article or hedge (a fixed list), and all of them plain words. `<what>` ends where a word does.
+    - An amount is an optional $, € or £, digits, an optional "+", then nothing, "%", "x" or a unit of time or size.
+      Only a count may be "or more", and a count has no unit of time or size.
+    - After the last amount of a change or from-to comes the end of the line, `,` `.` `;` `)`, or one of "by",
+      "in", "within", "for", "through", "using", "with", "while", "and", "across", "after", "over" and "during".
+    - The time span is kept only if the line states it word for word. A field that the kind doesn't use must be
+      empty or only repeat a kept value (a from-to's direction may say what its values show).
     - An accomplishment's own dates that are not valid are left empty.
   - A number in the original line of a free fact that no result (its words included) or skill holds is noted on
     the page, beside the fact while it waits and in its editor. It doesn't block approval, because such a number
