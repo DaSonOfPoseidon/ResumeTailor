@@ -14,7 +14,7 @@ import { seedModel, textReply } from '../../test/support/llm.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { createDb } from '../db/client.js';
 import { profile } from '../db/schema/facts.js';
-import { application } from '../db/schema/postings.js';
+import { application, jobPosting, jobPostingRevision } from '../db/schema/postings.js';
 import { FactService } from '../facts/facts.service.js';
 import { LlmService } from '../llm/llm.module.js';
 import { runTask } from '../llm/run-task.js';
@@ -500,6 +500,165 @@ describe('applications', () => {
     prompts = [];
     await analyzeAgain(before.id);
     expect(prompts).toHaveLength(0);
+  });
+
+  // Kubernetes is the third requirement, and the claim of it the only fact
+  async function metByClaim() {
+    const factId = await approved(null, claim('Kubernetes'));
+    fit = [{ requirement: 'R3', status: 'met', evidence: ['F1'], reason: 'Runs it' }];
+    const found = await analyzed();
+    expect(statuses(found).Kubernetes).toBe('met');
+    return { factId, id: found.id };
+  }
+  async function edit(factId: string, payload: FactPayload, decision?: 'approved' | 'rejected') {
+    const { revisionId } = await facts.proposeRevision(factId, payload, { kind: 'manual' });
+    if (decision) {
+      await facts.decide(revisionId, decision);
+    }
+  }
+  async function rescored(id: string): Promise<ApplicationResponse> {
+    await send(`applications/${id}/score`).expect(204);
+    return detail(id);
+  }
+  // the terms of the requirements that are said to have lost their evidence to an edit
+  const changed = ({ changedEvidence, analysis }: ApplicationResponse) =>
+    changedEvidence.map(
+      (itemId) =>
+        analysis!.groups.flatMap((group) => group.items).find(({ id }) => id === itemId)!.term,
+    );
+
+  it('names a requirement whose fact was changed since the analysis', async () => {
+    const { factId, id } = await metByClaim();
+    expect(changed(await detail(id))).toEqual([]);
+
+    // the approved version stays in use beside a newer one that waits or was rejected
+    await edit(factId, claim('Kubernets'));
+    expect(changed(await rescored(id))).toEqual([]);
+    await edit(factId, claim('Kubernetez'), 'rejected');
+    const before = await rescored(id);
+    expect(statuses(before).Kubernetes).toBe('met');
+    expect(changed(before)).toEqual([]);
+
+    await edit(factId, claim('kubernetes'), 'approved');
+    // the score on the screen still counts it
+    expect(changed(await detail(id))).toEqual([]);
+    const now = await rescored(id);
+    expect(statuses(now).Kubernetes).toBe('unknown');
+    expect(changed(now)).toEqual(['Kubernetes']);
+    await edit(factId, claim('Kubernetes (K8s)'), 'approved');
+    expect(changed(await rescored(id))).toEqual(['Kubernetes']);
+
+    await facts.retire(factId);
+    expect(changed(await rescored(id))).toEqual([]);
+  });
+
+  it('names nothing while another fact still shows the requirement', async () => {
+    const first = await approved(null, claim('Kubernetes'));
+    await approved(null, claim('K8s'));
+    fit = [{ requirement: 'R3', status: 'met', evidence: ['F1', 'F2'], reason: 'Runs it' }];
+    const { id } = await analyzed();
+    await edit(first, claim('kubernetes'), 'approved');
+
+    const now = await rescored(id);
+    expect(statuses(now).Kubernetes).toBe('met');
+    expect(changed(now)).toEqual([]);
+  });
+
+  it('forgets the change after a new analysis, also one that says unknown', async () => {
+    const { factId, id } = await metByClaim();
+    await edit(factId, claim('kubernetes'), 'approved');
+    expect(changed(await rescored(id))).toEqual(['Kubernetes']);
+
+    fit = [{ requirement: 'R3', status: 'unknown', evidence: [], reason: '' }];
+    const now = await analyzeAgain(id);
+    expect(statuses(now).Kubernetes).toBe('unknown');
+    expect(changed(now)).toEqual([]);
+  });
+
+  it('names a changed requirement until the answer to its question counts', async () => {
+    const { factId, id } = await metByClaim();
+    await edit(factId, claim('kubernetes'), 'approved');
+    const question = questionOn(await rescored(id), 'Kubernetes');
+    const answer = { answer: 'met', containerId: null, payload: claim('Kubernetes') };
+    await send(`gap-questions/${question.id}/answer`, answer).expect(204);
+    let now = await detail(id);
+    expect(changed(now)).toEqual(['Kubernetes']);
+
+    const [pending] = await facts.history(questionOn(now, 'Kubernetes').answer!.factId!);
+    await facts.decide(pending!.id, 'approved');
+    now = await rescored(id);
+    expect(statuses(now).Kubernetes).toBe('met');
+    expect(changed(now)).toEqual([]);
+  });
+
+  // the model says "met" for more than the code counts, and an edit is not why those are unknown
+  it('names nothing that the fact did not make count before the change', async () => {
+    const job = await facts.createContainer('job', 'Example Works');
+    const employment = {
+      kind: 'employment',
+      employer: 'Example Works',
+      title: 'Developer',
+      location: null,
+      period: { start: '2025-01', end: '2025-12' },
+    };
+    const built = (text: string): FactPayload => ({
+      kind: 'accomplishment',
+      schemaVersion: 1,
+      text,
+      skills: ['Go'],
+      period: null,
+      metrics: [],
+    });
+    await approved(job.id, employment);
+    const short = await approved(job.id, built('Built a store in Go'));
+    const wrongKind = await approved(null, claim('US citizen'));
+    fit = [
+      // a year of the two that are asked for
+      { requirement: 'R4', status: 'met', evidence: ['F2'], reason: 'Go' },
+      // a skill can't show a permit
+      { requirement: 'R5', status: 'met', evidence: ['F3'], reason: 'Citizen' },
+    ];
+    const { id } = await analyzed();
+    await edit(short, built('Built a shop in Go'), 'approved');
+    await edit(wrongKind, claim('A US citizen'), 'approved');
+
+    const now = await rescored(id);
+    expect(statuses(now)).toMatchObject({ Golang: 'unknown', 'US work authorization': 'unknown' });
+    expect(changed(now)).toEqual([]);
+  });
+
+  it('names nothing for a certification that expired without an edit', async () => {
+    reading = {
+      title: '',
+      company: '',
+      groups: [
+        { mode: 'all_of', items: [item('Scrum', 'You know Go', { kind: 'certification' })] },
+      ],
+    };
+    await approved(null, {
+      kind: 'certification',
+      name: 'Scrum',
+      issuer: null,
+      issued: null,
+      expires: '2020-01',
+    });
+    fit = [{ requirement: 'R1', status: 'met', evidence: ['F1'], reason: 'Certified' }];
+    const found = await analyzed();
+    expect(statuses(found).Scrum).toBe('unknown');
+    expect(changed(found)).toEqual([]);
+  });
+
+  it('names nothing for an application that was not analyzed', async () => {
+    const [posting] = await pg.db.insert(jobPosting).values({ url: null }).returning();
+    const [revision] = await pg.db
+      .insert(jobPostingRevision)
+      .values({ jobPostingId: posting!.id, number: 1, raw: 'Go', text: 'Go', flags: [] })
+      .returning();
+    const [created] = await pg.db
+      .insert(application)
+      .values({ jobPostingRevisionId: revision!.id })
+      .returning();
+    expect(await detail(created!.id)).toMatchObject({ analysis: null, changedEvidence: [] });
   });
 
   it('lists the best application first', async () => {

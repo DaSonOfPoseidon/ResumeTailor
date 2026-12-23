@@ -19,7 +19,7 @@ import {
   type GapAnswerRequest,
   type Requirement,
 } from '@resumetailor/shared';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
 import { fact, factRevision, factRevisionDecision, profile, skill } from '../db/schema/facts.js';
@@ -289,6 +289,8 @@ export class ApplicationsService implements OnModuleInit {
       flags: row.flags,
       analysis: row.analysis,
       items: latest?.items ?? [],
+      changedEvidence:
+        row.analysis && latest ? await this.changedEvidence(row.analysis, latest) : [],
       score: latest?.score ?? null,
       history: history.map(({ number, score, source, createdAt }) => ({
         number,
@@ -307,6 +309,59 @@ export class ApplicationsService implements OnModuleInit {
         })),
       run: run ?? null,
     };
+  }
+
+  // The requirements that are unknown because a fact which showed them was edited since the comparison.
+  // Nothing of this is stored, and the score stays as strict: only a new analysis compares the new wording.
+  private async changedEvidence(
+    analysis: PostingAnalysis,
+    { items, fromModel }: Pick<typeof strengthAssessment.$inferSelect, 'items' | 'fromModel'>,
+  ): Promise<string[]> {
+    const holds = ({ status }: ItemAssessment) => status === 'met' || status === 'partial';
+    const unknown = new Set(
+      items.filter(({ status }) => status === 'unknown').map(({ itemId }) => itemId),
+    );
+    const claimed = fromModel.filter((said) => unknown.has(said.itemId) && holds(said));
+    // the cited versions of active facts that have another approved one in use now
+    const replaced = await this.db
+      .select({
+        factId: fact.id,
+        revisionId: factRevision.id,
+        containerId: fact.containerId,
+        payload: factRevision.payload,
+      })
+      .from(factRevision)
+      .innerJoin(fact, eq(fact.id, factRevision.factId))
+      .where(
+        and(
+          inArray(
+            factRevision.id,
+            claimed.flatMap(({ evidence }) => evidence),
+          ),
+          eq(fact.status, 'active'),
+          ne(fact.currentRevisionId, factRevision.id),
+        ),
+      );
+    if (replaced.length === 0) {
+      return [];
+    }
+    const oldIds = new Set(replaced.map(({ revisionId }) => revisionId));
+    const edited = new Set(
+      claimed
+        .filter(({ evidence }) => evidence.some((id) => oldIds.has(id)))
+        .map(({ itemId }) => itemId),
+    );
+    // What the model claimed may not count for another reason, such as too few years. So the edit is the
+    // reason only where the versions that were compared would still show the requirement.
+    const editedFacts = new Set(replaced.map(({ factId }) => factId));
+    const compared = [
+      ...(await this.facts.approvedFacts()).filter(({ factId }) => !editedFacts.has(factId)),
+      ...replaced,
+    ];
+    const skills = await this.db.select().from(skill);
+    return settleItems(analysis, claimed, [], compared, skills, new Date())
+      .filter((settled) => edited.has(settled.itemId) && holds(settled))
+      .map(({ itemId }) => itemId);
   }
 
   private async readPosting(ctx: StepContext): Promise<PostingAnalysis> {

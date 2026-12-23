@@ -78,6 +78,7 @@ const application = (change: Partial<ApplicationResponse> = {}): ApplicationResp
     { itemId: 'i4', status: 'unknown', evidence: [], reason: 'Not shown', by: 'model' },
     { itemId: 'i5', status: 'partial', evidence: [], reason: 'Some', by: 'model' },
   ],
+  changedEvidence: [],
   score: score(),
   history: [{ number: 1, score: score(), source: 'analysis', createdAt: '2026-12-22T00:00:00Z' }],
   questions: [],
