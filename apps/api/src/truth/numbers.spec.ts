@@ -71,6 +71,12 @@ describe('findAmounts', () => {
     ['Cut it by nearly half', ['50 percent']],
     ['Kept double digit growth', ['NaN']],
     ['Raised $5 M', ['5000000 usd']],
+    ['Cut errors by .5%', ['0.5 percent']],
+    ['Saved $.5M', ['500000 usd']],
+    ['Cut latency to .2 ms', ['0.2 ms']],
+    ['Cut errors (.5%)', ['0.5 percent']],
+    ['Shipped v.5 of it', ['5']],
+    ['Grew it in 2020. 5 services followed', ['date', '5']],
     ['Served 2 B requests', ['2000000000']],
     ['Managed $3 bn', ['3000000000 usd']],
     ['Served 5 M active users', ['5000000']],
@@ -151,6 +157,13 @@ describe('findAmounts', () => {
   it('reads every number of a chunk that starts with a name', () => {
     expect(found('Moved S3:40% of files', ['S3'])).toEqual(['40 percent']);
     expect(found('Moved (S3/EC2/Lambda), saving 40%', ['S3', 'EC2'])).toEqual(['40 percent']);
+  });
+
+  it('takes digits for a name only where the whole name stands', () => {
+    expect(found('365 users moved to Office.', ['Office 365'])).toEqual(['365']);
+    expect(found('Moved 365 users to Office 365', ['Office 365'])).toEqual(['365']);
+    expect(found('Joined 365 Retail Markets', ['365 Retail Markets'])).toEqual([]);
+    expect(found('Ran Server 16', ['Windows Server 16'])).toEqual(['16']);
   });
 
   it('takes number words in a name of the record as that name', () => {

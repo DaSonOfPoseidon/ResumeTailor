@@ -206,9 +206,9 @@ const bare = (word: string) =>
 const BEFORE_COUNT =
   /(?:ed|ing)$|^(?:about|all|almost|another|around|first|just|last|nearly|next|only|over|top)$/;
 
-// The names that the evidence has: words with digits, and pairs such as "office 365". A name of the record or
-// of a skill is one as it stands. In a sentence, "Managed 5" is a count: a pair needs a capitalised word that
-// doesn't open the sentence and isn't a verb.
+// The words with digits that the evidence has, and the pairs of its sentences such as "Office 365". In a
+// sentence, "Managed 5" is a count: a pair needs a capitalised word that doesn't open the sentence and isn't a
+// verb. A name of the record or of a skill is matched whole, by wholeNames.
 function namesOf(names: readonly string[], texts: readonly string[]) {
   const words = new Set<string>();
   const sentenceWords = new Set<string>();
@@ -223,21 +223,32 @@ function namesOf(names: readonly string[], texts: readonly string[]) {
     parts.forEach((part, index) => {
       (sentence ? sentenceWords : words).add(part);
       const previous = written[index - 1];
-      if (previous === undefined) {
+      if (previous === undefined || !sentence) {
         return;
       }
       const named =
-        !sentence ||
-        (/^\p{Lu}/u.test(previous) &&
-          !BEFORE_COUNT.test(parts[index - 1]!) &&
-          index > 1 &&
-          !/[.!?;:]$/.test(written[index - 2]!));
+        /^\p{Lu}/u.test(previous) &&
+        !BEFORE_COUNT.test(parts[index - 1]!) &&
+        index > 1 &&
+        !/[.!?;:]$/.test(written[index - 2]!);
       if (named) {
         pairs.add(`${parts[index - 1]} ${part}`);
       }
     });
   }
   return { words, sentenceWords, pairs };
+}
+
+// The places of the text where a whole name of several words stands, such as "Office 365" or "Two Sigma". A
+// name of one word could be any count.
+function wholeNames(lower: string, names: readonly string[]): Uint8Array {
+  const covered = new Uint8Array(lower.length);
+  for (const name of names.map((name) => lowered(tidy(name))).filter((name) => /[ -]/.test(name))) {
+    for (const start of findWhole(lower, name)) {
+      covered.fill(1, start, start + name.length);
+    }
+  }
+  return covered;
 }
 
 // the word around a position, at most 40 characters to each side; "S3:40%" is two
@@ -268,6 +279,7 @@ function digitAmounts(
   lower: string,
   known: readonly string[],
   texts: readonly string[],
+  whole: Uint8Array,
 ): Amount[] {
   const names = namesOf(known, texts);
   const found: Amount[] = [];
@@ -291,7 +303,8 @@ function digitAmounts(
     done = end;
   };
 
-  for (const number of lower.matchAll(/\d+(?:[.,]\d+)*/g)) {
+  // ".5" is a half, but the dot of "v.5" or of "...5" is no decimal point
+  for (const number of lower.matchAll(/(?:(?<![\p{L}\p{N}.])\.)?\d+(?:[.,]\d+)*/gu)) {
     const at = number.index;
     let to = at + number[0].length;
     if (at < done) {
@@ -381,7 +394,7 @@ function digitAmounts(
     }
     const previous = bare(
       text
-        .slice(Math.max(0, word.start - 41), word.start - 1)
+        .slice(Math.max(0, word.start - 41), Math.max(0, word.start - 1))
         .split(' ')
         .at(-1)!,
     );
@@ -389,15 +402,16 @@ function digitAmounts(
       !currency &&
       !signed &&
       suffix.end === to &&
-      /^\p{Lu}/u.test(previous) &&
-      names.pairs.has(`${lowered(previous)} ${name}`)
+      (whole[at] === 1 ||
+        (/^\p{Lu}/u.test(previous) && names.pairs.has(`${lowered(previous)} ${name}`)))
     ) {
       done = to;
       continue;
     }
 
     const start = at - (currency?.[0].length ?? 0) - (signed ? 1 : 0) - (times ? 1 : 0);
-    const wellFormed = !fraction && /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(number[0]);
+    const wellFormed =
+      !fraction && /^(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)$/.test(number[0]);
 
     if (
       wellFormed &&
@@ -526,13 +540,8 @@ function wordAmounts(
   text: string,
   lower: string,
   digits: readonly Amount[],
-  names: readonly string[],
+  whole: Uint8Array,
 ): Amount[] {
-  // "Two Sigma" and "Seven-Eleven" count nothing. A name of one word could be any count.
-  const named = names
-    .map((name) => lowered(tidy(name)))
-    .filter((name) => /[ -]/.test(name))
-    .flatMap((name) => [...findWhole(lower, name)].map((start) => [start, start + name.length]));
   const found: Amount[] = [];
   const add = (from: number, to: number, change: Change, part: Partial<Amount> = {}) => {
     const end = part.end ?? to;
@@ -601,7 +610,8 @@ function wordAmounts(
     ) {
       continue;
     }
-    if (named.some(([start, end]) => from >= start! && from < end!)) {
+    // "Two Sigma" and "Seven-Eleven" count nothing
+    if (whole[from] === 1) {
       continue;
     }
     const fold = /^([a-z]+)fold$/.exec(first);
@@ -720,8 +730,9 @@ export function findAmounts(
 ): Amount[] {
   const text = tidy(raw);
   const lower = lowered(text);
-  const digits = digitAmounts(text, lower, names, texts);
-  const amounts = [...digits, ...wordAmounts(text, lower, digits, names)].sort(
+  const whole = wholeNames(lower, names);
+  const digits = digitAmounts(text, lower, names, texts, whole);
+  const amounts = [...digits, ...wordAmounts(text, lower, digits, whole)].sort(
     (a, b) => a.start - b.start,
   );
   // in "5-10%" and "$1-2M" the first number has the unit of the second
