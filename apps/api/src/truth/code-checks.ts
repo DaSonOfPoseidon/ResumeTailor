@@ -3,9 +3,15 @@
 // worse, though the separate verifier and the user's approval come after it. So in doubt an error is reported,
 // except where ordinary resume text would be blocked all the time.
 // Limits: the text is read as English; a rare phrasing can give a false error; and a technology or a name that
-// neither the dictionary nor the record knows is left to the verifier. The only length of time that needs no
-// metric is one of experience ("8 years of Go experience"), so "for 7 years" or "over the past 3 years" needs
-// one like any other number.
+// neither the dictionary nor the record knows is left to the verifier.
+// The only length of time that needs no metric is one of experience, in this closed form:
+//   N years|months [of] [professional, hands-on, ...] [skills] experience [in|with|using skills]
+// and then the phrase ends: the text ends, or . , ; : ( ) or a dash follows. What follows a comma, ":", ";", a
+// bracket or a dash is still part of the phrase when it starts with a skill or with "in", "with", "using",
+// "including" or "mainly", and after a list of skills a comma joins the next one. So "8 years of experience
+// building web applications", "... in software development" and "for 7 years" need a metric on a fact, as any
+// other number does. The way out is that metric, or to end the phrase: "8 years of experience. Builds web
+// applications."
 import type {
   CodeCheckCode,
   CodeCheckResult,
@@ -449,81 +455,105 @@ function isUnbroken(
   return true;
 }
 
-// words that say nothing about what the experience is in
-const QUALIFIERS = new Set(
-  'professional work industry hands-on relevant combined total and or'.split(' '),
+// stands for a skill of the dictionary or the record in the text that follows a number
+const MASK = '\uE000';
+const SKILLS = `${MASK}+(?:(?:, ?(?:(?:and|or) )?| (?:and|or) | ?[/&] ?)${MASK}+)*`;
+const QUALIFIER = '(?:professional|work|industry|hands-on|relevant|combined|total)';
+// "' of hands-on Go experience with Kubernetes", as it follows "8 years"
+const PHRASE = new RegExp(
+  `^'? ?(?:of )?(?:${QUALIFIER}(?:,| and)? )*(?:${SKILLS} )?experience( (?:in|with|using) ${SKILLS})?`,
 );
-const WORD = /[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*/gu;
-// what follows these names a field, a place or a role
-const FIELD = /^ (?:with|in|using|of|on|across|for|within|around|at|as) /;
-const LINKS = new Set(
-  'with in using of on across for within around at as a an the production'.split(' '),
+const ENDS = /^(?:$|\.(?= |$)| ?[,;:()]| - )/;
+// after such an end the phrase may still go on
+const GOES_ON = new RegExp(
+  `^ ?(?:(?:and|or|&) )?(?:${MASK}|(?:mainly|including|in|with|using)(?![\\p{L}\\p{N}-]))`,
+  'u',
+);
+const MORE = new RegExp(
+  `^ ?(?:(?:and|or|&) )?(?:(?:mainly|including) )?(?:(?:in|with|using) )?${SKILLS}`,
 );
 
-// The skills of "8 years of Go experience" or "8 years of experience with Go", or null when the number states
-// no length of experience that can be checked: then it needs a metric like any other number
+// The skills of a length of experience that has the closed form, or null when the number needs a metric
 function experienceIn(
   { text, lower }: Text,
   amount: Amount,
   groups: ReadonlyMap<string, ReadonlySet<string>>,
-  // the words of the employers, titles and schools that the evidence names
-  own: ReadonlySet<string>,
 ): string[] | null {
   if (amount.unit !== 'year' && amount.unit !== 'month') {
     return null;
   }
-  // a dot ends the sentence only before a space: "Node.js", ".NET"
-  const found = /^'? ?(?:of )?((?:(?:[^.;:!?()\s]|\.(?! ))+ ){0,8}?)experience\b/.exec(
-    lower.slice(amount.end, amount.end + 120),
-  );
-  const before = lower.slice(Math.max(0, amount.start - 40), amount.start);
   // "the past 3 years" says when, and not only how long
-  if (!found || /\b(?:past|last) (?:(?:over|about|nearly|almost) )?$/.test(before)) {
+  if (
+    /\b(?:past|last) (?:(?:over|about|nearly|almost) )?$/.test(
+      lower.slice(Math.max(0, amount.start - 40), amount.start),
+    )
+  ) {
     return null;
   }
-  const skills = new Set<string>();
-  // a part of the text with its skills taken out, and noted
-  const rest = (from: number, to: number) => {
-    const part = { text: text.slice(from, to), lower: lower.slice(from, to) };
-    let left = part.lower;
-    for (const [key, names] of groups) {
-      for (const { start, end } of [...names].flatMap((name) => skillSpans(part, name))) {
-        skills.add(key);
-        left = left.slice(0, start) + '|'.repeat(end - start) + left.slice(end);
-      }
-    }
-    return left;
-  };
-  const known = (words: string) =>
-    (words.match(WORD) ?? []).every(
-      (word) => QUALIFIERS.has(word) || LINKS.has(word) || own.has(word),
-    );
 
-  const end = amount.end + found[0].length;
-  const inside = rest(end - 'experience'.length - found[1]!.length, end - 'experience'.length);
-  if (!(inside.match(WORD) ?? []).every((word) => QUALIFIERS.has(word))) {
+  // the text after the number with its skills masked; a cut text doesn't end where the cut is
+  const cut = amount.end + 200;
+  const part = { text: text.slice(amount.end, cut), lower: lower.slice(amount.end, cut) };
+  const found = [...groups].flatMap(([key, names]) =>
+    [...names].flatMap((name) => skillSpans(part, name)).map((span) => ({ key, ...span })),
+  );
+  const masked = part.lower.replaceAll(MASK, '?').split('');
+  for (const { start, end } of found) {
+    masked.fill(MASK, start, end);
+  }
+  const after = masked.join('') + (lower.length > cut ? '\u2026' : '');
+
+  const phrase = PHRASE.exec(after);
+  if (!phrase) {
     return null;
   }
-  const following = lower.slice(end, end + 100).split(/[,;:!?()]|\.(?= |$)/)[0]!;
-  if (!FIELD.test(following)) {
-    // "building Go services": what was done, where only the skills are checked
-    rest(end, end + following.length);
-    return [...skills];
-  }
-  // a date after "since" is checked as a date
-  const clause = lower.slice(end, end + 120).split(/[;:!?()]|\.(?= |$)| since /)[0]!;
-  for (const [index, part] of rest(end, end + clause.length)
-    .split(',')
-    .entries()) {
-    // ", building services" goes on with the sentence
-    if (index > 0 && /^ ?\w+ing\b/.test(part)) {
-      break;
-    }
-    if (!known(part)) {
+  let rest = after.slice(phrase[0].length);
+  // whether the last thing was a list of skills, in which a comma joins the next one
+  let listed = phrase[1] !== undefined;
+  for (;;) {
+    const end = ENDS.exec(rest)?.[0];
+    if (end === undefined) {
       return null;
     }
+    if (end === '' || end === '.') {
+      break;
+    }
+    rest = rest.slice(end.length);
+    if (!GOES_ON.test(rest)) {
+      if (listed && end.trim() === ',') {
+        return null;
+      }
+      break;
+    }
+    const more = MORE.exec(rest);
+    if (!more) {
+      return null;
+    }
+    rest = rest.slice(more[0].length);
+    listed = true;
+    // a bracket that holds skills closes, and then the phrase still has to end
+    if (end.trim() === '(') {
+      if (!rest.startsWith(')')) {
+        return null;
+      }
+      rest = rest.slice(1);
+      listed = false;
+    }
   }
-  return [...skills];
+
+  // "Spring Boot" is not also "Spring"
+  const phraseEnd = after.length - rest.length;
+  const skills = found.filter(
+    (skill) =>
+      skill.start < phraseEnd &&
+      !found.some(
+        (other) =>
+          other.start <= skill.start &&
+          other.end >= skill.end &&
+          other.end - other.start > skill.end - skill.start,
+      ),
+  );
+  return [...new Set(skills.map(({ key }) => key))];
 }
 
 // after "to" and "helped", the base form is the verb
@@ -650,7 +680,6 @@ export function checkUnit(
   );
   const counted = amounts.filter(({ date }) => !date);
   const clauseOf = clausesOf(lower);
-  const ownWords = new Set(allowed.flatMap(({ name }) => wordsOf(name)));
   // the professional months of the evidence, for a skill only of the facts that name it
   const hasExperience = (amount: Amount, skillsAsked: string[]) => {
     const needed = amount.value * (amount.unit === 'year' ? 12 : 1);
@@ -689,14 +718,24 @@ export function checkUnit(
     const previous = counted[order - 1];
     const next = counted[order + 1];
     order += 1;
-    const experience = experienceIn(source, amount, groups, ownWords);
+    const experience = experienceIn(source, amount, groups);
     if (experience && hasExperience(amount, experience)) {
       return;
     }
     const refs = covering[index]!;
     if (refs.length === 0) {
+      const length =
+        (amount.unit === 'year' || amount.unit === 'month') &&
+        /\bexperience\b/.test(lower.slice(amount.end, amount.end + 100));
+      const way = length
+        ? ' Without one, it passes only as a length of experience that the dates of the facts show, in a phrase that ends after "experience" or its skills.'
+        : '';
       results.push(
-        problem('number_unreferenced', quote, `No metric of a supporting fact backs "${quote}".`),
+        problem(
+          'number_unreferenced',
+          quote,
+          `No metric of a supporting fact backs "${quote}".${way}`,
+        ),
       );
       return;
     }

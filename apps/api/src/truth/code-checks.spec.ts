@@ -280,15 +280,60 @@ describe('number_unreferenced', () => {
     "8+ years' professional experience",
     'Over 8 years of hands-on industry experience',
     '8 years of TypeScript experience',
+    '8 years of professional TypeScript experience',
     '8 years of experience with TypeScript',
-    '8 years of experience with TypeScript at Example Works',
-    'Engineer with 8 years of experience building editors',
-    '8 years of experience with TypeScript, building editors',
-    '8 years of experience as a Software Engineer',
-    '8 years of experience across TypeScript in production',
-    '8 years of experience with TypeScript since 2019',
+    '8 years of experience using TypeScript and JavaScript.',
+    'Developer with 8 years of experience, mainly in TypeScript.',
+    'Developer with 8 years of experience (TypeScript).',
+    'Developer with 8 years of experience - including TypeScript',
+    '8 years of experience, with TypeScript',
+    '8 years of experience, building editors',
+    '8 years of experience. Builds web applications.',
+    '8 years of experience: editors and their tests',
+    '8 years of experience; a builder of editors',
   ])('takes a length of experience that the dates show: %j', (text) => {
-    expect(codes(text)).toEqual([]);
+    const own = did('Built editors in TypeScript and JavaScript', [], ['TypeScript', 'JavaScript']);
+    expect(codes(text, [], [work, own], [...facts, own])).toEqual([]);
+  });
+
+  it.each([
+    '8 years of experience building editors',
+    '8 years of experience leading teams',
+    '8 years of experience working in payments',
+    '8 years of experience as a Software Engineer',
+    '8 years of experience at Example Works',
+    '8 years of experience in software development',
+    '8 years of software development experience',
+    '8 years of experience with TypeScript in production',
+    '8 years of experience with TypeScript since 2019',
+    '8 years of experience with TypeScript, embedded systems',
+    '8 years of experience, mainly payments',
+    '8 years of experience, including in payments',
+    '8 years of experience - in payments',
+    '8 years of experience (in payments)',
+    '8 years of experience (TypeScript) building editors',
+    '(8 years of experience) in payments',
+    '8 years of experience-led design',
+    '8 years of experience!',
+    '8 years of experience and payments',
+    '8 years of experience with TypeScript at Example Works',
+    '8 years of experience with TypeScript, building editors',
+    '8 years of experience across TypeScript in production',
+    '8 years of experience as an Engineering Manager',
+  ])('needs a metric for anything more than a length of experience: %j', (text) => {
+    expect(codes(text)).toContain('number_unreferenced');
+  });
+
+  it('says how a length of experience can pass', () => {
+    const [result] = check('8 years of experience building editors');
+    expect(result!.message).toContain('a phrase that ends after "experience" or its skills');
+  });
+
+  it('takes the longer of two skill names', () => {
+    const own = did('Built services with Spring Boot', [], ['Spring Boot']);
+    expect(codes('8 years of Spring Boot experience', [], [work, own], [...facts, own])).toEqual(
+      [],
+    );
   });
 
   it.each([
