@@ -119,17 +119,20 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
       currency or x/times are what was counted: "what" repeats them or is empty. A "+" directly after the number
       or the unit makes a count "or more"; a change or from-to with one is not placed.
     - Every number of a result, those of its texts included, must stand in the original line as a whole number. A %,
-      a currency or an x there, and letters glued to the number, are part of it and must be the result's unit. An
-      end of a range written with a dash ("20 - 30%") is no whole number, nor is a number joined to a word by a
-      hyphen ("7-figure") or part of a ratio ("24/7"). A number with a "+" after it in the line stands only for
-      "or more". A "hundred", "thousand", "million", "billion", "trillion" or "dozen" after it must begin the
-      result's unit or "what".
+      a currency or an x there, and letters glued to the number, are part of it and must be the result's unit. It is
+      no whole number at either end of a range written with a dash ("20 - 30%"), joined to a word by a hyphen
+      ("7-figure"), in a ratio ("24/7") or beside a currency other than $, € and £. A number with a "+" after it in
+      the line stands only for "or more". A scale after it ("million", "dozen", "M", "K") must begin the result's
+      unit or "what". "or more", "or so", "on average" and the like after it make it inexact, and it is not placed.
     - A count's lead-in is copied from the line: the words before the number, back to and including the first that is
-      none of a, an, the, about, around, approximately, over, under, nearly, almost, more, less, than, up, to, at,
-      least, roughly, some. The line must state the number in one place, with such a word before it.
-    - A change whose line has "to" directly before the amount states where something ended up, and is not placed.
-    - A change or from-to whose line has a hedge before an amount ("by about 30%") is not placed, as it would be
-      lost.
+      neither an article, a hedge nor one of "more", "less", "up", "to" and "at". The line must state the number in
+      one place, with such a word before it.
+    - A change or from-to whose line has a hedge before an amount ("by about 30%", "upwards of", "as much as",
+      "within") is not placed, as it would be lost. The hedges are a fixed list in the code.
+    - A change whose amount follows "to", "at", "from", "reaching", "achieving" or the like states where something
+      ended up, and is not placed, unless a word such as "reduction" or "faster" follows the amount.
+    - A from-to is placed only where the line has "to" or an arrow before the "to" value, so that the two are a
+      range and are not swapped.
     - A field that the kind doesn't use must be empty or only repeat a kept value. Used are: change = direction,
       subject, amount, period; from-to = subject, from, to, period, and direction only if the values show the same;
       count = what, amount, period. There are no other exceptions.

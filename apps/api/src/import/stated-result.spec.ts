@@ -314,6 +314,122 @@ describe('resultOf', () => {
     );
   });
 
+  it('places no change or range with a hedge of more than one word, or an inexact one', () => {
+    for (const hedge of [
+      'approx.',
+      'approx',
+      'an estimated',
+      'est.',
+      'circa',
+      'as much as',
+      'as many as',
+      'as high as',
+      'as little as',
+      'as low as',
+      'upwards of',
+      'close to',
+      'in excess of',
+      'north of',
+      'just shy of',
+      'an average of',
+      'near',
+      'virtually',
+      'a projected',
+      'below',
+      'within',
+      'between 20 and',
+      '≥',
+      '±',
+    ]) {
+      expect(byLine(`Cut load time by ${hedge} 30%`, '30%'), hedge).toBeNull();
+    }
+  });
+
+  it('places no number that a word after it makes inexact', () => {
+    for (const after of ['or more', 'or so', 'or better', 'on average', '-ish']) {
+      expect(byLine(`Cut load time by 30% ${after}`, '30%'), after).toBeNull();
+    }
+    expect(said(range('40', '5 min'), 'Cut load time from 40 to 5 min or less')).toBeNull();
+    expect(counted('Served 40 or more users', '40')).toBeNull();
+    expect(counted('Served 40 users or so', '40')).toBeNull();
+    expect(counted('Served 40 users or teams', '40')).toBe('Served 40 users');
+  });
+
+  it("keeps a count's hedge of several words in its lead-in", () => {
+    for (const [line, lead] of [
+      ['Served upwards of 40 users', 'Served upwards of'],
+      ['Served as many as 40 users', 'Served as many as'],
+      ['Served an average of 40 users', 'Served an average of'],
+      ['Answered within 40 users', 'Answered within'],
+      ['Led a team of 40 users', 'of'],
+    ] as const) {
+      expect(counted(line, '40'), line).toBe(`${lead} 40 users`);
+    }
+  });
+
+  it('places no change with a value that was reached, and not an amount of change', () => {
+    for (const before of [
+      'to just',
+      'to only',
+      'to a mere',
+      'to a low of',
+      'at',
+      'from',
+      'reaching',
+      'and achieved',
+      'hitting a',
+      'for an uptime of',
+      '->',
+    ]) {
+      expect(byLine(`Cut load time ${before} 30%`, '30%'), before).toBeNull();
+    }
+    for (const line of [
+      'Changes led to a 30% cut in load time',
+      'Achieved a 30% reduction in load time',
+      'Achieved 30% faster load time',
+      'Got a reduction of 30% in load time',
+      'Led to 30% savings',
+    ]) {
+      expect(byLine(line, '30%'), line).not.toBeNull();
+    }
+  });
+
+  it('places a range only where the line says what it went to', () => {
+    const to = range('40 min', '5 min');
+    for (const line of [
+      'Cut load time from 40 min to 5 min',
+      'Cut load time from 40 min to just 5 min',
+      'Cut load time, to 5 min from 40 min',
+      'Cut load time: 40 min → 5 min',
+      'Cut load time: 40min->5min',
+    ]) {
+      expect(said(to, line), line).toBe('load time from 40 min to 5 min');
+    }
+    // swapped, or two numbers that are no range
+    expect(said(range('5 min', '40 min'), 'Cut load time from 40 min to 5 min')).toBeNull();
+    expect(said(range('5 min', '40 min'), 'Cut load time, to 5 min from 40 min')).toBeNull();
+    expect(said(range('40', '5'), 'Trained 40 staff on 5 tools')).toBeNull();
+  });
+
+  it('places no number beside an abbreviated scale or another currency', () => {
+    for (const line of [
+      'Raised $2 M in funding',
+      'Raised $2 K in funding',
+      'Raised $2 bn in funding',
+    ]) {
+      expect(counted(line, '$2', 'in funding'), line).toBeNull();
+    }
+    for (const line of ['Raised ₹2 in funding', 'Raised CHF 2 in funding', 'Raised 2 CHF now']) {
+      expect(counted(line, '2', 'in funding'), line).toBeNull();
+    }
+    expect(counted('Ran 2 meetings', '2', 'meetings')).toBe('Ran 2 meetings');
+    // names that only start like a scale or a currency
+    for (const what of ['B2B clients', 'M&A deals', 'K-12 schools', 'CAD drawings']) {
+      expect(counted(`Handled 40 ${what}`, '40', what), what).toBe(`Handled 40 ${what}`);
+    }
+    expect(byLine('Cut load time by 2 min', '2 min')).not.toBeNull();
+  });
+
   it('places no result with a number that the line does not state', () => {
     const line = 'Cut tier 2 load time by 30% in 6 months';
     const tier = { subject: 'tier 2 load time', period: 'in 6 months' };

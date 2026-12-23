@@ -18,20 +18,54 @@ const AMOUNT = new RegExp(`^(${CURRENCY})? ?(\\d+(?:[.,]\\d+)*)(\\+)? ?(.*)$`, '
 const UNIT = /^(%|[$€£]|(?!(k|mm?|bn?)$)\p{L}[\p{L} /.-]*)?$/iu;
 const CURRENCY_BEFORE = new RegExp(`(${CURRENCY}) ?$`, 'iu');
 // What makes a number a piece of something else: letters or a point glued to its front, a word joined to it
-// ("7-figure"), a ratio ("24/7"), or the other end of a range
-const PIECE_BEFORE = /(?:[\p{L}.,]|\d%? ?[-–—] ?|\d[+/:])$/u;
-const PIECE_AFTER = /^%?(?: ?(?:[-–—] ?|\+)[$€£]?\d|-\p{L}|[/:]\d)/u;
+// ("7-figure"), a ratio ("24/7"), the other end of a range, or a currency that isn't read here
+const CURRENCIES_UNREAD =
+  '[₹¥₩₽₺₪₫₱₴฿]|(?<!\\p{L})(?:chf|inr|aud|jpy|cny|nzd|sek|nok|dkk|sgd|hkd|zar|brl|mxn)(?!\\p{L})';
+const PIECE_BEFORE = new RegExp(
+  `(?:[\\p{L}.,]|\\d%? ?[-–—] ?|\\d[+/:]|(?:${CURRENCIES_UNREAD}) ?)$`,
+  'iu',
+);
+const PIECE_AFTER = new RegExp(
+  `^(?:%?(?: ?(?:[-–—] ?|\\+)[$€£]?\\d|-\\p{L}|[/:]\\d)| ?(?:${CURRENCIES_UNREAD}))`,
+  'iu',
+);
 // a word after a number that multiplies it, which what is kept must therefore say too
-const SCALE_AFTER = /^ (hundred|thousand|million|billion|trillion|dozen)/i;
+const SCALE_AFTER =
+  /^ ((?:hundred|thousand|million|billion|trillion|dozen)s?|k|mm?|bn?)(?![\p{L}\d&-])/iu;
+// words after a number that make it inexact, such as "30% or more"
+const INEXACT_AFTER =
+  /^(?:%|x)?(?:(?: ?\p{L}+)? or (?:more|so|less|fewer|better|higher|lower)\b|(?: ?(?:percent|times))? ?(?:on average|-?ish)\b)/iu;
 // what belongs to a number in a line: letters glued to it or a unit mark, with a "+" on either side of them
 const AFTER = /^( ?\+)?(\p{L}+| ?(?:%|percent\b|times\b|usd\b|eur\b|gbp\b|[$€£]))?( ?\+)?/iu;
 // the "+" after a word unit, as in "40 hours+", which is not the one of a name such as "C++"
 const WORD_PLUS = /^ \p{L}+\+(?![+\p{L}\d])/u;
 
-// the words that don't say what a number is of, and those of them that make it inexact
-const HEDGES = 'about|around|approximately|over|under|nearly|almost|than|least|roughly|some|up to';
-const SKIPPED = new Set(`a an the more less up to at ${HEDGES}`.split(/[ |]/));
-const HEDGE = new RegExp(`(?:(?:^| )(?:${HEDGES})(?: (?:a|an|the))?|~)$`, 'i');
+// The words before an amount are read by these lists alone. Hedges make it inexact.
+const HEDGES = [
+  'about|around|approximately|approx|circa|estimated|est|roughly|some|nearly|almost|virtually|practically',
+  'typically|potentially|projected|expected|average|average of|over|under|above|below|beyond|past|within',
+  'near|close to|shy of|north of|excess of|upwards? of|than|least|most|up to|as much as|as many as',
+  'as high as|as little as|as low as|between|between \\S+ and',
+].join('|');
+const HEDGE = new RegExp(`(?:(?:^| )(?:${HEDGES})(?: (?:a|an|the))?|[~±])$`, 'i');
+// the words that don't say what a count is of, so its lead-in goes back past them
+const FILLER = new RegExp(`(?:^| )(?:a|an|the|more|less|up|to|at|${HEDGES})$`, 'i');
+// words that may stand between a word such as "to" and the number that it is about
+const ONLY =
+  '(?: (?:a|an|the|just|only|mere|barely|merely|simply|low of|high of|level of|total of|rate of))*';
+const NOUNS =
+  'reduction|increase|decrease|cut|drop|decline|gain|rise|growth|improvement|boost|saving';
+// a value that was reached, and no amount of change, unless a word such as "reduction" or "faster" follows
+const REACHED = new RegExp(
+  `(?:(?:^| )(?:to|at|from|reach(?:es|ed|ing)?|achiev(?:e|ed|es|ing)|hit(?:s|ting)?|attain(?:s|ed|ing)?|(?<!(?:${NOUNS})s? )of)${ONLY}|→)$`,
+  'i',
+);
+const CHANGE_AFTER = new RegExp(
+  `^(?:%|x| ?percent| times)?[ -](?:${NOUNS}|faster|slower|more|less|fewer|higher|lower|better)`,
+  'i',
+);
+// how a line says that a number is what a range went to
+const WENT_TO = new RegExp(`(?:(?:^| )to${ONLY}|→)$`, 'i');
 
 const fold = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -71,19 +105,32 @@ function placesOf(line: string, value: number) {
     const marks = [currency, suffix?.trim()].filter((mark) => mark !== undefined);
     const atLeast = Boolean(plus ?? plusAfter) || WORD_PLUS.test(after);
     const scale = SCALE_AFTER.exec(after)?.[1]?.toLowerCase() ?? '';
-    return [{ head, marks, atLeast, scale }];
+    return [{ head, after, marks, atLeast, scale }];
   });
 }
 
-// the words of a text, with "<", ">" and "≈" kept as the hedge that "~" is
+// the words of a text, with arrows as "→" and the signs that hedge a number as "~"
 const wordsOf = (text: string) =>
-  text.replace(/[<>≈]/g, '~').split(/\s+/).map(bare).filter(Boolean);
+  text
+    .replace(/->|=>/g, ' → ')
+    .replace(/[<>≈≤≥]/g, '~')
+    .split(/\s+/)
+    .map(bare)
+    .filter(Boolean);
+// the last words before a number, which the patterns above are tried on
+const lastWords = (head: string) => wordsOf(head.slice(-60)).join(' ');
 
 // The words before a count's number, back to the first that says something, or '' when the line has none
 function leadIn(head: string): string {
   const words = wordsOf(head);
-  const at = words.findLastIndex((word) => !SKIPPED.has(word.toLowerCase()));
-  const lead = at < 0 ? [] : words.slice(at);
+  let end = words.length;
+  // a few words at a time, so that a long line takes no time
+  let filler = FILLER.exec(words.slice(-3).join(' '));
+  while (filler && end > 0) {
+    end -= filler[0].trim().split(' ').length;
+    filler = FILLER.exec(words.slice(Math.max(0, end - 3), end).join(' '));
+  }
+  const lead = end > 0 ? words.slice(end - 1) : [];
   // a "~" or a dash is no word, and would be lost or read as one
   return lead.every((word) => /\p{L}/u.test(word)) ? lead.join(' ') : '';
 }
@@ -163,22 +210,26 @@ export function resultOf(stated: StatedResult, line: string): Metric | null {
   }
   const fitting = places.map((all) =>
     all.filter(
-      ({ marks, scale }) =>
+      ({ after, marks, scale }) =>
+        !INEXACT_AFTER.test(after) &&
         marks.every((mark) => unit !== null && written(mark) === written(unit)) &&
-        [what, unit ?? ''].some((kept) => fold(kept).startsWith(scale)),
+        (scale === '' || [what, unit ?? ''].some((kept) => fold(kept).split(' ')[0] === scale)),
     ),
   );
   const found = fitting.flat();
   const stands = numbersOf(line);
-  const before = found.map(({ head }) => wordsOf(head.slice(-40)).join(' '));
   if (
     fitting.some((all) => all.length === 0) ||
     (unit !== null && isMark(unit) && found.every(({ marks }) => marks.length === 0)) ||
     !numbersOf(`${subject} ${what} ${period}`).every((number) => stands.includes(number)) ||
     // a count keeps a hedge in its lead-in, and the other kinds would lose it
-    (type !== 'count' && before.some((words) => HEDGE.test(words))) ||
-    // "to 30%" says where something ended up, and not how much it changed
-    (type === 'change' && before.some((words) => /(?:^| )to$/i.test(words)))
+    (type !== 'count' && found.some(({ head }) => HEDGE.test(lastWords(head)))) ||
+    (type === 'change' &&
+      found.some(
+        ({ head, after }) => REACHED.test(lastWords(head)) && !CHANGE_AFTER.test(after),
+      )) ||
+    // without it the two may be swapped, or be no range at all
+    (range && !fitting[1]!.some(({ head }) => WENT_TO.test(lastWords(head))))
   ) {
     return null;
   }

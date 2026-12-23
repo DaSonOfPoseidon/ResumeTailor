@@ -187,6 +187,7 @@ new class.
 - **A field dropped without a word.** A schema keeps only its own keys, so a mapping can lose part of what was stated,
   and what is kept then says something else: a count lost its "$" and "50,000 in grants" was no longer money. For every
   field a mapping drops, ask whether the rest still means the same, and leave the whole item out when it doesn't. The
-  same holds for what the source line has around a number, such as a hedge, a sign or a unit glued to it. Test each
-  kind with the fields of the others filled in. Found by the gate on the import of results
+  same holds for what the source line has around a number, such as a hedge, a sign, a unit glued to it or a word
+  that makes it a value reached rather than a change. Test each kind with the fields of the others filled in, and the
+  several ways people write each of these. Found by the gate on the import of results
   (`apps/api/src/import/stated-result.ts`).
