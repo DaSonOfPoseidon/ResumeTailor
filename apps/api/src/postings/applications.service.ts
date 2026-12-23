@@ -523,7 +523,7 @@ export class ApplicationsService implements OnModuleInit {
     return {
       stepId: ctx.stepId,
       signal: ctx.signal,
-      approvedExternalModelConfigIds: ctx.approvedExternalModelConfigIds,
+      approvedExternalRevisionIds: ctx.approvedExternalRevisionIds,
       redaction,
     };
   }

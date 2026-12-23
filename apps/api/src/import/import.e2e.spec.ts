@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import type { FactsResponse, RunResponse, UploadResponse } from '@resumetailor/shared';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
+import { eq, sql } from 'drizzle-orm';
 import { createLocalJWKSet } from 'jose';
 import request from 'supertest';
 import { APP_ORIGIN, createTestApp, makeKey, mintToken, testEnv } from '../../test/support/app.js';
@@ -13,7 +14,7 @@ import { createDb } from '../db/client.js';
 import { fact } from '../db/schema/facts.js';
 import { storedFile } from '../db/schema/files.js';
 import { aiCall } from '../db/schema/llm.js';
-import { taskModel } from '../db/schema/models.js';
+import { modelConfig, modelConfigRevision, taskModel } from '../db/schema/models.js';
 import { FactService } from '../facts/facts.service.js';
 import { LlmService } from '../llm/llm.module.js';
 import { runTask } from '../llm/run-task.js';
@@ -269,21 +270,93 @@ describe('POST /api/import', () => {
     const waiting = await settled(runId);
     expect(waiting).toMatchObject({
       status: 'awaiting_user',
-      awaiting: { kind: 'external_fallback_approval', toModelConfigId: outside.configId },
+      awaiting: {
+        kind: 'external_fallback_approval',
+        toModelConfigId: outside.configId,
+        toModelConfigRevisionId: outside.revision.id,
+      },
     });
     expect(JSON.stringify(waiting.awaiting)).not.toContain('555-0142');
     expect(external.doGenerateCalls).toHaveLength(0);
 
     await send(`runs/${runId}/resume`).send({}).expect(409);
     await send(`runs/${runId}/resume`)
-      .send({ approveExternalModelConfigId: randomUUID() })
+      .send({ approveExternalRevisionId: randomUUID() })
       .expect(409);
+    // a click that names the config only approves nothing
     await send(`runs/${runId}/resume`)
       .send({ approveExternalModelConfigId: outside.configId })
+      .expect(409);
+    await send(`runs/${runId}/resume`)
+      .send({ approveExternalRevisionId: outside.revision.id })
       .expect(204);
     expect((await settled(runId)).status).toBe('succeeded');
     expect(external.doGenerateCalls).toHaveLength(1);
     await send(`runs/${runId}/resume`).send({}).expect(409);
+    await pg.db.update(taskModel).set({ fallbackModelConfigIds: [] });
+  });
+
+  // A run that waits for the approval of `outside`, the fallback of a local model that is down
+  async function parked() {
+    const outside = await seedModel(pg.db, TASK, { provider: { locality: 'external' } });
+    await seedModel(pg.db, TASK);
+    await pg.db.update(taskModel).set({ fallbackModelConfigIds: [outside.configId] });
+    local.doGenerate = async () => {
+      throw new APICallError({
+        message: 'down',
+        url: 'http://localhost',
+        requestBodyValues: {},
+        statusCode: 503,
+      });
+    };
+    const runId = await start(await uploaded());
+    expect((await settled(runId)).status).toBe('awaiting_user');
+    return { outside, runId };
+  }
+
+  it('asks again when the model was edited, and refuses a click for the earlier one', async () => {
+    const { outside, runId } = await parked();
+    const [edited] = await pg.db
+      .insert(modelConfigRevision)
+      .values({ ...outside.revision, id: undefined, modelId: 'another-model' })
+      .returning();
+    await pg.db
+      .update(modelConfig)
+      .set({ currentRevisionId: edited!.id })
+      .where(eq(modelConfig.id, outside.configId));
+    const click = (revisionId: string) =>
+      send(`runs/${runId}/resume`).send({ approveExternalRevisionId: revisionId });
+
+    // the click is for what the page showed, so it is taken, but the edited model gets nothing
+    await click(outside.revision.id).expect(204);
+    expect(await settled(runId)).toMatchObject({
+      status: 'awaiting_user',
+      awaiting: { toModelConfigRevisionId: edited!.id },
+    });
+    expect(external.doGenerateCalls).toHaveLength(0);
+    // a second tab that still shows the earlier question
+    await click(outside.revision.id).expect(409);
+    await click(edited!.id).expect(204);
+    expect((await settled(runId)).status).toBe('succeeded');
+    expect(external.doGenerateCalls).toHaveLength(1);
+    await pg.db.update(taskModel).set({ fallbackModelConfigIds: [] });
+  });
+
+  it('reads a run that was parked before approvals named a revision, and asks again', async () => {
+    const { outside, runId } = await parked();
+    await pg.db.execute(
+      sql`UPDATE workflow_run SET awaiting = awaiting - 'toModelConfigRevisionId' WHERE id = ${runId}`,
+    );
+    expect((await settled(runId)).awaiting).not.toHaveProperty('toModelConfigRevisionId');
+
+    await send(`runs/${runId}/resume`).send({}).expect(204);
+
+    expect(await settled(runId)).toMatchObject({
+      status: 'awaiting_user',
+      awaiting: { toModelConfigRevisionId: outside.revision.id },
+    });
+    expect(external.doGenerateCalls).toHaveLength(0);
+    await send(`runs/${runId}/cancel`).send({}).expect(204);
     await pg.db.update(taskModel).set({ fallbackModelConfigIds: [] });
   });
 

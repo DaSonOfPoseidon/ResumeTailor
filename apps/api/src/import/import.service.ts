@@ -167,7 +167,7 @@ export class ImportService implements OnModuleInit {
       {
         stepId: ctx.stepId,
         signal: ctx.signal,
-        approvedExternalModelConfigIds: ctx.approvedExternalModelConfigIds,
+        approvedExternalRevisionIds: ctx.approvedExternalRevisionIds,
         redaction: contact,
         // an answer whose facts could not be saved is in the cache too
         bypassCache: await this.failedBefore(file.sha256),

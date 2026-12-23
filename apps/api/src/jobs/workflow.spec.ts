@@ -536,8 +536,8 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     const name = register({
       a,
       b: async (ctx) => {
-        seen.push(ctx.approvedExternalModelConfigIds);
-        if (ctx.approvedExternalModelConfigIds.length < 2) {
+        seen.push(ctx.approvedExternalRevisionIds);
+        if (ctx.approvedExternalRevisionIds.length < 2) {
           throw new AwaitingUserError({ kind: 'permanent_error', message: 'approve me' });
         }
         return 'out-b';
@@ -547,15 +547,15 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     const runId = await service.startRun(name, null);
     await waitForRun(db, runId, 'awaiting_user');
 
-    await service.resumeRun(runId, { approveExternalModelConfigId: first });
+    await service.resumeRun(runId, { approveExternalRevisionId: first });
     await waitFor(() => seen.length === 2, 'the second attempt');
     await waitForRun(db, runId, 'awaiting_user');
     // approving the same model again adds nothing
-    await service.resumeRun(runId, { approveExternalModelConfigId: first });
+    await service.resumeRun(runId, { approveExternalRevisionId: first });
     await waitFor(() => seen.length === 3, 'the third attempt');
     await waitForRun(db, runId, 'awaiting_user');
     // a second approval adds to the first instead of replacing it
-    await service.resumeRun(runId, { approveExternalModelConfigId: second });
+    await service.resumeRun(runId, { approveExternalRevisionId: second });
     await waitForRun(db, runId, 'succeeded');
 
     expect(seen).toEqual([[], [first], [first], [first, second]]);
@@ -572,11 +572,11 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     const runId = await service.startRun(name, null);
     await waitForRun(db, runId, 'succeeded');
 
-    await service.resumeRun(runId, { approveExternalModelConfigId: randomUUID() });
+    await service.resumeRun(runId, { approveExternalRevisionId: randomUUID() });
 
     expect((await runOf(db, runId))?.status).toBe('succeeded');
     const steps = await stepsOf(db, runId);
-    expect(steps.every((step) => step.approvedExternalModelConfigIds.length === 0)).toBe(true);
+    expect(steps.every((step) => step.approvedExternalRevisionIds.length === 0)).toBe(true);
   });
 
   it('PermanentTaskError fails the step and the run without retries', async () => {

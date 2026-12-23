@@ -61,17 +61,22 @@ function modelIds(reason: AwaitingUserReason | null): string[] {
           @if (reason.kind === 'external_fallback_approval' && !labels()[reason.toModelConfigId]) {
             <p class="note">The model's name could not be loaded. Trying again.</p>
           }
+          @if (reason.kind === 'external_fallback_approval' && !reason.toModelConfigRevisionId) {
+            <p class="note">This question is from before an update. Cancel it and start again.</p>
+          }
           <div class="actions">
             @if (reason.kind === 'external_fallback_approval') {
-              <button
-                type="button"
-                class="primary"
-                data-test="approve"
-                [disabled]="busy() || !labels()[reason.toModelConfigId]"
-                (click)="resume(reason.toModelConfigId)"
-              >
-                Send this to {{ modelName(reason.toModelConfigId) }}
-              </button>
+              @if (reason.toModelConfigRevisionId; as revision) {
+                <button
+                  type="button"
+                  class="primary"
+                  data-test="approve"
+                  [disabled]="busy() || !labels()[reason.toModelConfigId]"
+                  (click)="resume(revision)"
+                >
+                  Send this to {{ modelName(reason.toModelConfigId) }}
+                </button>
+              }
             } @else {
               <button
                 type="button"
@@ -185,8 +190,8 @@ export class RunStatus {
     }
   }
 
-  protected resume(approveExternalModelConfigId?: string): Promise<void> {
-    return this.act('resume', approveExternalModelConfigId ? { approveExternalModelConfigId } : {});
+  protected resume(approveExternalRevisionId?: string): Promise<void> {
+    return this.act('resume', approveExternalRevisionId ? { approveExternalRevisionId } : {});
   }
 
   protected cancel(): Promise<void> {

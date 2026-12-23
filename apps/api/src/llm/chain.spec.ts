@@ -120,6 +120,26 @@ async function seedChain(
   };
 }
 
+// A revision is never edited, so an edit to a model adds a new one and makes it current
+async function editModel(
+  seeded: Seeded,
+  changes: Partial<typeof modelConfigRevision.$inferInsert> = {},
+) {
+  const [current] = await db
+    .select()
+    .from(modelConfigRevision)
+    .where(eq(modelConfigRevision.id, seeded.revisionId));
+  const [edited] = await db
+    .insert(modelConfigRevision)
+    .values({ ...current!, id: undefined, createdAt: undefined, ...changes })
+    .returning();
+  await db
+    .update(modelConfig)
+    .set({ currentRevisionId: edited!.id })
+    .where(eq(modelConfig.id, seeded.configId));
+  return edited!;
+}
+
 async function callsFor(taskName: string) {
   return db
     .select()
@@ -218,21 +238,9 @@ describe('runTask fallback chain', () => {
       { locality: 'local', model: rambling },
       { locality: 'local', model: fallback },
     ]);
-    // a revision is never edited, so the primary gets a new one
-    const [current] = await db
-      .select()
-      .from(modelConfigRevision)
-      .where(eq(modelConfigRevision.id, seeded[0]!.revisionId));
-    const [limited] = await db
-      .insert(modelConfigRevision)
-      .values({ ...current!, id: undefined, createdAt: undefined, ...limits })
-      .returning();
-    await db
-      .update(modelConfig)
-      .set({ currentRevisionId: limited!.id })
-      .where(eq(modelConfig.id, seeded[0]!.configId));
+    const limited = await editModel(seeded[0]!, limits);
     const createModel: RunTaskDeps['createModel'] = (_provider, rev) =>
-      rev.id === limited!.id ? rambling : fallback;
+      rev.id === limited.id ? rambling : fallback;
 
     const result = await runTask({ ...deps, createModel }, task, { echo: 'hi' });
 
@@ -280,6 +288,7 @@ describe('runTask fallback chain', () => {
       kind: 'external_fallback_approval',
       fromModelConfigId: seeded[0]!.configId,
       toModelConfigId: seeded[1]!.configId,
+      toModelConfigRevisionId: seeded[1]!.revisionId,
     });
     expect(doGenerate).not.toHaveBeenCalled();
     expect(external.doGenerateCalls).toHaveLength(0);
@@ -327,7 +336,7 @@ describe('runTask fallback chain', () => {
     });
   });
 
-  it('with its config approved, the external fallback runs', async () => {
+  it('with its revision approved, the external fallback runs, and again on a retry', async () => {
     const task = uniqueTask();
     const external = working();
     const { seeded, deps } = await seedChain(task.name, [
@@ -335,18 +344,51 @@ describe('runTask fallback chain', () => {
       { locality: 'external', model: external },
     ]);
 
-    const result = await runTask(
-      deps,
-      task,
-      { echo: 'hi' },
-      { approvedExternalModelConfigIds: [seeded[1]!.configId] },
-    );
+    const approved = { approvedExternalRevisionIds: [seeded[1]!.revisionId], bypassCache: true };
+
+    const result = await runTask(deps, task, { echo: 'hi' }, approved);
+    await runTask(deps, task, { echo: 'hi' }, approved);
 
     expect(result.output).toEqual({ ok: true, echo: 'hi' });
-    expect(external.doGenerateCalls).toHaveLength(1);
+    expect(external.doGenerateCalls).toHaveLength(2);
   });
 
-  it('approval for one model config does not approve another', async () => {
+  it('an approval does not cover the model that an edit puts in its place, nor the edit back', async () => {
+    const task = uniqueTask();
+    const external = working();
+    const { seeded, deps } = await seedChain(task.name, [
+      { locality: 'local', model: failing(503) },
+      { locality: 'external', model: external },
+    ]);
+    const primary = deps.createModel!;
+    const createModel: RunTaskDeps['createModel'] = (provider, rev) =>
+      provider.locality === 'local' ? primary(provider, rev) : external;
+    const approved = { approvedExternalRevisionIds: [seeded[1]!.revisionId] };
+    const run = () =>
+      runTask({ ...deps, createModel }, task, { echo: 'hi' }, approved).catch((e: unknown) => e);
+
+    const edited = await editModel(seeded[1]!, { modelId: 'another-model' });
+    const asked = await run();
+    // back to the settings the user approved: it is still a model they were not asked about
+    const restored = await editModel(seeded[1]!);
+    const askedAgain = await run();
+
+    for (const [error, revision] of [
+      [asked, edited],
+      [askedAgain, restored],
+    ] as const) {
+      expect(error).toBeInstanceOf(AwaitingUserError);
+      expect((error as AwaitingUserError).reason).toMatchObject({
+        kind: 'external_fallback_approval',
+        toModelConfigId: seeded[1]!.configId,
+        toModelConfigRevisionId: revision.id,
+        preview: { system: task.system, prompt: task.buildPrompt({ echo: 'hi' }) },
+      });
+    }
+    expect(external.doGenerateCalls).toHaveLength(0);
+  });
+
+  it('approval for one model does not approve another', async () => {
     const task = uniqueTask();
     const second = working();
     const { seeded, deps } = await seedChain(task.name, [
@@ -360,7 +402,7 @@ describe('runTask fallback chain', () => {
       deps,
       task,
       { echo: 'hi' },
-      { approvedExternalModelConfigIds: [seeded[1]!.configId] },
+      { approvedExternalRevisionIds: [seeded[1]!.revisionId] },
     ).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(AwaitingUserError);
@@ -375,7 +417,7 @@ describe('runTask fallback chain', () => {
       deps,
       task,
       { echo: 'hi' },
-      { approvedExternalModelConfigIds: [seeded[0]!.configId] },
+      { approvedExternalRevisionIds: [seeded[0]!.revisionId] },
     ).catch((e: unknown) => e);
     expect(stranger).toBeInstanceOf(AwaitingUserError);
     expect(second.doGenerateCalls).toHaveLength(0);
@@ -394,7 +436,7 @@ describe('runTask fallback chain', () => {
       deps,
       task,
       { echo: 'hi' },
-      { approvedExternalModelConfigIds: [seeded[1]!.configId, seeded[2]!.configId] },
+      { approvedExternalRevisionIds: [seeded[1]!.revisionId, seeded[2]!.revisionId] },
     );
 
     expect(result.output).toEqual({ ok: true, echo: 'hi' });
@@ -408,7 +450,7 @@ describe('runTask fallback chain', () => {
       { locality: 'local', model: failing(503) },
       { locality: 'external', model: fallback },
     ]);
-    const approved = { approvedExternalModelConfigIds: [seeded[1]!.configId] };
+    const approved = { approvedExternalRevisionIds: [seeded[1]!.revisionId] };
     await runTask(deps, task, { echo: 'hi' }, approved);
 
     const again = await runTask(deps, task, { echo: 'hi' }, approved);
@@ -501,7 +543,7 @@ describe('the approval through the workflow', { timeout: 60_000 }, () => {
               {
                 stepId: ctx.stepId,
                 signal: ctx.signal,
-                approvedExternalModelConfigIds: ctx.approvedExternalModelConfigIds,
+                approvedExternalRevisionIds: ctx.approvedExternalRevisionIds,
               },
             )
           ).output,
@@ -523,13 +565,14 @@ describe('the approval through the workflow', { timeout: 60_000 }, () => {
         kind: 'external_fallback_approval',
         fromModelConfigId: seeded[0]!.configId,
         toModelConfigId: seeded[1]!.configId,
+        toModelConfigRevisionId: seeded[1]!.revisionId,
       });
       expect(external.doGenerateCalls).toHaveLength(0);
       // the approval is stored on the step, per step
       let [step] = await db.select().from(jobStep).where(eq(jobStep.workflowRunId, runId));
-      expect(step?.approvedExternalModelConfigIds).toEqual([]);
+      expect(step?.approvedExternalRevisionIds).toEqual([]);
 
-      await service.resumeRun(runId, { approveExternalModelConfigId: seeded[1]!.configId });
+      await service.resumeRun(runId, { approveExternalRevisionId: seeded[1]!.revisionId });
       await waitForRun(runId, 'succeeded');
 
       expect(external.doGenerateCalls).toHaveLength(1);
@@ -537,7 +580,7 @@ describe('the approval through the workflow', { timeout: 60_000 }, () => {
       expect(step).toMatchObject({
         status: 'done',
         output: { ok: true, echo: 'hi' },
-        approvedExternalModelConfigIds: [seeded[1]!.configId],
+        approvedExternalRevisionIds: [seeded[1]!.revisionId],
       });
     } finally {
       await boss.stop({ graceful: false });

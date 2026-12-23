@@ -54,6 +54,8 @@ export const AwaitingUserReason = z.discriminatedUnion('kind', [
     kind: z.literal('external_fallback_approval'),
     fromModelConfigId: z.string(),
     toModelConfigId: z.string(),
+    // what an approval covers. Missing on a run that was parked before approvals named a revision.
+    toModelConfigRevisionId: z.string().optional(),
     preview: PreviewMessages,
   }),
   z.object({ kind: z.literal('permanent_error'), message: z.string() }),
