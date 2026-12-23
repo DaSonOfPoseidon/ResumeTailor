@@ -27,7 +27,15 @@ const fromTo = {
   unit: 'min',
   period: null,
 };
-const count = { type: 'count', id, lead: 'serving', value: 1200, what: 'users', period: null };
+const count = {
+  type: 'count',
+  id,
+  lead: 'serving',
+  value: 1200,
+  unit: null,
+  what: 'users',
+  period: null,
+};
 const accomplishment = {
   kind: 'accomplishment',
   schemaVersion: 1,
@@ -151,6 +159,9 @@ describe('Metric', () => {
   });
 
   it('needs the words of its kind, and no unit', () => {
+    expect(accepts({ ...count, unit: '$' })).toBe(true);
+    expect(accepts({ ...count, unit: '' })).toBe(false);
+    expect(accepts({ ...count, unit: undefined })).toBe(false);
     expect(accepts({ ...change, unit: null })).toBe(true);
     expect(accepts({ ...change, unit: '' })).toBe(false);
     expect(accepts({ ...change, subject: null })).toBe(false);

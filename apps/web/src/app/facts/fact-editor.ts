@@ -1,5 +1,6 @@
 import { Component, computed, input, linkedSignal, output, signal } from '@angular/core';
 import { type FactPayload, Metric, uncoveredNumbers, wordingsOf } from '@resumetailor/shared';
+import { uncoveredNote } from './fact-text';
 
 type Field = { key: string; label: string; long?: boolean; hint?: string };
 
@@ -61,6 +62,7 @@ const RESULT_FIELDS: Record<Metric['type'], ResultField[]> = {
   count: [
     { key: 'lead', label: 'Words before the number', example: 'serving' },
     { key: 'value', label: 'Number' },
+    UNIT,
     { key: 'what', label: 'What was counted', example: 'users', wide: true },
     SPAN,
   ],
@@ -266,9 +268,7 @@ function problemOf(draft: ResultDraft, number: number): string | null {
             </div>
           }
           @for (number of uncovered(); track number) {
-            <p class="note" data-test="uncovered">
-              “{{ number }}”: This number can't be used until you add it as a result.
-            </p>
+            <p class="note" data-test="uncovered">{{ uncoveredNote(number) }}</p>
           }
           <button type="button" data-test="add-metric" (click)="add()">Add a result</button>
         </fieldset>
@@ -326,6 +326,7 @@ export class FactEditor {
 
   protected readonly dateHint = DATE_HINT;
   protected readonly partFields = PARTS;
+  protected readonly uncoveredNote = uncoveredNote;
   protected readonly resultFields = RESULT_FIELDS;
   protected readonly types: { value: Metric['type']; label: string }[] = [
     { value: 'change', label: 'Changed by an amount' },

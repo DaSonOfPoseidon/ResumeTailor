@@ -181,6 +181,34 @@ describe('FactsPage', () => {
     expect(root.querySelector('[role="alert"]')!.textContent).toContain('What it was');
   });
 
+  it('notes each number that no result holds beside a free fact that waits', async () => {
+    const line = 'Led 12 engineers and cut p95 by 30%';
+    const waiting = revision('r1', line, 'pending');
+    const approved = revision('r2', line, 'approved');
+    const quoted = revision('r3', line, 'pending');
+    const { root } = await render([
+      factOf('a', waiting),
+      factOf('b', approved, approved),
+      factOf('c', {
+        ...quoted,
+        payload: { ...(quoted.payload as Accomplishment), use: 'quote_only' },
+      }),
+    ]);
+    const notes = Array.from(root.querySelectorAll('[data-test="fact"]'), (row) =>
+      Array.from(row.querySelectorAll('[data-test="uncovered"]'), (note) =>
+        note.textContent!.trim(),
+      ),
+    );
+    expect(notes).toEqual([
+      [
+        "“12”: This number can't be used until you add it as a result.",
+        "“p95”: This number can't be used until you add it as a result.",
+      ],
+      [],
+      [],
+    ]);
+  });
+
   it('marks a line that is only quoted', async () => {
     const made = revision('r1', 'Head of a new team', 'pending');
     const { root } = await render([

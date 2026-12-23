@@ -61,8 +61,28 @@ describe('factText', () => {
       'build time from 40 min to 5 min',
     ],
     [
-      { type: 'count', id, lead: 'serving', value: 1200, what: 'users', period: 'in 6 months' },
+      {
+        type: 'count',
+        id,
+        lead: 'serving',
+        value: 1200,
+        unit: null,
+        what: 'users',
+        period: 'in 6 months',
+      },
       'serving 1,200 users in 6 months',
+    ],
+    [
+      {
+        type: 'count',
+        id,
+        lead: 'secured',
+        value: 50_000,
+        unit: '$',
+        what: 'in grants',
+        period: null,
+      },
+      'secured $50,000 in grants',
     ],
     [
       {

@@ -51,7 +51,7 @@ const VERBS = {
 
 function withoutPeriod(metric: Metric): string[] {
   if (metric.type === 'count') {
-    return [`${metric.lead} ${amountText(metric.value, null)} ${metric.what}`];
+    return [`${metric.lead} ${amountText(metric.value, metric.unit)} ${metric.what}`];
   }
   const { subject, unit } = metric;
   if (metric.type === 'change') {
@@ -122,15 +122,23 @@ const numbersOf = (text: string) => numbersIn(text.replace(/(\d)\s*(?:percent\b|
 const same = (word: string) => word.replace(/(?<=\d),(?=\d{3}(?!\d))/g, '').toLowerCase();
 
 function amountsOf(metric: Metric): string[] {
-  if (metric.type === 'count') {
-    return [amountText(metric.value, null)];
-  }
-  const values = metric.type === 'change' ? [metric.by] : [metric.from, metric.to];
+  const values =
+    metric.type === 'change'
+      ? [metric.by]
+      : metric.type === 'from_to'
+        ? [metric.from, metric.to]
+        : [metric.value];
   return values.map((value) => amountText(value, metric.unit));
 }
 
-// The numbers of an accomplishment's line that no result, time span or skill of it holds. It is a hint for
-// the user, and anything doubtful counts as not held.
+// Every text of a result that can hold a number: a wording states them all
+function textsOf(metric: Metric): string[] {
+  const words = metric.type === 'count' ? [metric.lead, metric.what] : [metric.subject];
+  return [...amountsOf(metric), ...words, metric.period ?? ''];
+}
+
+// The numbers of an accomplishment's line that no result or skill of it holds. It is a hint for the user, and
+// anything doubtful counts as not held.
 export function uncoveredNumbers({
   text,
   metrics,
@@ -139,10 +147,6 @@ export function uncoveredNumbers({
   Extract<FactPayload, { kind: 'accomplishment' }>,
   'text' | 'metrics' | 'skills'
 >): string[] {
-  const held = new Set(
-    [...metrics.flatMap((metric) => [...amountsOf(metric), metric.period ?? '']), ...skills]
-      .flatMap(numbersOf)
-      .map(same),
-  );
+  const held = new Set([...metrics.flatMap(textsOf), ...skills].flatMap(numbersOf).map(same));
   return [...new Set(numbersOf(text).filter((word) => !held.has(same(word))))];
 }

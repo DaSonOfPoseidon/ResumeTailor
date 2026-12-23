@@ -160,10 +160,15 @@ describe('FactEditor, an accomplishment', () => {
     await type('lead', 'serving');
     await type('value', '1200');
     await type('what', 'users');
+    // the unit is still there, and is now part of the count
+    expect(wordings()).toEqual(['serving 1,200% users']);
+    await type('unit', '');
     expect(wordings()).toEqual(['serving 1,200 users']);
-    expect((await submit()).metrics).toEqual([
-      { type: 'count', id: ID, lead: 'serving', value: 1200, what: 'users', period: null },
-    ]);
+    const count = { type: 'count', id: ID, lead: 'serving', value: 1200, what: 'users' };
+    expect((await submit()).metrics).toEqual([{ ...count, unit: null, period: null }]);
+    await type('unit', 'USD');
+    expect(wordings()).toEqual(['serving $1,200 users']);
+    expect((await submit()).metrics).toEqual([{ ...count, unit: 'USD', period: null }]);
     await choose('type', 'from_to');
     await type('from', '40');
     await type('to', '0');

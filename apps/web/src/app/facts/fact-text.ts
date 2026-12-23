@@ -48,6 +48,9 @@ const accomplishmentDetails = (payload: Accomplishment): string[] => [
   ...(payload.period === null ? [] : [periodText(payload.period)]),
 ];
 
+export const uncoveredNote = (number: string) =>
+  `“${number}”: This number can't be used until you add it as a result.`;
+
 export const TOPICS = {
   work_authorization: 'Work authorization',
   clearance: 'Clearance',

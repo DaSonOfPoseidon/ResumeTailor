@@ -75,6 +75,8 @@ export const Metric = z.discriminatedUnion('type', [
     // the words before the number, such as "serving" or "migrated"
     lead: line(60),
     value: Amount,
+    // as in "$50,000 in grants" or "90% test coverage"
+    unit: line(40).nullable(),
     what: line(200),
   }),
 ]);

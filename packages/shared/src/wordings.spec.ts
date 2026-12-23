@@ -106,11 +106,22 @@ describe('wordingsOf', () => {
       id,
       lead: 'serving',
       value: 1200,
+      unit: null,
       what: 'active users',
       period: null,
     } as const;
     expect(wordingsOf(count)).toEqual(['serving 1,200 active users']);
     expect(wordingsOf({ ...count, value: 1 })).toEqual(['serving 1 active users']);
+  });
+
+  it.each([
+    ['secured', 50_000, '$', 'in grants', 'secured $50,000 in grants'],
+    ['reached', 90, '%', 'test coverage', 'reached 90% test coverage'],
+    ['answering within', 40, 'ms', 'at the peak', 'answering within 40 ms at the peak'],
+  ])('keeps the unit of a count: %s %s %s', (lead, value, unit, what, wording) => {
+    expect(wordingsOf({ type: 'count', id, lead, value, unit, what, period: null })).toEqual([
+      wording,
+    ]);
   });
 
   it('adds a second form of each wording that ends with the time span', () => {
@@ -119,6 +130,7 @@ describe('wordingsOf', () => {
       id,
       lead: 'migrated',
       value: 40,
+      unit: null,
       what: 'services',
       period: 'in 6 months',
     };
@@ -183,6 +195,7 @@ describe('uncoveredNumbers', () => {
     id,
     lead: 'serving',
     value,
+    unit: null,
     what: 'users',
     period,
   });
@@ -234,6 +247,24 @@ describe('uncoveredNumbers', () => {
     expect(uncovered('Served 1.2k users', [count(1200)])).toEqual(['1.2k']);
     expect(uncovered('Served 12,00 users', [count(1200)])).toEqual(['12,00']);
     expect(uncovered('Doubled sales', [change(2, 'x')])).toEqual(['Doubled']);
+  });
+
+  it('knows the unit of a count', () => {
+    const grants: Metric = { ...count(50_000), unit: 'USD' } as Metric;
+    expect(uncovered('Secured $50,000 in grants', [grants])).toEqual([]);
+    expect(uncovered('Secured 50,000 in grants', [grants])).toEqual(['50,000']);
+  });
+
+  // a wording states them too, so they can be used
+  it("knows the numbers in a result's own words", () => {
+    const latency: Metric = { ...change(30, '%'), subject: 'p95 latency' } as Metric;
+    expect(uncovered('Cut p95 latency by 30%', [latency])).toEqual([]);
+    const sites: Metric = {
+      ...count(5),
+      lead: 'opened 24/7',
+      what: 'sites in 2 regions',
+    } as Metric;
+    expect(uncovered('Opened 5 sites in 2 regions, open 24/7', [sites])).toEqual([]);
   });
 
   it('knows the numbers of a time span and of a skill', () => {
