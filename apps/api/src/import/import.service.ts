@@ -52,27 +52,32 @@ const NUMBER = /^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
 const numberOf = (text: string) =>
   NUMBER.test(text.trim()) ? Number(text.replaceAll(',', '')) : undefined;
 
+const fold = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
+
+// whether each stated field is empty, or only says again what is kept
+const noOtherWords = (stated: string[], kept: string[]) =>
+  stated.every((text) => fold(text) === '' || kept.some((words) => fold(words) === fold(text)));
+const noOtherNumbers = (stated: string[], kept: number[]) =>
+  stated.every((text) => text.trim() === '' || kept.includes(numberOf(text)!));
+
 // Whether a result states something that its kind doesn't keep, and that changes what the rest says
 function saysMore(stated: StatedResult, kept: Metric): boolean {
-  // a number that only another kind holds: what the kept ones are is then unclear. An amount beside a range
-  // is the difference of its ends, and leaves the range as it is.
-  const [numbers, others] =
-    kept.type === 'change'
-      ? [[kept.by], [stated.from, stated.to, stated.value]]
-      : kept.type === 'count'
-        ? [[kept.value], [stated.by, stated.from, stated.to]]
-        : [[], []];
-  if (others.some((other) => other.trim() !== '' && !numbers.includes(numberOf(other)!))) {
+  if (kept.type === 'count') {
+    // a count has no direction: its lead-in says what happened
+    return (
+      !noOtherWords([stated.subject], [kept.lead, kept.what]) ||
+      !noOtherNumbers([stated.by, stated.from, stated.to], [kept.value])
+    );
+  }
+  // words before the number, such as "up to", or about what was counted
+  if (!noOtherWords([stated.lead, stated.what], [kept.subject])) {
     return true;
   }
-  // words before the number, such as "up to", which only a count keeps
-  if (kept.type !== 'count' && stated.lead.trim() !== '') {
-    return true;
+  if (kept.type === 'change') {
+    // the amount may then be the value that it went to
+    return !noOtherNumbers([stated.from, stated.to, stated.value], [kept.by]);
   }
-  if (kept.type !== 'from_to') {
-    return false;
-  }
-  // a direction that the two values don't show
+  // a direction that the two values don't show. An amount beside a range leaves the range as it is.
   const shown = kept.to < kept.from ? 'decrease' : 'increase';
   return !['', shown].includes(stated.direction.trim());
 }

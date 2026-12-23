@@ -117,7 +117,7 @@ Rules:
 - "results" holds one entry for each number of an accomplishment that measures something, with a "type":
   - "change": something went up or down by an amount. Give "direction" ("increase" or "decrease"), "subject" (what was measured), "by" and "unit".
   - "from_to": something went from one value to another. Give "subject", "from", "to" and "unit".
-  - "count": how many of something. Give "lead" (the words just before the number, such as "serving"), "value", "unit" (empty when the number has none) and "what".
+  - "count": how many of something. Give "lead" (the words just before the number, such as "serving"), "value", "unit" (empty when the number has none; never the thing counted, which belongs in "what") and "what".
   - "by", "from", "to" and "value" are the number alone, such as "30" or "1,200". A percent sign, currency or unit goes into "unit".
   - "period" is the time it took or covers, with its preposition, such as "in 6 months".
   - Every field that doesn't apply is an empty string. Leave out a number that fits no type.

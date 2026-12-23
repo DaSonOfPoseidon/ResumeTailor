@@ -106,8 +106,9 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
     needs no parts. Only the user sets it: an import never does.
   - **Format rule:** a free accomplishment can't be approved without an action and a "what". It can always be
     rejected.
-  - An import leaves out a result that it can't place without changing what it says: one that states a number or
-    words its kind doesn't hold, or a direction its values don't show.
+  - An import leaves out a result that it can't place without changing what it says: one with words or a number
+    that its kind has no place for, or with a direction its values don't show. A field that only repeats what is
+    kept changes nothing, and neither does an amount beside a range or a direction beside a count.
   - A number in the original line of a free fact that no result (its words included) or skill holds is noted on
     the page, beside the fact while it waits and in its editor. It doesn't block approval, because such a number
     can't reach a resume.

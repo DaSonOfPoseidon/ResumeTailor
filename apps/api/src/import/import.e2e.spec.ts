@@ -590,6 +590,12 @@ describe('POST /api/import', () => {
       stated({ ...range, direction: '' }),
       // an amount beside a range leaves the range as it is
       stated({ ...range, by: '20' }),
+      { ...load, what: 'Page load time' },
+      stated({ ...grants, subject: 'in grants' }),
+      // words that the kind has no place for would be lost, and they narrow what the number is of
+      { ...load, what: 'server rendering' },
+      stated({ ...range, what: 'of unit tests' }),
+      stated({ ...grants, subject: 'federal' }),
       // the values show a rise
       stated({ ...range, direction: 'decrease' }),
       stated({ ...range, direction: 'down' }),
@@ -615,6 +621,8 @@ describe('POST /api/import', () => {
       'coverage from 20% to 40%',
       'coverage from 20% to 40%',
       'coverage from 20% to 40%',
+      '30% reduction in page load time',
+      'secured $50,000 in grants',
     ]);
   });
 
