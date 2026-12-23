@@ -205,3 +205,10 @@ new class.
 - **A rule for digits but not for number words.** Digits in an employer's or a certificate's name were left to the name
   check, but "Two Sigma" was still read as a count. Apply an exemption to every reader of the same value. Found by the
   gate on the code checks (`apps/api/src/truth/numbers.ts`).
+- **A word accepted but not used.** The words of a title and an employer were let into a length of experience as
+  known ones, but the months of all the cited jobs still counted, so "8 years of experience as a Manager" passed. A word
+  that narrows a claim must narrow its evidence, or the claim is not exempt. Found by the gate on the code checks
+  (`apps/api/src/truth/code-checks.ts`).
+- **A plain object looked up by a word of the text.** `SCALES[word]` found `constructor` on the prototype, so
+  "constructors" was read as a number. Look up words from input in a `Map` or with `Object.hasOwn`. Found by the gate on
+  the code checks (`apps/api/src/truth/numbers.ts`).

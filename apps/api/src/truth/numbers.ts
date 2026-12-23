@@ -51,29 +51,32 @@ const unitName = (word: string) => UNIT_NAMES.find(([pattern]) => pattern.test(w
 // units that have to be written: a plain number can't stand for them
 const WRITTEN = new Set(UNIT_NAMES.map(([, name]) => name));
 
-const SCALES: Record<string, number> = {
-  k: 1e3,
-  m: 1e6,
-  b: 1e9,
-  bn: 1e9,
-  dozen: 12,
-  hundred: 100,
-  thousand: 1e3,
-  million: 1e6,
-  billion: 1e9,
-  trillion: 1e12,
-};
-const NUMBER_WORDS: Record<string, number> = Object.fromEntries(
+// Maps, as these are looked up by words of the text: "constructor" is no number
+const SCALES = new Map(
+  Object.entries({
+    k: 1e3,
+    m: 1e6,
+    b: 1e9,
+    bn: 1e9,
+    dozen: 12,
+    hundred: 100,
+    thousand: 1e3,
+    million: 1e6,
+    billion: 1e9,
+    trillion: 1e12,
+  }),
+);
+const NUMBER_WORDS = new Map(
   [
     'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen',
     'sixteen seventeen eighteen nineteen',
   ]
     .join(' ')
     .split(' ')
-    .map((word, index) => [word, index + 1]),
+    .map((word, index): [string, number] => [word, index + 1]),
 );
 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ').forEach((word, index) => {
-  NUMBER_WORDS[word] = (index + 2) * 10;
+  NUMBER_WORDS.set(word, (index + 2) * 10);
 });
 
 type Change = Pick<Amount, 'value' | 'unit' | 'direction'>;
@@ -154,6 +157,8 @@ const match = (pattern: RegExp, text: string, at: number) => {
 const ORDINAL = /(?:st|nd|rd|th)(?![a-z0-9])/y;
 const PLUS = /\+/y;
 const SHORT_SCALE = /(k|m|bn|b)(?![a-z0-9])/y;
+// "$5 M" and "2 B", but not the "M" of "5 M&A deals" or the "B" of "3 B-trees"
+const SPACED_SCALE = / (m|bn|b)(?![a-z0-9]|[-&'][a-z])/y;
 const LONG_SCALE = /[ -]?(hundred|thousand|million|billion|trillion|dozen)(?![a-z])/y;
 const SUFFIXES = [
   / (mm|mn|mil|mio|tn|grand|lakh|crore|k)(?![a-z0-9])/y,
@@ -173,11 +178,13 @@ function readSuffix(lower: string, at: number) {
   };
   skipPlus();
   for (let parts = 0; parts < 3; parts += 1) {
-    const found = (parts === 0 && match(SHORT_SCALE, lower, end)) || match(LONG_SCALE, lower, end);
+    const found =
+      (parts === 0 && (match(SHORT_SCALE, lower, end) || match(SPACED_SCALE, lower, end))) ||
+      match(LONG_SCALE, lower, end);
     if (!found) {
       break;
     }
-    scale *= SCALES[found[1]!]!;
+    scale *= SCALES.get(found[1]!)!;
     end += found[0].length;
   }
   skipPlus();
@@ -509,7 +516,7 @@ function isFraction(lower: string, numerator: string, from: number, end: number)
     return false;
   }
   if (numerator !== 'a' && numerator !== 'an') {
-    return Object.hasOwn(NUMBER_WORDS, numerator);
+    return NUMBER_WORDS.has(numerator);
   }
   const before = lower.slice(Math.max(0, from - 16), from);
   return FRACTION_LEAD.test(before) || /^ of\b/.test(after);
@@ -575,9 +582,8 @@ function wordAmounts(
 
   const words = [...lower.matchAll(/[a-z]+/g)];
   const scaleOf = (word: string) =>
-    word.length > 2 ? SCALES[word.endsWith('s') ? word.slice(0, -1) : word] : undefined;
-  const isNumber = (word: string) =>
-    Object.hasOwn(NUMBER_WORDS, word) || scaleOf(word) !== undefined;
+    word.length > 2 ? SCALES.get(word.endsWith('s') ? word.slice(0, -1) : word) : undefined;
+  const isNumber = (word: string) => NUMBER_WORDS.has(word) || scaleOf(word) !== undefined;
   const gap = (index: number) =>
     lower.slice(words[index]!.index + words[index]![0].length, words[index + 1]?.index);
 
@@ -600,7 +606,7 @@ function wordAmounts(
     }
     const fold = /^([a-z]+)fold$/.exec(first);
     if (fold && isNumber(fold[1]!)) {
-      const value = NUMBER_WORDS[fold[1]!] ?? scaleOf(fold[1]!)!;
+      const value = NUMBER_WORDS.get(fold[1]!) ?? scaleOf(fold[1]!)!;
       add(from, from + first.length, { value, unit: 'times', direction: null });
       continue;
     }
@@ -659,7 +665,7 @@ function wordAmounts(
       }
       const scale = scaleOf(word);
       if (scale === undefined) {
-        current += NUMBER_WORDS[word]!;
+        current += NUMBER_WORDS.get(word)!;
       } else if (scale < 1000) {
         current = (current || 1) * scale;
       } else {
@@ -742,8 +748,8 @@ export function isAmountWord(word: string): boolean {
   const single = word.length > 2 ? word.replace(/s$/, '') : word;
   return (
     /\p{N}/u.test(word) ||
-    Object.hasOwn(NUMBER_WORDS, word) ||
-    Object.hasOwn(SCALES, single) ||
+    NUMBER_WORDS.has(word) ||
+    SCALES.has(single) ||
     unitName(word) !== undefined
   );
 }
@@ -755,7 +761,7 @@ function readUnit(written: string | null): { unit: string | null; scale: number 
   unit = unit.slice(prefix?.[0].length ?? 0);
   return {
     unit: unit === '' ? null : (unitName(unit) ?? unit),
-    scale: prefix ? SCALES[prefix[1]!]! : 1,
+    scale: prefix ? SCALES.get(prefix[1]!)! : 1,
   };
 }
 
