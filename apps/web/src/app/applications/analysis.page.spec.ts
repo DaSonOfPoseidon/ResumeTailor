@@ -78,6 +78,7 @@ const application = (change: Partial<ApplicationResponse> = {}): ApplicationResp
     { itemId: 'i4', status: 'unknown', evidence: [], reason: 'Not shown', by: 'model' },
     { itemId: 'i5', status: 'partial', evidence: [], reason: 'Some', by: 'model' },
   ],
+  changedEvidence: [],
   score: score(),
   history: [{ number: 1, score: score(), source: 'analysis', createdAt: '2026-12-22T00:00:00Z' }],
   questions: [],
@@ -272,6 +273,64 @@ describe('AnalysisPage', () => {
     expect(items[2]).not.toContain('Required');
     expect(items[4]).toContain('Partly met');
     expect(text('[data-test="requirements"]')).toContain('One of these');
+  });
+
+  const CHANGED =
+    'A fact that showed this has changed since the analysis. Analyze again to compare the new wording.';
+
+  it('keeps the stored reasons, and offers nothing more, without an edited fact', async () => {
+    const { all, text } = await open();
+    expect(text('[data-test="requirements"]')).toContain('Not shown');
+    expect(text('[data-test="requirements"]')).not.toContain(CHANGED);
+    expect(all('[data-test="analyze-changed"]')).toHaveLength(0);
+  });
+
+  it('says which requirements lost their evidence to an edit, with one button for all', async () => {
+    const lost = application({ changedEvidence: ['i2', 'i4'], questions: [question('q1', 'i2')] });
+    const { http, all, text, click, settle, answerLoad, answerModels } = await open(lost);
+    const items = all('[data-test="item"]').map((item) =>
+      item.textContent!.replace(/\s+/g, ' ').trim(),
+    );
+    for (const at of [1, 3]) {
+      expect(items[at]).toContain(CHANGED);
+      expect(items[at]).not.toContain('Not shown');
+    }
+    expect(items[2]).toContain('Not said');
+    expect(items[2]).not.toContain(CHANGED);
+    expect(all('[data-test="yes"]')).toHaveLength(1);
+    const button = () => all<HTMLButtonElement>('[data-test="analyze-changed"]');
+    expect(button()).toHaveLength(1);
+    // the receiver is named beside the button that sends to it
+    expect(text('[data-test="changed"]')).toContain('Big (Cloud)');
+
+    await click('analyze-changed');
+    await click('analyze-changed');
+    http.expectOne('/api/applications/a1/analyze').flush({ runId: 'run-2' });
+    await settle();
+    await answerLoad({ ...lost, run: { id: 'run-2', status: 'running' } });
+    expect(button()[0]!.disabled).toBe(true);
+
+    http.expectOne('/api/runs/run-2').flush({ id: 'run-2', status: 'succeeded', steps: [] });
+    await settle();
+    await answerLoad(application());
+    await answerModels();
+    expect(button()).toHaveLength(0);
+  });
+
+  it('offers no analysis for an edited fact while one is running', async () => {
+    const running = application({
+      changedEvidence: ['i2'],
+      run: { id: 'run-1', status: 'running' },
+    });
+    const { http, all, settle, answerLoad, answerModels } = await open(running);
+    const button = () => all<HTMLButtonElement>('[data-test="analyze-changed"]')[0]!;
+    expect(button().disabled).toBe(true);
+
+    http.expectOne('/api/runs/run-1').flush({ id: 'run-1', status: 'succeeded', steps: [] });
+    await settle();
+    await answerLoad(application({ changedEvidence: ['i2'] }));
+    await answerModels();
+    expect(button().disabled).toBe(false);
   });
 
   it('says when a fact of the evidence is no longer used', async () => {

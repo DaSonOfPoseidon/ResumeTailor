@@ -180,3 +180,7 @@ new class.
   entries are common abbreviations in the same text (`IT`, `SE` and `AE` as countries), so a skills line became an
   address. Test each kind of entry against the text that must not match, and keep only what the feature needs. Found by
   the gate on the contact block (`apps/api/src/import/contact-block.ts`).
+- **A way out that leads nowhere.** A page said that an edit was why a requirement is unknown, and offered a new analysis,
+  when the edit had shortened a job's dates, which code counts and no analysis changes. Before a page offers an action
+  for a state, work out what the action would do with the data as it is now. Found by the gate on the changed evidence
+  (`apps/api/src/postings/applications.service.ts`).

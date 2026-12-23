@@ -127,6 +127,21 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
       @if (groups().length > 0) {
         <section data-test="requirements" aria-labelledby="requirements">
           <h2 id="requirements">Requirements</h2>
+          @if (d.changedEvidence.length > 0) {
+            <div data-test="changed">
+              <app-model-note #changedModels [tasks]="tasks()" />
+              <div class="actions">
+                <button
+                  type="button"
+                  data-test="analyze-changed"
+                  [disabled]="busy() || running() || !changedModels.ready()"
+                  (click)="analyze()"
+                >
+                  Analyze again
+                </button>
+              </div>
+            </div>
+          }
           @for (group of groups(); track group.id) {
             <div class="group">
               @if (group.choice) {
@@ -144,7 +159,12 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
                       @for (quote of item.quotes; track $index) {
                         <blockquote>{{ quote }}</blockquote>
                       }
-                      @if (item.reason) {
+                      @if (item.changed) {
+                        <p>
+                          A fact that showed this has changed since the analysis. Analyze again to
+                          compare the new wording.
+                        </p>
+                      } @else if (item.reason) {
                         <p>{{ item.reason }}</p>
                       }
                       @for (evidence of item.evidence; track evidence.id) {
@@ -284,6 +304,7 @@ export class AnalysisView implements OnInit {
           quotes: requirement.sourceQuotes,
           status: assessment?.status ?? null,
           reason: assessment?.reason ?? '',
+          changed: data?.changedEvidence.includes(requirement.id) ?? false,
           evidence: (assessment?.evidence ?? []).map((revisionId) => this.evidence(revisionId)),
         };
       }),
