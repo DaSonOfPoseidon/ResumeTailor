@@ -17,7 +17,7 @@ import type { ApprovedFact } from '../facts/facts.service.js';
 import { monthNow, monthOf, monthsBackedBy } from '../scoring/experience.js';
 import { isValid } from '../scoring/settle.js';
 import { type SkillEntry, termIndex } from '../scoring/terms.js';
-import { type Amount, findAmounts, matchesMetric } from './numbers.js';
+import { type Amount, findAmounts, isAmountWord, matchesMetric } from './numbers.js';
 
 // A text in the two forms that are searched: as written and in lower case, position by position
 type Text = { text: string; lower: string };
@@ -120,9 +120,9 @@ function skillSpans(source: Text, name: string): Span[] {
 
 // Words that say which way something went
 const UP =
-  /^(?:increas\w*|grow\w*|grew|rais(?:e|ed|es|ing)|boost\w*|lift\w*|expand\w*|add(?:ed|ing|s)?|rose|rising|rises?|gain\w*|higher|more|doubl\w*|tripl\w*|quadrupl\w*)$/;
+  /^(?:increas\w*|grow\w*|grew|rais(?:e|ed|es|ing)|boost\w*|lift\w*|expand\w*|add(?:ed|ing|s)?|rose|rising|rises?|gain\w*|higher|more|longer|larger|bigger|greater|doubl\w*|tripl\w*|quadrupl\w*)$/;
 const DOWN =
-  /^(?:cut(?:s|ting)?|reduc\w*|decreas\w*|lower\w*|drop\w*|sav(?:e|ed|es|ing|ings)|shr[aiu]nk\w*|trim\w*|slash\w*|fell|fall(?:s|ing)?|less|fewer|shorten\w*|shav\w*|eliminat\w*|halv\w*|declin\w*)$/;
+  /^(?:cut(?:s|ting)?|reduc\w*|decreas\w*|lower\w*|drop\w*|sav(?:e|ed|es|ing|ings)|shr[aiu]nk\w*|trim\w*|slash\w*|fell|fall(?:s|ing)?|less|fewer|shorten\w*|shorter|smaller|leaner|shav\w*|eliminat\w*|halv\w*|declin\w*)$/;
 // words that claim a change without saying which way
 const CHANGE =
   /^(?:improv\w*|optimi[sz]\w*|sped|speed(?:s|ing)?|accelerat\w*|faster|slower|quicker|better|cheaper|chang\w*|scal(?:ed|es|ing))$/;
@@ -130,7 +130,7 @@ const HEDGE = '(?:(?:over|about|around|nearly|almost|roughly|more than|up to|an 
 const CHANGE_NOUN =
   '(?:reduction|increase|decrease|improvement|growth|drop|boost|gain|cut|rise|decline|saving)s?';
 const COMPARED = new RegExp(
-  `^ ?(?:${CHANGE_NOUN}|faster|slower|more|less|fewer|higher|lower|better|quicker|cheaper)\\b`,
+  `^ ?(?:${CHANGE_NOUN}|faster|more|less|fewer|higher|lower|better|quicker|cheaper|shorter|longer|larger|smaller|bigger|greater)\\b`,
 );
 // "used by 5,000" says who, not by how much
 const BY = new RegExp(
@@ -141,6 +141,30 @@ const UP_OR_DOWN = new RegExp(`\\b(up|down) (?:by )?${HEDGE}$`);
 const ENDED = new RegExp(
   `(?<!\\b(?:up|close|led|due|contributing|leading|thanks|amounted|amounting|translating) )\\b(?:to|at|reaching) ${HEDGE}$`,
 );
+
+// a resume rarely boasts of these, and they are the opposite of an improvement
+const WORSE = /^ ?(?:slower|worse|costlier|pricier)\b/;
+const SPEEDY =
+  /(?:time|latenc|speed|throughput|duration|delay|performance|load|response|render|startup|boot|turnaround|cycle|deploy|build|quer|release|run|pipeline|process|fps|frame)/;
+const PRICED = /(?:cost|spend|price|bill|expense|budget|fee)/;
+
+// "faster" speaks of a time or a speed, and "cheaper" of a price
+function comparesRightly(before: string, after: string, { metric, about }: Backed): boolean {
+  if (WORSE.test(after)) {
+    return false;
+  }
+  const priced = PRICED.test(about.lower);
+  if (/^ ?cheaper\b/.test(after)) {
+    return priced;
+  }
+  if (!/^ ?(?:faster|quicker)\b/.test(after) && !/\b(?:sped|speed|speeding) up\b/.test(before)) {
+    return true;
+  }
+  const timed = /^(?:ms|milliseconds?|s|seconds?|min|minutes?|h|hours?|days?)$/i.test(
+    metric.unit ?? '',
+  );
+  return !priced && (timed || SPEEDY.test(about.lower));
+}
 
 // Where one statement ends and the next may begin
 const HARD = /[;!?]|\.(?= |$)/g;
@@ -222,8 +246,12 @@ const stem = (word: string) =>
         .replace(/ies$/, 'y')
         .replace(/(?:ings?|ments?|ed|es|s)$/, '')
         .replace(/e$/, '');
+// words that any sentence may share with another
 const STOP = new Set(
-  'a all an and at by for from in it its of on or our per the to with'.split(' '),
+  (
+    'a all an and are at be been by did do for from get got had has have help helped in is it its made make ' +
+    'of on or our per than that the these this those to use used using was were with'
+  ).split(' '),
 );
 // words that many things are measured in say nothing about what was measured
 const GENERIC = new Set(
@@ -234,21 +262,22 @@ const GENERIC = new Set(
     .split(' ')
     .map(stem),
 );
-const meaningful = (word: string) =>
-  !STOP.has(word) && !UP.test(word) && !DOWN.test(word) && !GENERIC.has(stem(word));
+// a word of change says that something changed, not what
+const changes = (word: string) => UP.test(word) || DOWN.test(word) || CHANGE.test(word);
 
 type Backed = { spans: Span[]; metric: Metric; about: Text };
 
-// What the metric measures, as stems
+// What the metric measures, as stems. Numbers and units would match the amount itself.
 function subjectOf({ metric, about }: Backed): Set<string> {
-  const words = wordsOf(about.lower);
-  const kept = words.filter(meaningful);
-  // a subject made of common words only is still the subject
-  const stems = new Set(
-    (kept.length > 0 ? kept : words.filter((word) => !STOP.has(word))).map(stem),
+  const words = wordsOf(about.lower).filter(
+    (word) => !STOP.has(word) && !isAmountWord(word) && !changes(word),
   );
+  const kept = words.filter((word) => !GENERIC.has(stem(word)));
+  // a subject made of common words only is still the subject
+  const stems = new Set((kept.length > 0 ? kept : words).map(stem));
   const unit = lowered(metric.unit ?? '');
-  if (/^\p{L}{3,}$/u.test(unit) && !GENERIC.has(stem(unit))) {
+  // "users" can name what was counted, "percent" or "hours" can't
+  if (/^\p{L}{3,}$/u.test(unit) && !isAmountWord(unit) && !GENERIC.has(stem(unit))) {
     stems.add(stem(unit));
   }
   return stems;
@@ -280,7 +309,7 @@ function saysSame(
         names.some((name) => skillSpans(about, name).length > 0) &&
         names.some((name) => skillSpans(said, name).length > 0),
     );
-  if (!sameThing) {
+  if (!sameThing || !comparesRightly(before, after, backed)) {
     return false;
   }
 
@@ -293,7 +322,8 @@ function saysSame(
         : DOWN.test(word)
           ? 'decrease'
           : null;
-  const plainly = (part: string) => wordsOf(part.replace(/\b(?:more than|less than|up to)\b/g, ''));
+  const plainly = (part: string) =>
+    wordsOf(part.replace(/\b(?:more than|less than|up to|no longer)\b/g, ''));
   const earlier = plainly(before).map(wayOf).filter(Boolean);
   const upOrDown = UP_OR_DOWN.exec(before)?.[1];
   const way = upOrDown
@@ -323,7 +353,7 @@ function saysSame(
     amount.direction !== null ||
     amount.unit === 'times' ||
     COMPARED.test(after) ||
-    wordsOf(said.lower).some((word) => UP.test(word) || DOWN.test(word) || CHANGE.test(word));
+    wordsOf(said.lower).some(changes);
   return (
     claimsChange &&
     (way === undefined || way === metric.direction) &&
@@ -450,11 +480,6 @@ export function checkUnit(
         ? [fact]
         : around.filter(({ containerId }) => containerId === fact.containerId),
   );
-  const known = own.flatMap(({ payload }) => [
-    ...textsOf(payload),
-    ...recordNames(payload).map(({ written }) => written),
-  ]);
-
   // the names of the record that the text may use
   const allowed = own.flatMap(({ payload }) => recordNames(payload));
   const allowedSpans = allowed.flatMap(({ name }) =>
@@ -478,10 +503,19 @@ export function checkUnit(
   const names = [...groups.values()].map((group) => [...group]);
 
   // 2. and 3. the amounts. The digits of a skill's name are left to the check of the skills.
-  const amounts = findAmounts(text, [...known.filter((part) => part !== null), ...names.flat()]);
+  const amounts = findAmounts(
+    text,
+    [...names.flat(), ...own.flatMap(({ payload }) => recordNames(payload).map((n) => n.written))],
+    own.flatMap(({ payload }) => textsOf(payload).filter((part) => part !== null)),
+  );
   const counted = amounts.filter(({ date }) => !date);
   const clauseOf = clausesOf(lower);
   const months = monthsBackedBy(facts, new Set(evidence.keys()), now).professional;
+
+  // "the last 2 years" needs work that has not ended
+  const goesOn = dated.some(
+    ({ payload }) => 'period' in payload && payload.period?.end === 'present',
+  );
 
   // where each ref's quote covers a number
   const covering = amounts.map((): Backed[] => []);
@@ -511,7 +545,11 @@ export function checkUnit(
     const previous = counted[order - 1];
     const next = counted[order + 1];
     order += 1;
-    if (amount.experience && months >= amount.value * (amount.unit === 'year' ? 12 : 1)) {
+    if (
+      amount.experience &&
+      months >= amount.value * (amount.unit === 'year' ? 12 : 1) &&
+      (!amount.recent || goesOn)
+    ) {
       return;
     }
     const refs = covering[index]!;

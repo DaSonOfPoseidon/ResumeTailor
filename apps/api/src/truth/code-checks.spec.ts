@@ -162,6 +162,8 @@ describe('number_unreferenced', () => {
     'Cut page load latency by a third',
     'A decade of building pages',
     'Decades of building pages',
+    'Migrated the 2024 legacy servers',
+    'resulting in 2000 paying customers',
   ])('refuses an amount without a reference: %j', (text) => {
     expect(codes(text)).toEqual(['number_unreferenced']);
   });
@@ -199,8 +201,62 @@ describe('number_unreferenced', () => {
     'Ran the editor 2016-2021',
     '9 years of experience',
     'Cut review time by 2 months',
+    'Eliminated 2 months of manual testing',
+    'Trimmed 2 months in lead time',
+    'Slashed 2 months with automation',
+    'Delivered with 2 months to spare',
   ])('refuses one that it does not have: %j', (text) => {
     expect(codes(text)).toEqual(['number_unreferenced']);
+  });
+
+  it.each([
+    'from 2013 to present',
+    '2013 to the present',
+    'from March 2013 to now',
+    '2013 onwards',
+    'since early 2013',
+    'since 2013-03',
+    'since Q3 2013',
+    'since March 3, 2013',
+    'since the summer of 2013',
+    'since 03/2013',
+    '2013-present',
+  ])('does not take a job that has ended as going on: %j', (when) => {
+    const ran = did('Ran the editor', [], [], otherJob);
+    const all = [there, ran];
+    expect(codes(`Ran the editor ${when}`, [], [ran], all)).toEqual(['number_unreferenced']);
+  });
+
+  it.each(['from 2019 to present', 'since early 2019', 'since Q3 2019', '2019 onwards'])(
+    'takes a job that goes on: %j',
+    (when) => {
+      expect(codes(`Ran the editor ${when}`)).toEqual([]);
+    },
+  );
+
+  it.each([
+    'February 2018-2021',
+    'Feb 2018 - 2021',
+    'Q1 2017-2021',
+    'Jan-Jun 2018',
+    'early 2018',
+    'the start of 2018',
+    'March and November 2018',
+    'Q1-Q4 2018',
+  ])('keeps the month or part of a year that is written: %j', (when) => {
+    const late = employment(job, 'Example Works', null, '2018-09', 'present');
+    const ran = did('Ran the editor');
+    expect(codes(`Ran the editor ${when}`, [], [ran], [late, ran])).toContain(
+      'number_unreferenced',
+    );
+  });
+
+  it('takes "the last 2 years" only from work that goes on', () => {
+    const ran = did('Ran the editor', [], [], otherJob);
+    const at = (text: string) => codes(text, [], [ran], [there, ran]);
+    expect(at('Ran the editor for the last 2 years')).toEqual(['number_unreferenced']);
+    expect(at('2 years of experience in the past 2 years')).toContain('number_unreferenced');
+    expect(codes('Ran the editor for the past 2 years')).toEqual([]);
   });
 
   it('knows nothing of a time that the fact does not state', () => {
@@ -292,6 +348,17 @@ describe('metric_mismatch', () => {
     expect(codes(text, [[quote, of]])).toEqual(mismatch);
   });
 
+  it('reads a part of a million as that part', () => {
+    const served = metric(500_000, 'users', 'absolute', 'active users');
+    const many = metric(1_000_000, 'users', 'absolute', 'active users');
+    const own = did('Served active users', [served, many]);
+    const at = (text: string, quote: string, of: Metric) =>
+      codes(text, [[quote, of, own]], [own], [...facts, own]);
+    expect(at('Served half a million active users', 'half a million', served)).toEqual([]);
+    expect(at('Served half a million active users', 'half a million', many)).toEqual(mismatch);
+    expect(at('Served a quarter of a million active users', 'a million', many)).toEqual(mismatch);
+  });
+
   it('looks at each use of a number', () => {
     expect(codes('Cut page load latency by 30% and cut costs by 30%', [['30%']])).toEqual(mismatch);
     expect(
@@ -308,6 +375,81 @@ describe('metric_mismatch', () => {
     const all = [...facts, fix];
     expect(codes('Cut invoice export time by 30%', [['30%', bare, fix]], [fix], all)).toEqual([]);
     expect(codes('Cut memory use by 30%', [['30%', bare, fix]], [fix], all)).toEqual(mismatch);
+  });
+
+  it('takes no number or unit word for the thing that was measured', () => {
+    for (const [text, value] of [
+      ['Cut it by 30%', '30%'],
+      ['Cut it by thirty percent', 'thirty percent'],
+      ['Cut it by 30 percent', '30 percent'],
+      ['Improved it by 30%', '30%'],
+      ['Made it 30% lower', '30%'],
+    ]) {
+      const bare = metric(30, '%', 'decrease', null);
+      const fix = did(text!, [bare]);
+      const claim = `${text!.split(' ')[0]} memory use by ${value}`;
+      expect(codes(claim, [[value!, bare, fix]], [fix], [...facts, fix]), text).toEqual(mismatch);
+    }
+    const percent = metric(30, 'percent', 'decrease', 'page load latency');
+    const own = did('Cut page load latency', [percent]);
+    const all = [...facts, own];
+    expect(
+      codes('Cut memory use by 30 percent', [['30 percent', percent, own]], [own], all),
+    ).toEqual(mismatch);
+    const hours = metric(3, 'hours', 'decrease', 'release work');
+    const released = did('Cut release work', [hours]);
+    expect(
+      codes(
+        'Cut review by 3 hours',
+        [['3 hours', hours, released]],
+        [released],
+        [...facts, released],
+      ),
+    ).toEqual(mismatch);
+  });
+
+  it.each([
+    'Made page loads 30% slower in latency',
+    'Made page load latency 30% worse',
+    'Made page load latency 30% longer',
+    'Made page load latency 30% larger',
+  ])('refuses a comparison that says the opposite: %j', (text) => {
+    expect(codes(text, [['30%']])).toEqual(mismatch);
+  });
+
+  it.each(['Made page loads 30% faster', 'Made page load latency 30% shorter'])(
+    'takes a comparison that says the same: %j',
+    (text) => {
+      expect(codes(text, [['30%']])).toEqual([]);
+    },
+  );
+
+  it('takes "faster" and "cheaper" only for what has a speed or a price', () => {
+    const spend = metric(30, '%', 'decrease', 'build costs');
+    const own = did('Cut build costs', [spend]);
+    const at = (text: string) => codes(text, [['30%', spend, own]], [own], [...facts, own]);
+    expect(at('Made builds 30% cheaper')).toEqual([]);
+    expect(at('Made builds 30% faster')).toEqual(mismatch);
+    expect(codes('Made page loads 30% cheaper', [['30%']])).toEqual(mismatch);
+  });
+
+  it.each(['5MM', '5mn', '5 MM', '5us', '5 grand in'])(
+    'does not read %j as the bare number',
+    (written) => {
+      const served = metric(5, 'users', 'absolute', 'active users');
+      const own = did('Served active users', [served]);
+      const all = [...facts, own];
+      expect(
+        codes(`Served ${written} active users`, [[written, served, own]], [own], all),
+      ).toContain('metric_mismatch');
+    },
+  );
+
+  it('takes a unit that is written onto its number', () => {
+    const frames = metric(60, 'fps', 'absolute', 'frame rate');
+    const own = did('Held the frame rate', [frames]);
+    const all = [...facts, own];
+    expect(codes('Held a frame rate of 60fps', [['60fps', frames, own]], [own], all)).toEqual([]);
   });
 
   it('knows a subject by another name of its skill', () => {

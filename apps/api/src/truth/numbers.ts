@@ -24,6 +24,8 @@ export type Amount = {
   date: { from: number; to: number; ongoing?: true } | null;
   // a length of experience ("8 years of Go"), and not a saving ("cut by 2 months")
   experience: boolean;
+  // the experience reaches up to now: "for the last 2 years"
+  recent: boolean;
 };
 
 const UNIT_NAMES: [RegExp, string][] = [
@@ -89,7 +91,7 @@ const MULTIPLIERS: [RegExp, Change][] = [
   ],
   [/\bquadrupl(?:ed|es|ing)\b/g, { value: 4, unit: 'times', direction: 'increase' }],
   [
-    /\b(?:halv(?:ed|es|ing)|(?<=\b(?:in|by) )half|half(?= the\b))\b/g,
+    /\b(?:halv(?:ed|es|ing)|(?<=\b(?:in|by) )half(?! (?:a|an|million|billion)\b)|half(?= the\b))\b/g,
     { value: 50, unit: 'percent', direction: 'decrease' },
   ],
   [/\btwice\b/g, { value: 2, unit: 'times', direction: null }],
@@ -123,7 +125,14 @@ const MONTHS = [
   'dec(?:ember)?',
 ];
 const MONTH = `(?:${MONTHS.join('|')})`;
-const MONTH_BEFORE = new RegExp(`\\b(${MONTH})\\.?,? (?:\\d{1,2}(?:st|nd|rd|th)?,? )?$`);
+// the month before a year, and the first one of "Jan-Jun 2021"
+const MONTH_BEFORE = new RegExp(
+  `(?:\\b(${MONTH})\\.? ?(?:-|to|and|through|until) ?)?\\b(${MONTH})\\.?,? (?:\\d{1,2}(?:st|nd|rd|th)?,? )?$`,
+);
+const THIRD_BEFORE = /\b(early|mid|late|(?:start|beginning|end) of)[ -](?:the )?$/;
+// the date is said to go on: "since early 2019", "2019 to the present"
+const SINCE = /\bsince\b[^.;]{0,24}$/;
+const UNTIL_NOW = /^ ?(?:(?:-|to|until|till) ?(?:the )?(?:present|now|date|today)\b|onwards?\b)/;
 const DAY_AFTER_MONTH = new RegExp(`\\b${MONTH}\\.? $`);
 const monthIndex = (name: string) =>
   MONTHS.findIndex((pattern) => new RegExp(`^${pattern}$`).test(name));
@@ -132,14 +141,21 @@ const YEAR_CUE =
   /(?:\b(?:in|since|during|from|until|till|through|by|between|early|late|mid|spring|summer|fall|autumn|winter|the|(?:class|end|start|beginning|spring|summer|fall|winter) of)[ -]|\b(?:q[1-4]|h[12]) |')$/;
 // "2000 users" counts something
 const COUNTED =
-  /^ (?:of\b|(?:(?:new|more|additional|unique|daily|monthly|active) )?(?!(?:as|its|this|across|is|was|plus|towards)\b)[a-z]{2,}s\b)/;
+  /^ (?:of\b|(?:(?!(?:as|at|with|for|to|and|across|by|on|from|while|after|before|of|in|is|was)\b)(?![a-z]+ed\b)[a-z]+ )?(?!(?:as|its|this|across|is|was|plus|towards|onwards)\b)[a-z]{2,}s\b)/;
 
 const SAVING =
   /\b(?:by|to|from|in|within|under|just|only|sav\w*|cut\w*|reduc\w*|shorten\w*|shav\w*|gain\w*|recover\w*|free[ds]?(?: up)?) (?:(?:over|about|around|nearly|almost|roughly|more than|up to|an estimated) )?$/;
-const SPENT =
-  /\b(?:for|with|spanning) (?:(?:over|about|around|nearly|almost|roughly|more than) )?$/;
-const DOING =
-  /^'?s? ?(?:of (?:[\w.+#-]+ ){0,4}experience|(?:[\w.+#-]+ ){0,3}(?:experience|career|tenure)\b|(?:in|as|with)\b|(?:of )?[a-z]+ing\b)/;
+const HEDGE_BEFORE =
+  '(?:(?:the )?(?:past|last) )?(?:(?:over|about|around|nearly|almost|roughly|more than) )?';
+const RECENT = /\b(?:past|last) (?:(?:over|about|around|nearly|almost|roughly|more than) )?$/;
+const SPENT = new RegExp(`\\b(?:for|spanning) ${HEDGE_BEFORE}$`);
+const OPENS = new RegExp(
+  `(?:^|[.;:!?] |\\(|\\b(?:with|for|spanning|bringing|has|have) )${HEDGE_BEFORE}$`,
+);
+const EXPERIENCE = /^'?s? ?(?:of )?(?:[\w.+#-]+ ){0,4}(?:experience|career|tenure)\b/;
+const DOING = /^'?s? ?(?:(?:in|as|with)\b|(?:of )?[a-z]+ing\b)/;
+// "6 months in advance", "2 months to spare"
+const EARLY = /^ (?:in advance|ahead|early|to spare|left|remaining)\b/;
 
 const match = (pattern: RegExp, text: string, at: number) => {
   pattern.lastIndex = at;
@@ -151,6 +167,7 @@ const PLUS = /\+/y;
 const SHORT_SCALE = /(k|m|bn|b)(?![a-z0-9])/y;
 const LONG_SCALE = /[ -]?(hundred|thousand|million|billion|trillion|dozen)(?![a-z])/y;
 const SUFFIXES = [
+  / (mm|mn|mil|mio|tn|grand|lakh|crore|k)(?![a-z0-9])/y,
   / ?(%)|[ -]?(percent|per cent|pct)(?![a-z])/y,
   /[ -]?(percentage[ -]points?|points?|pp)(?![a-z])/y,
   / ?([x×])(?![a-z0-9])|[ -]?(times|fold)(?![a-z])/y,
@@ -179,19 +196,20 @@ function readSuffix(lower: string, at: number) {
     const found = match(pattern, lower, end);
     if (found) {
       const word = found.slice(1).find((group) => group !== undefined)!;
-      return { end: end + found[0].length, scale, unit: unitName(word)! };
+      return { end: end + found[0].length, scale, unit: unitName(word) ?? word };
     }
   }
   return { end, scale, unit: null };
 }
 
 const isExperience = (lower: string, start: number, end: number) => {
-  const before = lower.slice(Math.max(0, start - 40), start);
+  // the mark keeps the cut from looking like the start of the text
+  const before = (start > 40 ? '~' : '') + lower.slice(Math.max(0, start - 40), start);
   const after = lower.slice(end, end + 80);
   return (
     !SAVING.test(before) &&
-    !/^ (?:in advance|ahead|early)\b/.test(after) &&
-    (SPENT.test(before) || DOING.test(after))
+    !EARLY.test(after) &&
+    (EXPERIENCE.test(after) || SPENT.test(before) || (OPENS.test(before) && DOING.test(after)))
   );
 };
 
@@ -199,20 +217,42 @@ const isExperience = (lower: string, start: number, end: number) => {
 const bare = (word: string) =>
   word.replace(/^[^\p{L}\p{N}$€£+#-]+/u, '').replace(/[^\p{L}\p{N}%+#]+$/u, '');
 
-// The names that the evidence has: its words, and each pair of them
-function namesOf(known: readonly string[]) {
+// capitalised words that stand before a count, and are no part of a name
+const BEFORE_COUNT =
+  /(?:ed|ing)$|^(?:about|all|almost|another|around|first|just|last|nearly|next|only|over|top)$/;
+
+// The names that the evidence has: words with digits, and pairs such as "office 365". A name of the record or
+// of a skill is one as it stands. In a sentence, "Managed 5" is a count: a pair needs a capitalised word that
+// doesn't open the sentence and isn't a verb.
+function namesOf(names: readonly string[], texts: readonly string[]) {
   const words = new Set<string>();
+  const sentenceWords = new Set<string>();
   const pairs = new Set<string>();
-  for (const text of known) {
-    const parts = lowered(tidy(text))
-      .split(' ')
-      .map((part) => (part.length > 60 ? '' : bare(part)));
+  const sources = [
+    ...names.map((source) => ({ source, sentence: false })),
+    ...texts.map((source) => ({ source, sentence: true })),
+  ];
+  for (const { source, sentence } of sources) {
+    const written = tidy(source).split(' ');
+    const parts = written.map((part) => (part.length > 60 ? '' : bare(lowered(part))));
     parts.forEach((part, index) => {
-      words.add(part);
-      pairs.add(`${parts[index - 1]} ${part}`);
+      (sentence ? sentenceWords : words).add(part);
+      const previous = written[index - 1];
+      if (previous === undefined) {
+        return;
+      }
+      const named =
+        !sentence ||
+        (/^\p{Lu}/u.test(previous) &&
+          !BEFORE_COUNT.test(parts[index - 1]!) &&
+          index > 1 &&
+          !/[.!?;:]$/.test(written[index - 2]!));
+      if (named) {
+        pairs.add(`${parts[index - 1]} ${part}`);
+      }
     });
   }
-  return { words, pairs };
+  return { words, sentenceWords, pairs };
 }
 
 // the word around a position, at most 40 characters to each side
@@ -237,14 +277,22 @@ const plain = {
   atLeast: false,
   date: null,
   experience: false,
+  recent: false,
 } as const;
 
-function digitAmounts(text: string, lower: string, known: readonly string[]): Amount[] {
-  const names = namesOf(known);
+function digitAmounts(
+  text: string,
+  lower: string,
+  known: readonly string[],
+  texts: readonly string[],
+): Amount[] {
+  const names = namesOf(known, texts);
   const found: Amount[] = [];
   let done = 0;
 
-  const addDate = (start: number, end: number, from: number, to: number, ongoing: boolean) => {
+  // the positions that a range shows to be years
+  const years = new Set<number>();
+  const addDate = (start: number, end: number, from: number, to: number) => {
     found.push({
       ...plain,
       start,
@@ -255,7 +303,7 @@ function digitAmounts(text: string, lower: string, known: readonly string[]): Am
       value: Math.floor(from / 12),
       unit: null,
       scale: 1,
-      date: ongoing ? { from, to, ongoing } : { from, to },
+      date: { from, to },
     });
     done = end;
   };
@@ -275,7 +323,7 @@ function digitAmounts(text: string, lower: string, known: readonly string[]): Am
         ? [yearMonth[1], yearMonth[2]]
         : [monthYear![2], monthYear![1]];
       const index = Number(year) * 12 + Number(month) - 1;
-      addDate(at, at + (yearMonth ?? monthYear)![0].length, index, index, false);
+      addDate(at, at + (yearMonth ?? monthYear)![0].length, index, index);
       continue;
     }
 
@@ -286,15 +334,10 @@ function digitAmounts(text: string, lower: string, known: readonly string[]): Am
       at,
     );
     if (range && !currency && !COUNTED.test(lower.slice(at + range[0].length).slice(0, 30))) {
-      const first = Number(range[1]) * 12;
-      addDate(at, at + 4, first, first + 11, range[3] === 'present');
+      years.add(at);
       if (range[3] !== 'present') {
-        const last = Number(range[3]) * 12;
-        const second = at + 4 + range[2]!.length;
-        addDate(second, second + 4, last, last + 11, false);
+        years.add(at + 4 + range[2]!.length);
       }
-      done = at + range[0].length;
-      continue;
     }
 
     // "Q3" and "H1" name a part of a year
@@ -323,19 +366,25 @@ function digitAmounts(text: string, lower: string, known: readonly string[]): Am
     const decade = /^\d{3}0$/.test(number[0]) && /^'?s(?![a-z])/.test(lower.slice(to, to + 3));
     const suffix = decade ? { end: to + 2, scale: 1, unit: null } : readSuffix(lower, to);
     const times = suffix.unit === null && /(?:^|[ (])x$/.test(before);
-    const signed = /(?:^|[ ([~/])([+-])$/.exec(
-      before.slice(0, before.length - (currency?.[0].length ?? 0)),
-    );
+    const signed = years.has(at)
+      ? null
+      : /(?:^|[ ([~/])([+-])$/.exec(before.slice(0, before.length - (currency?.[0].length ?? 0)));
 
     // digits inside a name: "S3", "COVID-19", "3D", "7-Eleven", "24/7", "Office 365"
     const word = wordAt(lower, at, to);
     const name = bare(lower.slice(word.start, word.end));
+    const letters = suffix.end === to ? /^\p{L}+/u.exec(lower.slice(to, to + 12))?.[0] : undefined;
     const glued =
       (!currency && !times && /\p{L}-?$/u.test(before)) ||
-      (suffix.end === to && /^\p{L}/u.test(lower.slice(to, to + 1))) ||
+      letters !== undefined ||
       /^-\p{Lu}/u.test(text.slice(to, to + 2)) ||
       fraction !== null;
-    if (glued && (names.words.has(name) || COMMON.has(name))) {
+    // a sentence makes a name of letters and digits, but not of "5-Person" or "1/3"
+    const stated =
+      names.words.has(name) ||
+      (names.sentenceWords.has(name) &&
+        (name === '24/7' || (!fraction && !/^-\p{Lu}/u.test(text.slice(to, to + 2)))));
+    if (glued && (stated || COMMON.has(name))) {
       done = word.end;
       continue;
     }
@@ -364,62 +413,84 @@ function digitAmounts(text: string, lower: string, known: readonly string[]): Am
       /^(?:19|20)\d{2}$/.test(number[0]) &&
       !currency &&
       !signed &&
-      (decade || suffix.end === to)
+      (decade || (suffix.end === to && letters === undefined))
     ) {
       const year = Number(number[0]) * 12;
       const after = lower.slice(to, to + 30);
       const month = MONTH_BEFORE.exec(before);
-      const part = /\b([qh])([1-4]) $/.exec(before);
+      // "Q3", or "Q1-Q3"
+      const part = /\b(?:([qh])([1-4]) ?(?:-|to|and) ?)?([qh])([1-4]) $/.exec(before);
+      const third = THIRD_BEFORE.exec(before)?.[1];
       const previousDate = found.at(-1)?.date && found.at(-1)!.end >= at - 6;
       const cued =
         decade ||
         month !== null ||
+        years.has(at) ||
+        UNTIL_NOW.test(after) ||
         /\bfy ?$/.test(before) ||
         YEAR_CUE.test(before) ||
+        third !== undefined ||
         (previousDate && /(?: to | and | ?- ?)$/.test(before)) ||
         (/[(,] ?$/.test(before) && /^ ?(?:$|[).;,:])/.test(after)) ||
         (at === 0 && /^ ?(?:$|[:-])/.test(after));
-      if (cued && !COUNTED.test(after)) {
+      // nothing is counted after a month or a quarter
+      if (cued && (month || part || !COUNTED.test(after))) {
+        // each end of "March and June" or "Q1-Q3" is a date of its own
         if (month) {
-          const index = year + monthIndex(month[1]!);
-          addDate(at, to, index, index, /\bsince [a-z]+\.?,? (?:\d{1,2},? )?$/.test(before));
+          for (const name of [month[1], month[2]!]) {
+            if (name) {
+              const index = year + monthIndex(name);
+              addDate(at, to, index, index);
+            }
+          }
         } else if (part) {
-          const size = part[1] === 'q' ? 3 : 6;
-          const first = year + (Number(part[2]) - 1) * size;
-          addDate(at, to, first, first + size - 1, false);
+          for (const [letter, count] of [part.slice(1, 3), part.slice(3, 5)]) {
+            if (letter) {
+              const size = letter === 'q' ? 3 : 6;
+              const first = year + (Number(count) - 1) * size;
+              addDate(at, to, first, first + size - 1);
+            }
+          }
+        } else if (third) {
+          // Jan-Apr, May-Aug or Sep-Dec
+          const first = year + (third === 'mid' ? 4 : /^(?:late|end)/.test(third) ? 8 : 0);
+          addDate(at, to, first, first + 3);
         } else {
-          addDate(
-            at,
-            decade ? suffix.end : to,
-            year,
-            year + (decade ? 119 : 11),
-            /\bsince $/.test(before),
-          );
+          addDate(at, decade ? suffix.end : to, year, year + (decade ? 119 : 11));
         }
         continue;
       }
     }
 
     const value = wellFormed ? Number(number[0].replaceAll(',', '')) * suffix.scale : NaN;
-    const unit = currency
-      ? unitName((currency[1] ?? currency[2])!)!
-      : times
-        ? 'times'
-        : suffix.unit;
+    const paid = currency ? unitName((currency[1] ?? currency[2])!)! : undefined;
+    // "$5MM" is neither 5 dollars nor anything else that is known
+    const unit = letters ? `${paid ?? ''}${letters}` : (paid ?? (times ? 'times' : suffix.unit));
+    const end = suffix.end + (letters?.length ?? 0);
     done = glued ? Math.max(to, word.end) : to;
     found.push({
       ...plain,
       start,
-      end: suffix.end,
+      end,
       from: at,
       to,
-      text: shown(text, start, suffix.end),
+      text: shown(text, start, end),
       value,
       unit,
       scale: suffix.scale,
       sign: signed ? (signed[1] === '+' ? 1 : -1) : null,
-      experience: (unit === 'year' || unit === 'month') && isExperience(lower, start, suffix.end),
+      experience: (unit === 'year' || unit === 'month') && isExperience(lower, start, end),
+      recent: RECENT.test(lower.slice(Math.max(0, start - 30), start)),
     });
+  }
+  for (const { date, start, end } of found) {
+    if (
+      date &&
+      (SINCE.test(lower.slice(Math.max(0, start - 30), start)) ||
+        UNTIL_NOW.test(lower.slice(end, end + 24)))
+    ) {
+      date.ongoing = true;
+    }
   }
   return found;
 }
@@ -440,6 +511,7 @@ function wordAmounts(text: string, lower: string, digits: readonly Amount[]): Am
       text: shown(text, from, end),
       experience:
         (change.unit === 'year' || change.unit === 'month') && isExperience(lower, from, end),
+      recent: RECENT.test(lower.slice(Math.max(0, from - 30), from)),
     });
   };
 
@@ -537,20 +609,34 @@ function wordAmounts(text: string, lower: string, digits: readonly Amount[]): Am
       continue;
     }
     const suffix = readSuffix(lower, to);
+    // "half a million", "a quarter of a million"
+    const lead = lower.slice(Math.max(0, from - 20), from);
+    const part = /\bhalf $/.test(lead)
+      ? 0.5
+      : /\bquarter of $/.test(lead)
+        ? 0.25
+        : /\b(?:third|fifth|tenth) of $/.test(lead)
+          ? NaN
+          : 1;
     add(
       from,
       to,
-      { value: (total + current) * suffix.scale, unit: suffix.unit, direction: null },
+      { value: (total + current) * suffix.scale * part, unit: suffix.unit, direction: null },
       { end: suffix.end, scale: suffix.scale, atLeast },
     );
   }
   return found;
 }
 
-export function findAmounts(raw: string, known: readonly string[]): Amount[] {
+// `names` are names as they stand, `texts` are sentences that may hold some
+export function findAmounts(
+  raw: string,
+  names: readonly string[],
+  texts: readonly string[] = [],
+): Amount[] {
   const text = tidy(raw);
   const lower = lowered(text);
-  const digits = digitAmounts(text, lower, known);
+  const digits = digitAmounts(text, lower, names, texts);
   const amounts = [...digits, ...wordAmounts(text, lower, digits)].sort(
     (a, b) => a.start - b.start,
   );
@@ -571,6 +657,17 @@ export function findAmounts(raw: string, known: readonly string[]): Amount[] {
     }
   }
   return amounts;
+}
+
+// A number word or a unit: it belongs to the amount, not to what was measured
+export function isAmountWord(word: string): boolean {
+  const single = word.length > 2 ? word.replace(/s$/, '') : word;
+  return (
+    /\p{N}/u.test(word) ||
+    Object.hasOwn(NUMBER_WORDS, word) ||
+    Object.hasOwn(SCALES, single) ||
+    unitName(word) !== undefined
+  );
 }
 
 // A metric's unit in the same words, and what "thousand users" multiplies its value by

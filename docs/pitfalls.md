@@ -180,3 +180,16 @@ new class.
   entries are common abbreviations in the same text (`IT`, `SE` and `AE` as countries), so a skills line became an
   address. Test each kind of entry against the text that must not match, and keep only what the feature needs. Found by
   the gate on the contact block (`apps/api/src/import/contact-block.ts`).
+- **The claim counted as its own evidence.** A metric without a subject was matched by the fact's own text, and its
+  numbers became subject words, so any sentence that held the amount matched. Take out of a match everything that the
+  claim carries anyway: its numbers, units and words of change. Found by the gate on the code checks
+  (`apps/api/src/truth/code-checks.ts`).
+- **A name rule that takes in sentences.** "Office 365" was let through as a name by its two words, and so was the count
+  in "Managed 5". An exemption for names needs what only a name has; test it with a sentence that holds the same words.
+  Found by the gate on the amounts of a text (`apps/api/src/truth/numbers.ts`).
+- **An exemption granted unless a listed word forbids it.** A duration needed no metric unless one of some verbs stood
+  before it, so "eliminated" and "trimmed" passed. Grant an exemption on what the text does show, not on the lack of a
+  word. Found by the gate on the amounts of a text (`apps/api/src/truth/numbers.ts`).
+- **A claim recognised in one wording only.** "since 2019" was held to a job that goes on, but "since early 2019" and
+  "2019 to present" were not, and "faster" passed where it meant the opposite. List the other ways to write a claim, and
+  test each. Found by the gate on the code checks (`apps/api/src/truth/code-checks.ts`).

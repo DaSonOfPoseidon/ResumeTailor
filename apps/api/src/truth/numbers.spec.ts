@@ -10,7 +10,8 @@ const show = ({ value, unit, direction, date, experience }: Amount) =>
   ]
     .filter(Boolean)
     .join(' ');
-const found = (text: string, known: string[] = []) => findAmounts(text, known).map(show);
+const found = (text: string, names: string[] = [], texts: string[] = []) =>
+  findAmounts(text, names, texts).map(show);
 
 describe('findAmounts', () => {
   it.each<[string, string[]]>([
@@ -82,16 +83,22 @@ describe('findAmounts', () => {
   });
 
   it('leaves out digits inside a name that the evidence has', () => {
-    const known = [
-      'S3',
-      'Office 365',
-      'Wrote Python 3 services with 24/7 cover',
-      '7-Eleven',
-      'ISO 27001',
-    ];
-    const text = 'Moved S3, Office 365, Python 3, 7-Eleven and ISO 27001 work to 24/7 cover';
-    expect(found(text, known)).toEqual([]);
+    const names = ['S3', 'Office 365', '7-Eleven', 'ISO 27001'];
+    const texts = ['Wrote Python 3 services with 24/7 cover for EC2'];
+    const text = 'Moved S3, Office 365, Python 3, 7-Eleven, EC2 and ISO 27001 work to 24/7 cover';
+    expect(found(text, names, texts)).toEqual([]);
+    expect(found('Python 3 and Windows 11', [], ['Ran Python 3 on Windows 11'])).toEqual([]);
     expect(found('Moved S3, EC2 and Office 365 work', ['Used s3'])).toEqual(['2', '365']);
+  });
+
+  it.each<[string, string, string[]]>([
+    ['Managed 5 engineers', 'Managed 5 engineers', ['5']],
+    ['Also Managed 5 engineers', 'They also Managed 5 engineers', ['5']],
+    ['Had Over 5 engineers', 'Had Over 5 engineers', ['5']],
+    ['Ran Team 5-Person pods', 'Ran the 5-Person pods', ['5']],
+    ['Cut 1/3 of it', 'Cut 1/3 of it', ['NaN']],
+  ])('does not take a count in a sentence for a name: %j', (text, evidence, expected) => {
+    expect(found(text, [], [evidence])).toEqual(expected);
   });
 
   it('does not take a count for a name', () => {
