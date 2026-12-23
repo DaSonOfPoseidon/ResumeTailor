@@ -591,40 +591,75 @@ describe('applications', () => {
     expect(changed(now)).toEqual([]);
   });
 
-  // the model says "met" for more than the code counts, and an edit is not why those are unknown
-  it('names nothing that the fact did not make count before the change', async () => {
+  const employment = (start: string, end: string): FactPayload => ({
+    kind: 'employment',
+    schemaVersion: 1,
+    employer: 'Example Works',
+    title: 'Developer',
+    location: null,
+    period: { start, end },
+  });
+  const built = (text: string): FactPayload => ({
+    kind: 'accomplishment',
+    schemaVersion: 1,
+    text,
+    skills: ['Go'],
+    period: null,
+    metrics: [],
+  });
+  async function goWork(start: string, end: string) {
     const job = await facts.createContainer('job', 'Example Works');
-    const employment = {
-      kind: 'employment',
-      employer: 'Example Works',
-      title: 'Developer',
-      location: null,
-      period: { start: '2025-01', end: '2025-12' },
+    return {
+      job: await approved(job.id, employment(start, end)),
+      work: await approved(job.id, built('Built a store in Go')),
     };
-    const built = (text: string): FactPayload => ({
-      kind: 'accomplishment',
-      schemaVersion: 1,
-      text,
-      skills: ['Go'],
-      period: null,
-      metrics: [],
-    });
-    await approved(job.id, employment);
-    const short = await approved(job.id, built('Built a store in Go'));
+  }
+  // two years of Go are asked for, and the model says that they are shown
+  const goYears = (ref: string) => ({
+    requirement: 'R4',
+    status: 'met',
+    evidence: [ref],
+    reason: 'Go',
+  });
+
+  // a new analysis would not count these either, so an edit is not what they are about
+  it('names nothing that a new analysis of the new wording could not count', async () => {
+    const { work } = await goWork('2025-01', '2025-12');
     const wrongKind = await approved(null, claim('US citizen'));
-    fit = [
-      // a year of the two that are asked for
-      { requirement: 'R4', status: 'met', evidence: ['F2'], reason: 'Go' },
-      // a skill can't show a permit
-      { requirement: 'R5', status: 'met', evidence: ['F3'], reason: 'Citizen' },
-    ];
+    // a skill can't show a permit
+    const permit = { requirement: 'R5', status: 'met', evidence: ['F3'], reason: 'Citizen' };
+    fit = [goYears('F2'), permit];
     const { id } = await analyzed();
-    await edit(short, built('Built a shop in Go'), 'approved');
+    await edit(work, built('Built a shop in Go'), 'approved');
     await edit(wrongKind, claim('A US citizen'), 'approved');
 
     const now = await rescored(id);
     expect(statuses(now)).toMatchObject({ Golang: 'unknown', 'US work authorization': 'unknown' });
     expect(changed(now)).toEqual([]);
+  });
+
+  it('names nothing when new dates leave too few years', async () => {
+    const { job } = await goWork('2020-01', '2023-01');
+    fit = [goYears('F1')];
+    const before = await analyzed();
+    expect(statuses(before).Golang).toBe('met');
+    await edit(job, employment('2022-06', '2023-01'), 'approved');
+
+    const now = await rescored(before.id);
+    expect(statuses(now).Golang).toBe('unknown');
+    expect(changed(now)).toEqual([]);
+  });
+
+  it('names nothing that calculating again would count without a new analysis', async () => {
+    const { work } = await goWork('2025-01', '2025-12');
+    fit = [goYears('F2')];
+    const { id } = await analyzed();
+    await edit(work, built('Built a shop in Go'), 'approved');
+    // dated work with the same skill, approved since: the two together are enough
+    await goWork('2022-01', '2023-12');
+
+    expect(changed(await detail(id))).toEqual([]);
+    expect(statuses(await rescored(id)).Golang).toBe('met');
   });
 
   it('names nothing for a certification that expired without an edit', async () => {
