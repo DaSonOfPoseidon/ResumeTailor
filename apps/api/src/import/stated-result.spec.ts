@@ -266,11 +266,6 @@ describe('resultOf', () => {
     for (const [line, result] of [
       ['Hosted meetups (for 40 users)', count('40')],
       ['Hosted meetups (for 40 users in town)', count('40')],
-      ['Hosted meetups [for 40 users in town]', count('40')],
-      ['Hosted meetups {for 40 users in town}', count('40')],
-      ['Ran the "top 40 users in town" push', count('40')],
-      ['Ran the “top 40 users in town” push', count('40')],
-      ['Ran the «top 40 users in town» push', count('40')],
       ['Shipped it :) for 40 users', count('40')],
       ['Served 40 users (EU)', count('40', 'users (EU')],
       ['Served 40 users in prod (so far)', count('40', 'users', { period: 'in prod (so far' })],
@@ -279,14 +274,35 @@ describe('resultOf', () => {
     ] as const) {
       expect(resultOf(result, line), line).toBeNull();
     }
+    // any other bracket or quotation mark, paired or not
+    for (const [open, close] of [
+      ['[', ']'],
+      ['{', '}'],
+      ['（', '）'],
+      ['「', '」'],
+      ['"', '"'],
+      ["'", "'"],
+      ['‘', '’'],
+      ['‚', '‘'],
+      ['“', '”'],
+      ['„', '“'],
+      ['«', '»'],
+      ['»', '«'],
+      ['‹', '›'],
+      ['”', '”'],
+    ] as const) {
+      const line = `Ran the ${open}top 40 users in town${close} push`;
+      expect(counted(line, '40'), line).toBeNull();
+    }
     for (const [line, result] of [
-      ['Built an API (Go) serving 40 users', count('40')],
-      ['Built the "Atlas" portal for 40 users', count('40')],
+      ['Built the team’s API serving 40 users', count('40')],
+      ["Built the users' API serving 40 users", count('40')],
       ['Served 40 users (EU)', count('40', 'users (EU)')],
       ['Cut load time (TTI) by 30%', change('30%', { subject: 'load time (TTI)' })],
     ] as const) {
       expect(resultOf(result, line), line).not.toBeNull();
     }
+    expect(counted('Built an API (Go (with SQL)) serving 40 users', '40')).not.toBeNull();
   });
 
   it('places a lead-in only as long as its field holds', () => {

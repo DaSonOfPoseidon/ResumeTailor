@@ -144,20 +144,18 @@ function saysMore(stated: StatedResult, kept: Metric): boolean {
   );
 }
 
-// Whether every bracket and double quotation mark of a text has its partner in it. A wording with only one of a
-// pair was cut out of the middle of what the two hold.
-function paired(text: string): boolean {
-  const nested = ['()', '[]', '{}', '“”', '«»'].every(([open, close]) => {
-    let depth = 0;
-    for (const mark of text) {
-      depth += mark === open ? 1 : mark === close ? -1 : 0;
-      if (depth < 0) {
-        return false;
-      }
+// Whether no mark of a wording may have lost its partner where the line was cut. All it may hold of the marks
+// that come in pairs are round brackets that close and an apostrophe after a letter.
+function uncut(wording: string): boolean {
+  let depth = 0;
+  for (const mark of wording) {
+    depth += mark === '(' ? 1 : mark === ')' ? -1 : 0;
+    if (depth < 0) {
+      return false;
     }
-    return depth === 0;
-  });
-  return nested && text.split('"').length % 2 === 1;
+  }
+  const others = wording.replace(/(?<=[\p{L}\p{M}])['’]|[()]/gu, '');
+  return depth === 0 && !/[\p{Ps}\p{Pe}\p{Quotation_Mark}]/u.test(others);
 }
 
 export function resultOf(stated: StatedResult, text: string): Metric | null {
@@ -167,5 +165,5 @@ export function resultOf(stated: StatedResult, text: string): Metric | null {
     return null;
   }
   const { data } = Metric.safeParse({ id: randomUUID(), type: stated.type, ...parts });
-  return data && !saysMore(stated, data) && wordingsOf(data).every(paired) ? data : null;
+  return data && !saysMore(stated, data) && wordingsOf(data).every(uncut) ? data : null;
 }
