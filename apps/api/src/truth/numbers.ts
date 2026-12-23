@@ -93,23 +93,20 @@ const MULTIPLIERS: [RegExp, Change][] = [
     { value: 50, unit: 'percent', direction: 'decrease' },
   ],
   [/\btwice\b/g, { value: 2, unit: 'times', direction: null }],
+  // a fraction matches no metric, and is put right by writing the number
+  [
+    /(?<=\bby )(?:a|one) (?:third|quarter|fifth|tenth)\b/g,
+    { value: NaN, unit: null, direction: null },
+  ],
+  [/\b(?:a|one) decade\b/g, { value: 10, unit: 'year', direction: null }],
+  [/\bdecades\b/g, { value: 20, unit: 'year', direction: null }],
   [/\b(?:single|double|triple)-digit\b/g, { value: NaN, unit: null, direction: null }],
 ];
 
 // digits that are part of an everyday term
-const COMMON = new Set([
-  'b2b',
-  'b2c',
-  'd2c',
-  'p2p',
-  '2d',
-  '3d',
-  'x86',
-  'x64',
-  'i18n',
-  'l10n',
-  'a11y',
-]);
+const COMMON = new Set(
+  'b2b b2c d2c p2p 2d 3d x86 x64 i18n l10n a11y p50 p75 p90 p95 p99'.split(' '),
+);
 
 const MONTHS = [
   'jan(?:uary)?',
@@ -138,7 +135,7 @@ const COUNTED =
   /^ (?:of\b|(?:(?:new|more|additional|unique|daily|monthly|active) )?(?!(?:as|its|this|across|is|was|plus|towards)\b)[a-z]{2,}s\b)/;
 
 const SAVING =
-  /\b(?:by|to|from|in|within|under|just|only|sav\w*|cut\w*|reduc\w*|shorten\w*|shav\w*) (?:(?:over|about|around|nearly|almost|roughly|more than|up to|an estimated) )?$/;
+  /\b(?:by|to|from|in|within|under|just|only|sav\w*|cut\w*|reduc\w*|shorten\w*|shav\w*|gain\w*|recover\w*|free[ds]?(?: up)?) (?:(?:over|about|around|nearly|almost|roughly|more than|up to|an estimated) )?$/;
 const SPENT =
   /\b(?:for|with|spanning) (?:(?:over|about|around|nearly|almost|roughly|more than) )?$/;
 const DOING =
@@ -190,7 +187,12 @@ function readSuffix(lower: string, at: number) {
 
 const isExperience = (lower: string, start: number, end: number) => {
   const before = lower.slice(Math.max(0, start - 40), start);
-  return !SAVING.test(before) && (SPENT.test(before) || DOING.test(lower.slice(end, end + 80)));
+  const after = lower.slice(end, end + 80);
+  return (
+    !SAVING.test(before) &&
+    !/^ (?:in advance|ahead|early)\b/.test(after) &&
+    (SPENT.test(before) || DOING.test(after))
+  );
 };
 
 // A word without the punctuation around it. Only ever called on short pieces.
@@ -308,6 +310,11 @@ function digitAmounts(text: string, lower: string, known: readonly string[]): Am
       continue;
     }
 
+    // "1:1" is a meeting
+    if (match(/1:1(?![\d:])/y, lower, at)) {
+      done = at + 3;
+      continue;
+    }
     const fraction = match(/\/\d+/y, lower, to);
     to += fraction?.[0].length ?? 0;
     if (!fraction && match(ORDINAL, lower, to)) {

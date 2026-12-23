@@ -58,7 +58,8 @@ describe('findAmounts', () => {
     ['nearly 30% faster', ['30 percent']],
     ['200+ tests', ['200']],
     ['5-10% faster', ['5 percent', '10 percent']],
-    ['P95 of 200ms', ['95', '200 ms']],
+    ['P95 of 200ms', ['200 ms']],
+    ['EC2 up in 200ms', ['2', '200 ms']],
     ['from 3 weeks to 2 days', ['3 week', '2 day']],
     ['Moved 10GB an hour', ['10 gb']],
     ['the same 5 and 5 again', ['5', '5']],
@@ -155,6 +156,8 @@ describe('findAmounts', () => {
     'Saved 6 months of manual work',
     'Delivered 3 months early',
     'Reduced the cycle to 2 months',
+    'Shipped it 6 months in advance',
+    'Gained 3 months with automation',
   ])('does not take a saving for experience in %j', (text) => {
     expect(findAmounts(text, []).map(({ experience }) => experience)).toEqual([false]);
   });

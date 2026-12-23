@@ -1,0 +1,535 @@
+import { randomUUID } from 'node:crypto';
+import type { FactPayload, Metric, ResumeEntry, Unit } from '@resumetailor/shared';
+import type { ApprovedFact } from '../facts/facts.service.js';
+import { checkEntry, checkUnit } from './code-checks.js';
+
+const now = new Date('2026-12-23T00:00:00Z');
+const skills = [
+  { canonical: 'TypeScript', synonyms: ['TS'] },
+  { canonical: 'JavaScript', synonyms: ['JS'] },
+  { canonical: 'Kubernetes', synonyms: ['K8s'] },
+  { canonical: 'Go', synonyms: ['Golang'] },
+  { canonical: 'React', synonyms: [] },
+  { canonical: 'Java', synonyms: [] },
+  { canonical: 'C', synonyms: [] },
+  { canonical: 'C++', synonyms: [] },
+  { canonical: 'C#', synonyms: [] },
+  { canonical: '.NET', synonyms: [] },
+  { canonical: 'R', synonyms: [] },
+  { canonical: 'Node.js', synonyms: ['Node'] },
+  { canonical: 'Excel', synonyms: [] },
+  { canonical: 'Spring', synonyms: [] },
+  { canonical: 'Spring Boot', synonyms: [] },
+];
+
+const [job, otherJob, school] = [randomUUID(), randomUUID(), randomUUID()];
+const fact = (containerId: string | null, payload: FactPayload): ApprovedFact => ({
+  factId: randomUUID(),
+  revisionId: randomUUID(),
+  containerId,
+  payload,
+});
+const metric = (
+  value: number,
+  unit: string | null,
+  direction: Metric['direction'],
+  subject: string | null,
+): Metric => ({ id: randomUUID(), value, unit, direction, subject, period: null, scope: null });
+const did = (
+  text: string,
+  metrics: Metric[] = [],
+  used: string[] = [],
+  containerId: string | null = job,
+) =>
+  fact(containerId, {
+    kind: 'accomplishment',
+    schemaVersion: 1,
+    text,
+    skills: used,
+    period: null,
+    metrics,
+  });
+const employment = (
+  containerId: string,
+  employer: string | null,
+  title: string | null,
+  start: string | null,
+  end: string | null,
+) =>
+  fact(containerId, {
+    kind: 'employment',
+    schemaVersion: 1,
+    employer,
+    title,
+    location: null,
+    period: { start, end },
+  });
+const certification = (name: string, issued: string | null, expires: string | null) =>
+  fact(null, { kind: 'certification', schemaVersion: 1, name, issuer: null, issued, expires });
+
+const here = employment(job, 'Example Works Inc.', 'Software Engineer', '2018-03', 'present');
+const there = employment(otherJob, 'Northwind Labs', 'Engineering Manager', '2012', '2015');
+const studied = fact(school, {
+  kind: 'education',
+  schemaVersion: 1,
+  institution: 'Sample State University',
+  credential: 'Bachelor of Science',
+  field: 'Physics',
+  period: { start: '2008', end: '2012' },
+});
+const latency = metric(30, '%', 'decrease', 'page load latency');
+const throughput = metric(30, '%', 'increase', 'request throughput');
+const users = metric(1200, 'users', 'absolute', 'active users');
+const uptime = metric(99.9, '%', 'absolute', 'uptime');
+const conversion = metric(20, '%', 'increase', 'signup conversion');
+const speed = metric(2, 'x', 'increase', 'build throughput');
+const saved = metric(1200, 'USD', 'decrease', 'hosting cost');
+const work = did(
+  'Contributed to faster pages in TypeScript',
+  [latency, throughput, users, uptime, conversion, speed, saved],
+  ['TypeScript'],
+);
+const facts = [here, there, studied, work];
+
+type Ref = [quote: string, of?: Metric, from?: ApprovedFact];
+const unit = (text: string, refs: Ref[] = [], evidence: ApprovedFact[] = [work]): Unit => ({
+  id: randomUUID(),
+  revision: 1,
+  kind: 'bullet',
+  text,
+  supportingFactRevisionIds: evidence.map(({ revisionId }) => revisionId),
+  metricRefs: refs.map(([quote, of = latency, from = work]) => ({
+    quote,
+    factRevisionId: from.revisionId,
+    metricId: of.id,
+  })),
+});
+const check = (
+  text: string,
+  refs: Ref[] = [],
+  evidence: ApprovedFact[] = [work],
+  all: ApprovedFact[] = facts,
+) => checkUnit(unit(text, refs, evidence), all, skills, now);
+const codes = (...args: Parameters<typeof check>) => check(...args).map(({ code }) => code);
+
+describe('evidence_invalid', () => {
+  it('passes a unit with approved evidence', () => {
+    expect(check('Wrote TypeScript for the pages')).toEqual([]);
+  });
+
+  it('refuses a unit without evidence, and a retired or pending fact', () => {
+    expect(codes('Wrote pages', [], [])).toEqual(['evidence_invalid']);
+    // a retired or pending fact is not among the approved ones
+    const gone = did('Wrote pages');
+    expect(check('Wrote pages', [], [work, gone])).toMatchObject([
+      { code: 'evidence_invalid', severity: 'error', quote: null },
+    ]);
+  });
+
+  it('refuses a certification that has expired or is not yet issued', () => {
+    const held = certification('Certified Cloud Practitioner', '2024-01', '2027-01');
+    const over = certification('Certified Cloud Practitioner', '2020-01', '2023-01');
+    const later = certification('Certified Cloud Practitioner', '2027-03', null);
+    const text = 'Certified Cloud Practitioner';
+    expect(codes(text, [], [held], [held])).toEqual([]);
+    expect(codes(text, [], [over], [over])).toContain('evidence_invalid');
+    expect(codes(text, [], [later], [later])).toContain('evidence_invalid');
+  });
+
+  it('refuses a metric reference that the evidence does not carry', () => {
+    const other = did('Cut page load latency', [metric(30, '%', 'decrease', 'latency')]);
+    const all = [...facts, other];
+    const text = 'Cut page load latency by 30%';
+    expect(codes(text, [['30%']], [work], all)).toEqual([]);
+    for (const bad of [
+      ['30%', latency, other],
+      ['30%', metric(30, '%', 'decrease', 'latency')],
+      ['31%', latency],
+    ] as Ref[]) {
+      expect(codes(text, [bad], [work], all)).toEqual(['evidence_invalid', 'number_unreferenced']);
+    }
+  });
+});
+
+describe('number_unreferenced', () => {
+  it.each([
+    'Cut page load latency by 30%',
+    'Cut page load latency by thirty percent',
+    'Cut page load latency to 1.5s',
+    'Kept a 24/7 rota',
+    'Halved page load latency',
+    'Served thousands of users',
+    'Cut page load latency by a third',
+    'A decade of building pages',
+    'Decades of building pages',
+  ])('refuses an amount without a reference: %j', (text) => {
+    expect(codes(text)).toEqual(['number_unreferenced']);
+  });
+
+  it('wants a reference for each amount', () => {
+    expect(check('Cut page load latency by 30% for 1,200 active users', [['30%']])).toMatchObject([
+      { code: 'number_unreferenced', quote: '1,200' },
+    ]);
+    expect(
+      codes('Cut page load latency by 30% for 1,200 active users', [
+        ['30%'],
+        ['1,200 active users', users],
+      ]),
+    ).toEqual([]);
+  });
+
+  it.each([
+    'Shipped the editor in 2021',
+    'Shipped the editor in March 2018',
+    'Shipped the editor in Q3 2021',
+    'Ran the editor 2019-2021',
+    'Ran the editor since 2019',
+    '8 years of experience',
+    'Built editors for over 8 years',
+    'Wrote one of the first editors',
+    'Watched p95 and p99 in 1:1 reviews',
+  ])('takes a date or a length of time that the evidence has: %j', (text) => {
+    expect(codes(text)).toEqual([]);
+  });
+
+  it.each([
+    'Shipped the editor in 2017',
+    'Shipped the editor in February 2018',
+    'Shipped the editor in 2027',
+    'Ran the editor 2016-2021',
+    '9 years of experience',
+    'Cut review time by 2 months',
+  ])('refuses one that it does not have: %j', (text) => {
+    expect(codes(text)).toEqual(['number_unreferenced']);
+  });
+
+  it('knows nothing of a time that the fact does not state', () => {
+    const vague = employment(otherJob, 'Northwind Labs', null, '2012', null);
+    const old = did('Ran the editor', [], [], otherJob);
+    const at = (text: string) => codes(text, [], [old], [vague, old]);
+    expect(at('Ran the editor in 2012')).toEqual([]);
+    expect(at('Ran the editor in 2013')).toEqual(['number_unreferenced']);
+    expect(at('Ran the editor since 2012')).toEqual(['number_unreferenced']);
+    expect(at('Ran the editor for 2 years')).toEqual(['number_unreferenced']);
+  });
+
+  it('keeps to the dates of an accomplishment that has its own', () => {
+    const rewrite = fact(job, {
+      kind: 'accomplishment',
+      schemaVersion: 1,
+      text: 'Rewrote the editor',
+      skills: [],
+      period: { start: '2020', end: '2020' },
+      metrics: [],
+    });
+    const at = (text: string) => codes(text, [], [rewrite], [...facts, rewrite]);
+    expect(at('Rewrote the editor in 2020')).toEqual([]);
+    expect(at('Rewrote the editor in 2021')).toEqual(['number_unreferenced']);
+  });
+
+  it('says each thing once', () => {
+    expect(check('Cut it by 40% and by 40%', [], [work, work])).toHaveLength(1);
+  });
+
+  it('takes digits in a name of the evidence', () => {
+    const moved = did('Moved files to S3 and Office 365 with Python 3', [], ['Python 3']);
+    const all = [...facts, moved];
+    expect(codes('Moved S3, Office 365 and Python 3 work', [], [moved], all)).toEqual([]);
+    expect(codes('Moved EC2 work', [], [moved], all)).toEqual(['number_unreferenced']);
+  });
+});
+
+describe('metric_mismatch', () => {
+  const mismatch = ['metric_mismatch'];
+
+  it.each<[string, Metric, string]>([
+    ['Raised signup conversion by 20%', conversion, '20%'],
+    ['Raised signup conversion by 20 percent', conversion, '20 percent'],
+    ['Signup conversion up twenty percent', conversion, 'twenty percent'],
+    ['Cut page load latency by 30%', latency, '30%'],
+    ['30% lower page load latency', latency, '30%'],
+    ['Delivered a 30% reduction in latency', latency, '30%'],
+    ['Cut page loads and the latency of search by 30%', latency, '30%'],
+    ['Grew request throughput 30%', throughput, '30%'],
+    ['Served 1,200 active users', users, '1,200'],
+    ['Served 1.2k active users', users, '1.2k'],
+    ['Kept 99.9% uptime', uptime, '99.9%'],
+    ['Improved uptime to 99.9%', uptime, '99.9%'],
+    ['Doubled build throughput', speed, 'Doubled'],
+    ['Made 2x the build throughput', speed, '2x'],
+    ['Saved $1.2k in hosting cost', saved, '$1.2k'],
+    ['Cut latency by 30%, from a slow start', latency, '30%'],
+    ['Built pages used by 1,200 active users', users, '1,200'],
+    ['Made page load latency 30% lower', latency, '30%'],
+    ['Page load latency: down 30%', latency, '30%'],
+    ['Improved page load latency by 30%', latency, '30%'],
+  ])('passes %j', (text, of, quote) => {
+    expect(check(text, [[quote, of]])).toEqual([]);
+  });
+
+  it.each<[string, Metric, string]>([
+    // 20% written as 40%
+    ['Raised signup conversion by 40%', conversion, '40%'],
+    // +30% throughput written as a cut of latency
+    ['Cut latency 30%', throughput, '30%'],
+    ['Cut request throughput by 30%', throughput, '30%'],
+    ['Raised page load latency by 30%', latency, '30%'],
+    ['Cut page load latency to 30%', latency, '30%'],
+    ['Increased uptime by 99.9%', uptime, '99.9%'],
+    ['Delivered a 99.9% improvement in uptime', uptime, '99.9%'],
+    ['Increased uptime 99.9%', uptime, '99.9%'],
+    ['Cut build costs by 30%', latency, '30%'],
+    ['Cut build time by 30%', latency, '30%'],
+    ['Cut costs 30% and improved page load latency', latency, '30%'],
+    ['Served 1,200 servers', users, '1,200'],
+    ['Served $1,200 active users', users, '$1,200'],
+    ['Saved $1.2M in hosting cost', saved, '$1.2M'],
+    ['Added 1,200 active users', users, '1,200'],
+    // a level, and the metric is a change
+    ['Achieved 30% request throughput', throughput, '30%'],
+    ['Request throughput of 30%', throughput, '30%'],
+  ])('refuses %j', (text, of, quote) => {
+    expect(codes(text, [[quote, of]])).toEqual(mismatch);
+  });
+
+  it('looks at each use of a number', () => {
+    expect(codes('Cut page load latency by 30% and cut costs by 30%', [['30%']])).toEqual(mismatch);
+    expect(
+      codes('Cut page load latency by 30% and grew request throughput by 30%', [
+        ['30%'],
+        ['30%', throughput],
+      ]),
+    ).toEqual([]);
+  });
+
+  it('knows what a metric measures by the fact when it has no subject', () => {
+    const bare = metric(30, '%', 'decrease', null);
+    const fix = did('Sped up the invoice export', [bare]);
+    const all = [...facts, fix];
+    expect(codes('Cut invoice export time by 30%', [['30%', bare, fix]], [fix], all)).toEqual([]);
+    expect(codes('Cut memory use by 30%', [['30%', bare, fix]], [fix], all)).toEqual(mismatch);
+  });
+
+  it('knows a subject by another name of its skill', () => {
+    const pods = metric(30, '%', 'decrease', 'Kubernetes spend');
+    const tuned = did('Tuned Kubernetes', [pods], ['Kubernetes']);
+    const all = [...facts, tuned];
+    expect(codes('Cut K8s bills by 30%', [['30%', pods, tuned]], [tuned], all)).toEqual([]);
+  });
+});
+
+describe('name_mismatch', () => {
+  it.each([
+    'Built tools at Example Works',
+    'Built tools as a Software Engineer at Example Works Inc.',
+    'Worked with managers and engineers',
+  ])('takes the names of the evidence and of its job: %j', (text) => {
+    expect(codes(text)).toEqual([]);
+  });
+
+  it.each([
+    'Built tools at Northwind Labs',
+    'Built tools as an Engineering Manager',
+    'Studied at Sample State University',
+    'Holds a Bachelor of Science',
+  ])('refuses a name of another part of the record: %j', (text) => {
+    expect(codes(text)).toEqual(['name_mismatch']);
+    expect(codes(text, [], [work, there, studied])).toEqual([]);
+  });
+
+  it('takes a longer name of the evidence that holds another one', () => {
+    const senior = employment(job, 'Example Works', 'Senior Software Engineer', '2018', 'present');
+    const junior = employment(otherJob, 'Northwind Labs', 'Software Engineer', '2012', '2015');
+    const all = [senior, junior, work];
+    expect(codes('Hired as Senior Software Engineer', [], [work], all)).toEqual([]);
+  });
+});
+
+describe('skill_unsupported', () => {
+  const made = (text: string, used: string[] = []) => {
+    const own = did(text, [], used);
+    return (claim: string) => codes(claim, [], [own], [...facts, own]);
+  };
+
+  it('refuses an added technology, and takes synonyms', () => {
+    expect(check('Wrote TypeScript and Kubernetes tools')).toMatchObject([
+      { code: 'skill_unsupported', severity: 'error', quote: 'Kubernetes' },
+    ]);
+    expect(codes('Wrote TS tools')).toEqual([]);
+    expect(made('Ran the K8s clusters')('Ran Kubernetes clusters')).toEqual([]);
+    expect(made('Ran clusters', ['k8s'])('Ran Kubernetes clusters')).toEqual([]);
+  });
+
+  it('knows the skills that only the record names', () => {
+    const other = did('Tuned queries', [], ['PostgreSQL'], otherJob);
+    expect(codes('Tuned PostgreSQL', [], [work], [...facts, other])).toEqual(['skill_unsupported']);
+  });
+
+  it.each([
+    ['JavaScript', 'Java'],
+    ['C++', 'C'],
+    ['C#', 'C'],
+    ['C', 'C++'],
+    ['Node.js', 'JS'],
+    ['Spring Boot', 'Java'],
+  ])('does not take %s for %s', (has, claimed) => {
+    expect(made(`Wrote ${has} services`)(`Wrote ${claimed} services`)).toEqual([
+      'skill_unsupported',
+    ]);
+  });
+
+  it.each([
+    ['C++', 'Wrote C++, fast'],
+    ['.NET', '.NET services'],
+    ['Spring Boot', 'Wrote Spring services'],
+    ['Java', 'Java+Spring Boot services'],
+  ])('finds %s in %j', (has, claim) => {
+    expect(made(`Wrote ${has} and Spring Boot services`)(claim)).toEqual([]);
+  });
+
+  it.each(['(Go)', 'Go.', 'services in Go', 'Go, mostly'])('finds a skill in %j', (claim) => {
+    expect(codes(claim)).toEqual(['skill_unsupported']);
+  });
+
+  it.each([
+    'Helped the team go faster and excel',
+    'Owned the go-to-market pages and R&D tools',
+    'Ran the Spring 2021 intake',
+    'Shipped the react to feedback loop',
+  ])('takes everyday words as they are: %j', (claim) => {
+    expect(codes(claim).filter((code) => code === 'skill_unsupported')).toEqual([]);
+  });
+
+  it('does not read an employer as a technology', () => {
+    const at = employment(job, 'Oracle', 'Analyst', '2018', 'present');
+    const own = did('Built reports');
+    const all = [at, own, did('Tuned it', [], ['Oracle'], null)];
+    expect(codes('Built reports at Oracle', [], [own], all)).toEqual([]);
+    expect(codes('Tuned Oracle reports', [], [own], all)).toEqual(['skill_unsupported']);
+  });
+
+  it('works without a dictionary and without facts', () => {
+    expect(checkUnit(unit('Wrote code', [], []), [], [], now)).toMatchObject([
+      { code: 'evidence_invalid' },
+    ]);
+  });
+});
+
+describe('strong_verb', () => {
+  it('warns where "contributed" became "led"', () => {
+    expect(check('Led faster pages in TypeScript')).toEqual([
+      {
+        code: 'strong_verb',
+        severity: 'warning',
+        quote: 'Led',
+        message: expect.any(String),
+      },
+    ]);
+    expect(codes('Contributed to faster pages in TypeScript')).toEqual([]);
+  });
+
+  it.each([
+    'Owned the pages',
+    'Architected the pages',
+    'Drove the redesign',
+    'Spearheaded the pages',
+    'Managing the pages',
+  ])('warns about %j', (text) => {
+    expect(codes(text)).toEqual(['strong_verb']);
+  });
+
+  it.each([
+    'A fix that led to faster pages',
+    'Built data-driven pages for a leading shop',
+    'Fixed lead capture on our own pages and found bugs',
+  ])('does not warn about %j', (text) => {
+    expect(codes(text)).toEqual([]);
+  });
+
+  it('takes the same verb in the evidence, or a title that backs it', () => {
+    const own = did('Led the migration');
+    expect(codes('Leading the migration', [], [own], [...facts, own])).toEqual([]);
+    const managed = did('Ran the team', [], [], otherJob);
+    expect(codes('Managed and led the team', [], [managed], [...facts, managed])).toEqual([]);
+  });
+});
+
+describe('edge cases', () => {
+  it.each(['', '   \n '])('finds nothing in %j', (text) => {
+    expect(codes(text)).toEqual([]);
+  });
+
+  it('reads an amount that a line break splits', () => {
+    expect(codes('Cut page load latency by 30\n%', [['30 %']])).toEqual([]);
+    expect(codes('Cut page load latency by\n30%', [['by 30%']])).toEqual([]);
+  });
+
+  it('runs in linear time on hostile text', () => {
+    const size = 200_000;
+    for (const part of [
+      '30% ',
+      '1,200 and ',
+      'and cut ',
+      ', ',
+      'Example Works ',
+      'Go ',
+      'led to ',
+      '2021 ',
+    ]) {
+      const text = part.repeat(Math.ceil(size / part.length)).slice(0, size);
+      const started = performance.now();
+      check(text, [['30%'], ['1,200', users]]);
+      expect(performance.now() - started, JSON.stringify(part)).toBeLessThan(5000);
+    }
+  });
+});
+
+describe('checkEntry', () => {
+  const entry = (part: Partial<ResumeEntry> = {}): ResumeEntry => ({
+    id: randomUUID(),
+    containerId: job,
+    title: 'Software Engineer',
+    org: 'Example Works Inc.',
+    dates: { start: '2018-03', end: 'present' },
+    units: [],
+    ...part,
+  });
+
+  it('passes the heading of the approved fact', () => {
+    expect(checkEntry(entry(), facts)).toEqual([]);
+    const degree = entry({
+      containerId: school,
+      title: 'Bachelor of Science, Physics',
+      org: 'Sample State University',
+      dates: { start: '2008', end: '2012' },
+    });
+    expect(checkEntry(degree, facts)).toEqual([]);
+  });
+
+  it.each<[string, Partial<ResumeEntry>]>([
+    ['title', { title: 'Senior Software Engineer' }],
+    ['organisation', { org: 'Northwind Labs' }],
+    ['start', { dates: { start: '2017-03', end: 'present' } }],
+    ['end', { dates: { start: '2018-03', end: '2025' } }],
+    ['missing dates', { dates: null }],
+  ])('refuses a wrong %s', (_, part) => {
+    expect(checkEntry(entry(part), facts)).toMatchObject([
+      { code: 'name_mismatch', severity: 'error' },
+    ]);
+  });
+
+  it('takes no heading that no fact gives', () => {
+    const bare = { containerId: null, title: null, org: null, dates: null };
+    expect(checkEntry(entry(bare), facts)).toEqual([]);
+    expect(checkEntry(entry({ containerId: null }), facts)).toHaveLength(3);
+    expect(checkEntry(entry({ containerId: randomUUID() }), facts)).toHaveLength(3);
+  });
+
+  it('matches an entry whose fact leaves things out', () => {
+    const vague = employment(job, 'Example Works', null, null, null);
+    const part = { title: null, org: 'Example Works', dates: null };
+    expect(checkEntry(entry(part), [vague])).toEqual([]);
+    expect(checkEntry(entry({ ...part, dates: { start: null, end: null } }), [vague])).toEqual([]);
+    expect(checkEntry(entry({ ...part, title: 'Engineer' }), [vague])).toHaveLength(1);
+  });
+});
