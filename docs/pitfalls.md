@@ -184,3 +184,8 @@ new class.
   when the edit had shortened a job's dates, which code counts and no analysis changes. Before a page offers an action
   for a state, work out what the action would do with the data as it is now. Found by the gate on the changed evidence
   (`apps/api/src/postings/applications.service.ts`).
+- **A field dropped without a word.** A schema keeps only its own keys, so a mapping can lose part of what was stated,
+  and what is kept then says something else: a count lost its "$" and "50,000 in grants" was no longer money. For every
+  field a mapping drops, ask whether the rest still means the same, and leave the whole item out when it doesn't. Test
+  each kind with the fields of the others filled in. Found by the gate on the import of results
+  (`apps/api/src/import/import.service.ts`).

@@ -117,7 +117,7 @@ Rules:
 - "results" holds one entry for each number of an accomplishment that measures something, with a "type":
   - "change": something went up or down by an amount. Give "direction" ("increase" or "decrease"), "subject" (what was measured), "by" and "unit".
   - "from_to": something went from one value to another. Give "subject", "from", "to" and "unit".
-  - "count": how many of something. Give "lead" (the words just before the number, such as "serving"), "value" and "what".
+  - "count": how many of something. Give "lead" (the words just before the number, such as "serving"), "value", "unit" (empty when the number has none) and "what".
   - "by", "from", "to" and "value" are the number alone, such as "30" or "1,200". A percent sign, currency or unit goes into "unit".
   - "period" is the time it took or covers, with its preposition, such as "in 6 months".
   - Every field that doesn't apply is an empty string. Leave out a number that fits no type.
@@ -128,8 +128,9 @@ Rules:
 - Leave out names, addresses, phone numbers, emails and profile links of the applicant.
 - "eligibility" holds only explicit statements about work authorization, clearance, location, relocation or travel.
 
-An example of one accomplishment, for the statement "Reduced page load time by 30% for the checkout team by adding a Redis cache":
-{"text": "Reduced page load time by 30% for the checkout team by adding a Redis cache", "action": "reduced", "object": "page load time", "method": "by adding a Redis cache", "context": "the checkout team", "skills": ["Redis"], "period": {"start": "", "end": ""}, "results": [{"type": "change", "direction": "decrease", "subject": "page load time", "by": "30", "from": "", "to": "", "unit": "%", "lead": "", "value": "", "what": "", "period": ""}]}`,
+Two examples of an accomplishment, for the statements "Reduced page load time by 30% for the checkout team by adding a Redis cache" and "Secured $50,000 in grants":
+{"text": "Reduced page load time by 30% for the checkout team by adding a Redis cache", "action": "reduced", "object": "page load time", "method": "by adding a Redis cache", "context": "the checkout team", "skills": ["Redis"], "period": {"start": "", "end": ""}, "results": [{"type": "change", "direction": "decrease", "subject": "page load time", "by": "30", "from": "", "to": "", "unit": "%", "lead": "", "value": "", "what": "", "period": ""}]}
+{"text": "Secured $50,000 in grants", "action": "secured", "object": "grants", "method": "", "context": "", "skills": [], "period": {"start": "", "end": ""}, "results": [{"type": "count", "direction": "", "subject": "", "by": "", "from": "", "to": "", "unit": "$", "lead": "secured", "value": "50,000", "what": "in grants", "period": ""}]}`,
   buildPrompt: ({ text }) =>
     // the text can't end its own block
     `<resume>\n${text.replace(/<(?=[\s/]*resume\b)/gi, '(')}\n</resume>`,

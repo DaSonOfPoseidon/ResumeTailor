@@ -52,6 +52,31 @@ const NUMBER = /^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
 const numberOf = (text: string) =>
   NUMBER.test(text.trim()) ? Number(text.replaceAll(',', '')) : undefined;
 
+// Whether a result states something that its kind doesn't keep, and that changes what the rest says
+function saysMore(stated: StatedResult, kept: Metric): boolean {
+  // a number that only another kind holds: what the kept ones are is then unclear. An amount beside a range
+  // is the difference of its ends, and leaves the range as it is.
+  const [numbers, others] =
+    kept.type === 'change'
+      ? [[kept.by], [stated.from, stated.to, stated.value]]
+      : kept.type === 'count'
+        ? [[kept.value], [stated.by, stated.from, stated.to]]
+        : [[], []];
+  if (others.some((other) => other.trim() !== '' && !numbers.includes(numberOf(other)!))) {
+    return true;
+  }
+  // words before the number, such as "up to", which only a count keeps
+  if (kept.type !== 'count' && stated.lead.trim() !== '') {
+    return true;
+  }
+  if (kept.type !== 'from_to') {
+    return false;
+  }
+  // a direction that the two values don't show
+  const shown = kept.to < kept.from ? 'decrease' : 'increase';
+  return !['', shown].includes(stated.direction.trim());
+}
+
 // The result a fact keeps, or null when what was stated can't be placed: nothing is guessed
 function resultOf(stated: StatedResult): Metric | null {
   const { by, from, to, value, unit, period } = stated;
@@ -65,7 +90,7 @@ function resultOf(stated: StatedResult): Metric | null {
     unit: unit.trim() === '' ? null : unit,
     period: period.trim() === '' ? null : period,
   });
-  return parsed.success ? parsed.data : null;
+  return parsed.success && !saysMore(stated, parsed.data) ? parsed.data : null;
 }
 
 // a part that doesn't fit its field, an empty one included, is left for the user

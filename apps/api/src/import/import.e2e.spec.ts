@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
-import type { FactsResponse, RunResponse, UploadResponse } from '@resumetailor/shared';
+import {
+  type FactsResponse,
+  type RunResponse,
+  uncoveredNumbers,
+  type UploadResponse,
+  wordingsOf,
+} from '@resumetailor/shared';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { eq, sql } from 'drizzle-orm';
@@ -18,6 +24,7 @@ import { modelConfig, modelConfigRevision, taskModel } from '../db/schema/models
 import { FactService } from '../facts/facts.service.js';
 import { LlmService } from '../llm/llm.module.js';
 import { runTask } from '../llm/run-task.js';
+import { importResumeTask } from '../llm/tasks/import-resume.js';
 
 const XSRF = 'A'.repeat(43);
 const TASK = 'import_resume';
@@ -485,7 +492,7 @@ describe('POST /api/import', () => {
     await seedModel(pg.db, TASK);
     const results = [
       load,
-      stated({ type: 'count', lead: 'serving', value: '1,200', what: 'users', by: 'ignored' }),
+      stated({ type: 'count', lead: 'serving', value: '1,200', what: 'users' }),
       stated({
         type: 'from_to',
         subject: 'build time',
@@ -546,6 +553,7 @@ describe('POST /api/import', () => {
           type: 'count',
           lead: 'serving',
           value: 1200,
+          unit: null,
           what: 'users',
           period: null,
         },
@@ -561,6 +569,71 @@ describe('POST /api/import', () => {
       ],
     });
     expect(await app.get(FactService).approvedFacts()).toEqual([]);
+  });
+
+  // what is left out of a result must not change what the rest of it says
+  it('keeps the unit of a count, and leaves out a result that says more than its kind holds', async () => {
+    await seedModel(pg.db, TASK);
+    const grants = {
+      type: 'count',
+      lead: 'secured',
+      value: '50,000',
+      unit: '$',
+      what: 'in grants',
+    };
+    const range = { type: 'from_to', subject: 'coverage', from: '20', to: '40', unit: '%' };
+    const results = [
+      stated(grants),
+      // the same number stated twice says nothing more
+      stated({ ...grants, by: '50000', direction: 'increase' }),
+      stated({ ...range, direction: 'increase' }),
+      stated({ ...range, direction: '' }),
+      // an amount beside a range leaves the range as it is
+      stated({ ...range, by: '20' }),
+      // the values show a rise
+      stated({ ...range, direction: 'decrease' }),
+      stated({ ...range, direction: 'down' }),
+      // "up to" bounds the amount, and only a count keeps the words before a number
+      { ...load, lead: 'up to' },
+      stated({ ...range, lead: 'nearly' }),
+      // the amount may be the value it went to
+      { ...load, from: '50' },
+      { ...load, to: '20' },
+      { ...load, value: '12' },
+      { ...load, from: 'half' },
+      // a count that also states a range or an amount is not only a count
+      stated({ ...grants, from: '10,000' }),
+      stated({ ...grants, to: '60,000' }),
+      stated({ ...grants, by: '5' }),
+    ];
+    local.doGenerate = async () => textReply(onlyProject(work('Secured grants', { results })));
+    const runId = await start(await uploaded());
+    expect((await settled(runId)).status).toBe('succeeded');
+    expect((await imported(runId))[0]!.metrics.map((metric) => wordingsOf(metric).at(-1))).toEqual([
+      'secured $50,000 in grants',
+      'secured $50,000 in grants',
+      'coverage from 20% to 40%',
+      'coverage from 20% to 40%',
+      'coverage from 20% to 40%',
+    ]);
+  });
+
+  it('keeps every result of the examples that the model is shown', async () => {
+    await seedModel(pg.db, TASK);
+    const examples = importResumeTask.system
+      .split('\n')
+      .filter((line) => line.startsWith('{"text"'))
+      .map((line) => JSON.parse(line) as object);
+    expect(examples).toHaveLength(2);
+    local.doGenerate = async () => textReply(onlyProject(...examples));
+    const runId = await start(await uploaded());
+    expect((await settled(runId)).status).toBe('succeeded');
+    const facts = await imported(runId);
+    expect(facts.map(({ metrics }) => metrics.map((m) => wordingsOf(m).at(-1)))).toEqual([
+      ['30% reduction in page load time'],
+      ['secured $50,000 in grants'],
+    ]);
+    expect(facts.map((fact) => uncoveredNumbers(fact))).toEqual([[], []]);
   });
 
   it('keeps no more results than a fact may have', async () => {
