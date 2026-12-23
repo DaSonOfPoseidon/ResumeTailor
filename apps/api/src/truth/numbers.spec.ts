@@ -63,6 +63,20 @@ describe('findAmounts', () => {
     ['Cut it by a third', ['NaN']],
     ['A third of the checks', ['NaN']],
     ['Cut it to zero', ['0']],
+    ['Doubled downloads', ['2 times increase']],
+    ['Tripled sign-ups', ['3 times increase']],
+    ['Doubled bookings and clicks', ['2 times increase']],
+    ['Doubled checkout speed', ['2 times increase']],
+    ['Helped double digital sales', ['2 times increase']],
+    ['Cut it by nearly half', ['50 percent']],
+    ['Kept double digit growth', ['NaN']],
+    ['Cut it by more than half', ['50 percent']],
+    ['Cut it by more than a third', ['NaN']],
+    ['Cut it by roughly a quarter', ['NaN']],
+    ['Cut it by as much as a third', ['NaN']],
+    ['Cut it by nearly a week', ['1 week']],
+    ['Answered in about a day', ['1 day']],
+    ['p99:40% of requests', ['40 percent']],
     ['Kept errors at zero', ['0']],
     ['Answered within one second', ['1 s']],
     ['Cut it to one hour', ['1 h']],
@@ -99,6 +113,9 @@ describe('findAmounts', () => {
     'Built a third-party tool for a quarter-end close and added a third party',
     'Moved to zero-downtime deploys and adopted zero trust',
     'Grew it from zero',
+    'Doubled down on a tool that doubles as a dashboard',
+    'We double checked it, triple checked it and fixed double counting and double booking',
+    'Shipped it in the second half of the year',
   ])('takes nothing from %j', (text) => {
     expect(found(text)).toEqual([]);
   });
@@ -120,6 +137,18 @@ describe('findAmounts', () => {
     ['Cut 1/3 of it', 'Cut 1/3 of it', ['NaN']],
   ])('does not take a count in a sentence for a name: %j', (text, evidence, expected) => {
     expect(found(text, [], [evidence])).toEqual(expected);
+  });
+
+  it('reads every number of a chunk that starts with a name', () => {
+    expect(found('Moved S3:40% of files', ['S3'])).toEqual(['40 percent']);
+    expect(found('Moved (S3/EC2/Lambda), saving 40%', ['S3', 'EC2'])).toEqual(['40 percent']);
+  });
+
+  it('takes number words in a name of the record as that name', () => {
+    expect(found('Joined Two Sigma as an analyst', ['Two Sigma'])).toEqual([]);
+    expect(found('Joined Seven-Eleven', ['Seven-Eleven'])).toEqual([]);
+    expect(found('Grew to twelve engineers', ['Twelve'])).toEqual(['12']);
+    expect(found('Hired two analysts', ['Two Sigma'])).toEqual(['2']);
   });
 
   it('does not take a count for a name', () => {

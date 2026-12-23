@@ -196,3 +196,12 @@ new class.
 - **A future date treated as impossible.** Every period was cut at today, as experience is, so the expiry that a
   certificate states was reported as not covered by it. Cap what counts time served, not what a fact states. Found by
   the gate on the code checks (`apps/api/src/truth/code-checks.ts`).
+- **An exclusion with no word end.** A list meant for "double-check" also matched the start of "doubled downloads" and
+  "digital sales", so real claims were never read. End each excluded word at a boundary, and keep a list to the form it
+  is for. Found by the gate on the code checks (`apps/api/src/truth/numbers.ts`).
+- **More skipped than was judged.** After one number of a chunk with no spaces was taken for part of a name, the scan
+  jumped to the chunk's end, so "p99:40%" lost its 40%. Skip only what was looked at. Found by the gate on the code
+  checks (`apps/api/src/truth/numbers.ts`).
+- **A rule for digits but not for number words.** Digits in an employer's or a certificate's name were left to the name
+  check, but "Two Sigma" was still read as a count. Apply an exemption to every reader of the same value. Found by the
+  gate on the code checks (`apps/api/src/truth/numbers.ts`).

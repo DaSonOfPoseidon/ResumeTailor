@@ -1,5 +1,5 @@
 import type { Metric } from '@resumetailor/shared';
-import { lowered, tidy } from '../common/words.js';
+import { findWhole, lowered, tidy } from '../common/words.js';
 
 // Finds the amounts that an English text states. Offsets are into tidy(text).
 export type Amount = {
@@ -77,34 +77,30 @@ const NUMBER_WORDS: Record<string, number> = Object.fromEntries(
 });
 
 type Change = Pick<Amount, 'value' | 'unit' | 'direction'>;
-// after "a third of" and the like, a number of things follows: "a quarter of a million" is read as a number
-const NOT_A_SCALE = '(?! of (?:a |an )?(?:hundred|thousand|million|billion))';
 const MULTIPLIERS: [RegExp, Change][] = [
   [
-    // "double-check" and "double opt-in" multiply nothing
-    /\b(?:double[ds]?|doubling)(?![a-z])(?![- ](?:check|click|opt|blind|entry|submi|book|count|buffer|spen|encod|tap|sided|encrypt|precision|sign|digit|down))/g,
+    // "doubled down" bets and "doubles as" serves twice, but neither multiplies
+    /\b(?:double[ds]|doubling)\b(?! (?:down|as)\b)/g,
     { value: 2, unit: 'times', direction: 'increase' },
   ],
   [
-    /\b(?:triple[ds]?|tripling)(?![a-z])(?![- ](?:check|digit|entry))/g,
+    // "double-check", "double opt-in" and "double booking" multiply nothing
+    /\bdouble\b(?!-| (?:check(?:s|ed|ing)?|click(?:ed|ing)?|opt[- ]?in|down|entry|sided|blind|booking|counting|spend(?:ing)?|submission|submit|tap|precision|sign[- ]?off|buffer(?:ing|ed)?|encod(?:ing|ed)|encrypt\w*|digits?)\b)/g,
+    { value: 2, unit: 'times', direction: 'increase' },
+  ],
+  [
+    /\b(?:triple[ds]|tripling|triple(?!-| (?:check(?:s|ed|ing)?|entry|digits?)\b))\b/g,
     { value: 3, unit: 'times', direction: 'increase' },
   ],
   [/\bquadrupl(?:e[ds]?|ing)\b/g, { value: 4, unit: 'times', direction: 'increase' }],
-  [
-    /\b(?:halv(?:e[ds]?|ing)|(?<=\b(?:in|by) )half(?! (?:a|an|of|million|billion)\b)|half(?= the\b))\b/g,
-    { value: 50, unit: 'percent', direction: 'decrease' },
-  ],
-  [
-    new RegExp(`\\bhalf(?= of\\b)${NOT_A_SCALE}`, 'g'),
-    { value: 50, unit: 'percent', direction: null },
-  ],
+  [/\bhalv(?:e[ds]?|ing)\b/g, { value: 50, unit: 'percent', direction: 'decrease' }],
   [/\bthrice\b/g, { value: 3, unit: 'times', direction: null }],
   [/\ban order of magnitude\b/g, { value: 10, unit: 'times', direction: null }],
   [/\borders of magnitude\b/g, { value: 100, unit: 'times', direction: null }],
   [/\btwice\b/g, { value: 2, unit: 'times', direction: null }],
   [/\b(?:a|one) decade\b/g, { value: 10, unit: 'year', direction: null }],
   [/\bdecades\b/g, { value: 20, unit: 'year', direction: null }],
-  [/\b(?:single|double|triple)-digit\b/g, { value: NaN, unit: null, direction: null }],
+  [/\b(?:single|double|triple)[- ]digits?\b/g, { value: NaN, unit: null, direction: null }],
 ];
 
 // digits that are part of an everyday term
@@ -237,14 +233,14 @@ function namesOf(names: readonly string[], texts: readonly string[]) {
   return { words, sentenceWords, pairs };
 }
 
-// the word around a position, at most 40 characters to each side
+// the word around a position, at most 40 characters to each side; "S3:40%" is two
 function wordAt(text: string, from: number, to: number) {
   let start = from;
-  while (start > 0 && from - start < 40 && text[start - 1] !== ' ') {
+  while (start > 0 && from - start < 40 && !/[ :]/.test(text[start - 1]!)) {
     start -= 1;
   }
   let end = to;
-  while (end < text.length && end - to < 40 && text[end] !== ' ') {
+  while (end < text.length && end - to < 40 && !/[ :]/.test(text[end]!)) {
     end += 1;
   }
   return { start, end };
@@ -364,8 +360,16 @@ function digitAmounts(
       names.words.has(name) ||
       (names.sentenceWords.has(name) &&
         (name === '24/7' || (!fraction && !/^-\p{Lu}/u.test(text.slice(to, to + 2)))));
-    if (glued && (stated || COMMON.has(name))) {
-      done = word.end;
+    // "S3/EC2" names two
+    const slash = lower.slice(to, word.end).indexOf('/');
+    const piece = bare(
+      lower.slice(
+        word.start + lower.slice(word.start, at).lastIndexOf('/') + 1,
+        slash < 0 ? word.end : to + slash,
+      ),
+    );
+    if (glued && (stated || COMMON.has(name) || names.words.has(piece) || COMMON.has(piece))) {
+      done = to;
       continue;
     }
     const previous = bare(
@@ -381,7 +385,7 @@ function digitAmounts(
       /^\p{Lu}/u.test(previous) &&
       names.pairs.has(`${lowered(previous)} ${name}`)
     ) {
-      done = word.end;
+      done = to;
       continue;
     }
 
@@ -461,7 +465,7 @@ function digitAmounts(
     // "$5MM" is neither 5 dollars nor anything else that is known
     const unit = letters ? `${paid ?? ''}${letters}` : (paid ?? (times ? 'times' : suffix.unit));
     const end = suffix.end + (letters?.length ?? 0);
-    done = glued ? Math.max(to, word.end) : to;
+    done = to;
     found.push({
       ...plain,
       start,
@@ -489,9 +493,13 @@ function digitAmounts(
 
 // "a second team" is no second
 const ONE_UNIT =
-  /(?<=\b(?:in|within|under|to|than|from|by|just|half) )(?:a|an) (?:single )?(second(?! [a-z])|minute|hour|day|week|month|year)(?![a-z-])/g;
+  /(?<=\b(?:in|within|under|to|than|from|by|just|half|about|over|nearly|almost|around|roughly|approximately|only|much as) )(?:a|an) (?:single )?(second(?! [a-z])|minute|hour|day|week|month|year)(?![a-z-])/g;
 
 const DENOMINATOR = /^(?:half|halves|thirds?|quarters?|fifths?|sixths?|eighths?|tenths?)$/;
+
+// what "a third" follows where it is a part: "by more than a third"
+const FRACTION_LEAD =
+  /\b(?:by|to|than|nearly|almost|over|about|around|roughly|approximately|just|under|some|much as) $/;
 
 // Whether "a quarter" or "one-third" states a part of something: "a third party" doesn't
 function isFraction(lower: string, numerator: string, from: number, end: number): boolean {
@@ -503,11 +511,21 @@ function isFraction(lower: string, numerator: string, from: number, end: number)
   if (numerator !== 'a' && numerator !== 'an') {
     return Object.hasOwn(NUMBER_WORDS, numerator);
   }
-  const before = lower.slice(Math.max(0, from - 10), from);
-  return /\b(?:by|to|nearly|almost|over|about) $/.test(before) || /^ of\b/.test(after);
+  const before = lower.slice(Math.max(0, from - 16), from);
+  return FRACTION_LEAD.test(before) || /^ of\b/.test(after);
 }
 
-function wordAmounts(text: string, lower: string, digits: readonly Amount[]): Amount[] {
+function wordAmounts(
+  text: string,
+  lower: string,
+  digits: readonly Amount[],
+  names: readonly string[],
+): Amount[] {
+  // "Two Sigma" and "Seven-Eleven" count nothing. A name of one word could be any count.
+  const named = names
+    .map((name) => lowered(tidy(name)))
+    .filter((name) => /[ -]/.test(name))
+    .flatMap((name) => [...findWhole(lower, name)].map((start) => [start, start + name.length]));
   const found: Amount[] = [];
   const add = (from: number, to: number, change: Change, part: Partial<Amount> = {}) => {
     const end = part.end ?? to;
@@ -527,6 +545,21 @@ function wordAmounts(text: string, lower: string, digits: readonly Amount[]): Am
   for (const [pattern, change] of MULTIPLIERS) {
     for (const word of lower.matchAll(pattern)) {
       add(word.index, word.index + word[0].length, change);
+    }
+  }
+
+  // "half" is half wherever it stands: "by more than half". "half a million" and "half an hour" are read as
+  // the number after it, and "the second half" is a time.
+  for (const half of lower.matchAll(/\bhalf(?!-| (?:a|an|million|billion|marathon)\b)/g)) {
+    const lead = lower.slice(Math.max(0, half.index - 10), half.index);
+    if (!/\b(?:first|second|other|latter|former|back|front|a|one) $/.test(lead)) {
+      const inHalf =
+        /\bin $/.test(lead) && !/^ of\b/.test(lower.slice(half.index + 4, half.index + 8));
+      add(half.index, half.index + 4, {
+        value: 50,
+        unit: 'percent',
+        direction: inHalf ? 'decrease' : null,
+      });
     }
   }
 
@@ -560,6 +593,9 @@ function wordAmounts(text: string, lower: string, digits: readonly Amount[]): Am
       (digits[passed] && digits[passed]!.start <= from) ||
       /\d-$/.test(lower.slice(from - 2, from))
     ) {
+      continue;
+    }
+    if (named.some(([start, end]) => from >= start! && from < end!)) {
       continue;
     }
     const fold = /^([a-z]+)fold$/.exec(first);
@@ -679,7 +715,7 @@ export function findAmounts(
   const text = tidy(raw);
   const lower = lowered(text);
   const digits = digitAmounts(text, lower, names, texts);
-  const amounts = [...digits, ...wordAmounts(text, lower, digits)].sort(
+  const amounts = [...digits, ...wordAmounts(text, lower, digits, names)].sort(
     (a, b) => a.start - b.start,
   );
   // in "5-10%" and "$1-2M" the first number has the unit of the second
