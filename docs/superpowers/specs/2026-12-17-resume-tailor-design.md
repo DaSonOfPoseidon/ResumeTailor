@@ -120,16 +120,15 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
         differs, or values that show the other one, are not placed. A from-to has the same unit on both sides as
         written.
       - count: `<lead-in> <amount> <what>`. The lead-in is the words before the number, back to the first that is
-        no article or hedge (a fixed list), and all of them plain words. That word is no "and", "or", "nor", "plus",
-        "of", "as", "in", "on", "for", "with", "by", "from", "per" or "fewer", which would lose what stands before it.
-        No number stands before the lead-in in the line.
+        no article, hedge, preposition, determiner or pronoun (a fixed list), and all of them plain words. That word is no
+        "and", "or", "nor" or "plus". No number stands before the lead-in in the line.
     - An amount is an optional $, € or £, digits, an optional "+", then nothing, "%", "x" or a unit of time or size.
       The "+" may also follow "%" or "x" ("90%+").
       Only a count may be "or more", and a count has no unit of time or size.
     - After the last amount of a change or from-to, after a count's `<what>` and after the time span comes the end
-      of the line, one of `,` `.` `;` `)` with no number or "or" next, or one of "by", "in", "within", "for",
-      "through", "using", "with", "while", "across", "after", "over" and "during". So no quantity of two parts,
-      rate or "or more" is cut off.
+      of the line, or one of the words "by", "in", "within", "for", "through", "using", "with", "while", "across",
+      "after", "over" and "during", which may follow a `,` `;` or `)`. So no quantity of two parts, rate or "or
+      more" is cut off.
     - The time span is kept only if the line states it word for word right after the result. A field that the kind
       doesn't use must be empty or only repeat a kept value (a from-to's direction may say what its values show).
     - An accomplishment's own dates that are not valid are left empty.

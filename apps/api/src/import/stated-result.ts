@@ -12,7 +12,7 @@ const AMOUNT =
 // What may follow the last amount of a change or a range, what a count counted, and a time span, so that none
 // of them is cut from what goes on: "2 hours and 30 minutes", "40 hours per week", "40 users or more"
 const END =
-  /^(?=$|[,.;)](?! ?(?:\d|or ))| (?:by|in|within|for|through|using|with|while|across|after|over|during)(?![\p{L}\d-]))/iu;
+  /^(?=[,.;)]*$|[,;)]? (?:by|in|within|for|through|using|with|while|across|after|over|during)(?![\p{L}\d-]))/iu;
 // the words that don't say what a count is of, so its lead-in goes back past them
 const FILLER = new RegExp(
   `(?:^| )(?:${[
@@ -20,12 +20,13 @@ const FILLER = new RegExp(
     'almost|virtually|practically|typically|potentially|projected|expected|average|average of|over|under|above',
     'below|beyond|past|within|near|close to|shy of|north of|excess of|upwards? of|than|least|most|up to',
     'as much as|as many as|as high as|as little as|as low as|between|between \\S+ and',
+    'of|as|in|on|for|with|by|from|per|into|few|fewer|just|only|all|our|their|its|his|her|my|your|this|that',
+    'these|those|each|every|both|another|it|them|us',
   ].join('|')})$`,
   'i',
 );
-// a lead-in can't start with one of these: it says nothing by itself, and what stands before it would be lost,
-// as in "a maximum of 40" or "no fewer than 40"
-const SAYS_NOTHING = /^(and|or|nor|plus|of|as|in|on|for|with|by|from|per|fewer)$/i;
+// what a lead-in can't start with: what it joins may be a quantity, as in "an hour and 30 minutes"
+const JOINING = /^(and|or|nor|plus)$/i;
 const DIRECTION = new Map(
   (['decrease', 'increase'] as const).flatMap((direction) =>
     VERBS[direction].map((verb) => [verb, direction] as const),
@@ -92,7 +93,7 @@ function leadIn(head: string): string {
   }
   const lead = end > 0 ? words.slice(end - 1) : [];
   const [first = ''] = lead;
-  return !SAYS_NOTHING.test(first) && lead.every((word) => /^\p{L}[\p{L}'’-]*$/u.test(word))
+  return !JOINING.test(first) && lead.every((word) => /^\p{L}[\p{L}'’-]*$/u.test(word))
     ? lead.join(' ')
     : '';
 }

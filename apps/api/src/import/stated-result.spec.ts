@@ -201,6 +201,10 @@ describe('resultOf', () => {
       ' on average',
       ' inside',
       ' and 30 more',
+      ', and 30 more',
+      '; plus 30',
+      ', saving a lot',
+      '. Then more',
       ', 30 minutes',
       ' - 40%',
       '+',
@@ -247,8 +251,24 @@ describe('resultOf', () => {
       ['Served as many as 40 users', 'Served as many as'],
       ['Served an average of 40 users', 'Served an average of'],
       ['Ran first-call 40 users', 'first-call'],
+      ['Ran the desk for over 40 users', 'desk for over'],
+      ['Led a team of 40 users', 'team of'],
+      // back past a word that says nothing by itself, so what stands before it is kept
+      ['Handled a maximum of 40 calls', 'maximum of', 'calls'],
+      ['Led one of 40 teams', 'one of', 'teams'],
+      ['Served one in 40 users', 'one in'],
+      ['Served no fewer than 40 users', 'no fewer than'],
+      ['Supported as few as 40 users', 'Supported as few as'],
+      ['Built capacity for 40 users', 'capacity for'],
+      ['Migrated all 40 services', 'Migrated all', 'services'],
+      ['Wrote to our 40 clients', 'Wrote to our', 'clients'],
+      ['Grew their 40 users', 'Grew their'],
+      ['Sent it to our 40 users', 'Sent it to our'],
+      ['Gave them all 40 users', 'Gave them all'],
+      ['Cut the team to just 4 leads', 'team to just', 'leads'],
     ] as const) {
-      expect(counted(line, '40', what), line).toBe(`${lead} 40 ${what ?? 'users'}`);
+      const amount = line.includes('just 4 ') ? '4' : '40';
+      expect(counted(line, amount, what), line).toBe(`${lead} ${amount} ${what ?? 'users'}`);
     }
   });
 
@@ -266,9 +286,6 @@ describe('resultOf', () => {
       'Served 20-40 users',
       'Served 20 to 40 users',
       'Served between 20 and 40 users',
-      // the lead-in would start with a word that says nothing, and lose what stands before it
-      'Ran the desk for over 40 users',
-      'Led a team of 40 users',
       'Served $40 users',
       'Reached users — 40 users',
       'Served 140 users',
@@ -356,13 +373,10 @@ describe('resultOf', () => {
     ['Cut load time by an hour and 30 minutes', count('30', 'minutes')],
     ['Cut load time by an hour or 30 minutes', count('30', 'minutes')],
     ['Cut load time by an hour plus about 30 minutes', count('30', 'minutes')],
-    // a qualifier before a word that says nothing by itself
-    ['Handled a maximum of 40 calls', count('40', 'calls')],
-    ['Led one of 40 teams', count('40', 'teams')],
-    ['Served one in 40 users', count('40')],
-    ['Served no fewer than 40 users', count('40')],
-    ['Supported as few as 40 users', count('40')],
-    ['Built capacity for 40 users', count('40')],
+    // two parts joined after a comma or a semicolon
+    ['Cut load time by 2 hours, and 30 minutes', change('2 hours')],
+    ['Cut load time by 2 hours; plus 30 minutes', change('2 hours')],
+    ['Logged 2 shifts, and 30 minutes', count('2', 'shifts')],
     // a hedge after a comma
     ['Cut load time by 30%, or so', change('30%')],
   ])('leaves out "%s", a review finding', (line, result) => {
@@ -408,7 +422,7 @@ describe('resultOf', () => {
     expect(span('Served 7 users over 5 years', 'over 5 years')).toBe('over 5 years');
     for (const [line, period] of [
       // from another clause, or not right after the result
-      ['Served 7 users, then cut costs in 6 months', 'in 6 months'],
+      ['Served 7 users, for admins, in 6 months', 'in 6 months'],
       ['In the spring, served 7 users', 'In the spring'],
       ['Served 7 users, over 5 years', 'over 5 years'],
       ['Served 7 users', ' '],
