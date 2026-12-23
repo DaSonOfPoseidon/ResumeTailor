@@ -534,7 +534,7 @@ describe('POST /api/import', () => {
       {
         id: expect.any(String) as string,
         type: 'count',
-        lead: 'serving',
+        lead: 'Built an app serving',
         value: 1200,
         atLeast: false,
         unit: null,

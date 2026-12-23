@@ -13,20 +13,6 @@ const AMOUNT =
 // of them is cut from what goes on: "2 hours and 30 minutes", "40 hours per week", "40 users or more"
 const END =
   /^(?=[,.;)]*$|[,;)]? (?:by|in|within|for|through|using|with|while|across|after|over|during)(?![\p{L}\d-]))/iu;
-// the words that don't say what a count is of, so its lead-in goes back past them
-const FILLER = new RegExp(
-  `(?:^| )(?:${[
-    'a|an|the|more|less|up|to|at|about|around|approximately|approx|circa|estimated|est|roughly|some|nearly',
-    'almost|virtually|practically|typically|potentially|projected|expected|average|average of|over|under|above',
-    'below|beyond|past|within|near|close to|shy of|north of|excess of|upwards? of|than|least|most|up to',
-    'as much as|as many as|as high as|as little as|as low as|between|between \\S+ and',
-    'of|as|in|on|for|with|by|from|per|into|few|fewer|just|only|all|our|their|its|his|her|my|your|this|that',
-    'these|those|each|every|both|another|it|them|us',
-  ].join('|')})$`,
-  'i',
-);
-// what a lead-in can't start with: what it joins may be a quantity, as in "an hour and 30 minutes"
-const JOINING = /^(and|or|nor|plus)$/i;
 const DIRECTION = new Map(
   (['decrease', 'increase'] as const).flatMap((direction) =>
     VERBS[direction].map((verb) => [verb, direction] as const),
@@ -81,23 +67,6 @@ function amountOf(written: string) {
   };
 }
 
-// The words before a count's number, back to the first that says something, or '' when they aren't plain words
-function leadIn(head: string): string {
-  const words = head.split(' ').filter(Boolean);
-  let end = words.length;
-  // a few words at a time, so that a long line takes no time
-  let filler = FILLER.exec(words.slice(-3).join(' '));
-  while (filler && end > 0) {
-    end -= filler[0].trim().split(' ').length;
-    filler = FILLER.exec(words.slice(Math.max(0, end - 3), end).join(' '));
-  }
-  const lead = end > 0 ? words.slice(end - 1) : [];
-  const [first = ''] = lead;
-  return !JOINING.test(first) && lead.every((word) => /^\p{L}[\p{L}'’-]*$/u.test(word))
-    ? lead.join(' ')
-    : '';
-}
-
 // "<verb> <subject> " and the rest of a shape, at the start of the line: a word before the verb may turn it
 // round, and nothing but a verb of the table is known to say what the values did
 function verbed(stated: StatedResult, line: string, rest: string) {
@@ -139,18 +108,20 @@ function range(stated: StatedResult, line: string) {
     : null;
 }
 
-// "<lead-in> <amount> <what>"
+// "<lead-in> <amount> <what>", where the lead-in is all of the line before the number, so that nothing that
+// qualifies it is left behind. One too long for its field isn't placed.
 function count(stated: StatedResult, line: string) {
   const match = only(line, `${piece(stated.amount)} ${piece(stated.what)}`);
   const amount = amountOf(match?.[1] ?? '');
   const head = line.slice(0, match?.index);
-  // a number before it may make it the second part of a quantity, or one end of a range
-  if (!match || !amount || amount.word || numbersIn(head).length > 0) {
+  // the number stands apart from the lead-in, as it is written back. A number before it may make it the second
+  // part of a quantity, or one end of a range.
+  if (!match || !amount || amount.word || !head.endsWith(' ') || numbersIn(head).length > 0) {
     return null;
   }
   const { value, atLeast, unit } = amount;
   const period = periodAfter(stated.period, line, match);
-  return { lead: leadIn(head), value, atLeast, unit, what: match[2], period };
+  return { lead: head.trimEnd(), value, atLeast, unit, what: match[2], period };
 }
 
 const SHAPES = { change, from_to: range, count };

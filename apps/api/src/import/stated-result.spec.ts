@@ -90,12 +90,12 @@ describe('resultOf', () => {
   });
 
   it('places a count at the start, the middle and the end of a line', () => {
-    for (const line of [
-      'Serving 40 users in 3 sites',
-      'Built an app serving 40 users, in Go',
-      'Built an app serving 40 users.',
-    ]) {
-      expect(counted(line, '40')?.toLowerCase(), line).toBe('serving 40 users');
+    for (const [line, wording] of [
+      ['Serving 40 users in 3 sites', 'Serving 40 users'],
+      ['Built an app serving 40 users, in Go', 'Built an app serving 40 users'],
+      ['Built an app serving 40 users.', 'Built an app serving 40 users'],
+    ] as const) {
+      expect(counted(line, '40'), line).toBe(wording);
     }
   });
 
@@ -240,54 +240,46 @@ describe('resultOf', () => {
     }
   });
 
-  it("copies a count's lead-in from the line, back to the first word that says something", () => {
-    for (const [line, lead, what] of [
-      ['Serves 40 users', 'Serves'],
-      ['Managed a 40 user rollout', 'Managed a', 'user rollout'],
-      ['Resolved about 40 user issues', 'Resolved about', 'user issues'],
-      ['Supported up to 40 users', 'Supported up to'],
-      ['Grew the base to at least 40 users', 'base to at least'],
-      ['Served upwards of 40 users', 'Served upwards of'],
-      ['Served as many as 40 users', 'Served as many as'],
-      ['Served an average of 40 users', 'Served an average of'],
-      ['Ran first-call 40 users', 'first-call'],
-      ['Ran the desk for over 40 users', 'desk for over'],
-      ['Led a team of 40 users', 'team of'],
-      // back past a word that says nothing by itself, so what stands before it is kept
-      ['Handled a maximum of 40 calls', 'maximum of', 'calls'],
-      ['Led one of 40 teams', 'one of', 'teams'],
-      ['Served one in 40 users', 'one in'],
-      ['Served no fewer than 40 users', 'no fewer than'],
-      ['Supported as few as 40 users', 'Supported as few as'],
-      ['Built capacity for 40 users', 'capacity for'],
-      ['Migrated all 40 services', 'Migrated all', 'services'],
-      ['Wrote to our 40 clients', 'Wrote to our', 'clients'],
-      ['Grew their 40 users', 'Grew their'],
-      ['Sent it to our 40 users', 'Sent it to our'],
-      ['Gave them all 40 users', 'Gave them all'],
-      ['Cut the team to just 4 leads', 'team to just', 'leads'],
+  it("keeps all of the line before a count's number as its lead-in", () => {
+    for (const [line, lead, amount, what] of [
+      ['Serves 40 users', 'Serves', '40', 'users'],
+      ['Failed to migrate 40 services', 'Failed to migrate', '40', 'services'],
+      ['Never served 40 users', 'Never served', '40', 'users'],
+      ['Expected to support 40 users', 'Expected to support', '40', 'users'],
+      [
+        'Built an inventory API that serves 2,400 stores',
+        'Built an inventory API that serves',
+        '2,400',
+        'stores',
+      ],
+      ['Handled a maximum of 40 calls', 'Handled a maximum of', '40', 'calls'],
+      ['Answered ~ 40 calls', 'Answered ~', '40', 'calls'],
+      ['Cut load time by an hour and 30 minutes', 'Cut load time by an hour and', '30', 'minutes'],
+      ['Cut load time by an hour or 30 minutes', 'Cut load time by an hour or', '30', 'minutes'],
     ] as const) {
-      const amount = line.includes('just 4 ') ? '4' : '40';
-      expect(counted(line, amount, what), line).toBe(`${lead} ${amount} ${what ?? 'users'}`);
+      expect(resultOf(count(amount, what), line), line).toMatchObject({ lead });
+      expect(counted(line, amount, what), line).toBe(line);
     }
   });
 
-  it('places no count without a lead of plain words right before its number', () => {
+  it('places a lead-in only as long as its field holds', () => {
+    const lead = (length: number) => `Served ${'x'.repeat(length - 'Served '.length)}`;
+    expect(resultOf(count('40'), `${lead(60)} 40 users`)).toMatchObject({ lead: lead(60) });
+    expect(resultOf(count('40'), `${lead(61)} 40 users`)).toBeNull();
+  });
+
+  it("places no count with nothing before its number, another number or a mark that isn't apart", () => {
     for (const line of [
-      '40 users joined',
-      'About 40 users joined',
+      '40 users',
       '(40 users)',
       'Hosted a meetup (40 users)',
       'Answered ~40 users',
-      'Answered ~ 40 users',
-      'Served approx. 40 users',
-      'Onboarded, roughly, 40 users',
       'Served 20 - 40 users',
       'Served 20-40 users',
       'Served 20 to 40 users',
+      'Served twenty to 40 users',
       'Served between 20 and 40 users',
       'Served $40 users',
-      'Reached users — 40 users',
       'Served 140 users',
     ]) {
       expect(counted(line, '40'), line).toBeNull();
@@ -369,10 +361,6 @@ describe('resultOf', () => {
       'Failed to cut load time from 40 min to 5 min',
       range('40 min', '5 min', { subject: 'Failed to cut load time' }),
     ],
-    // the second part of a quantity that has no number word in its first
-    ['Cut load time by an hour and 30 minutes', count('30', 'minutes')],
-    ['Cut load time by an hour or 30 minutes', count('30', 'minutes')],
-    ['Cut load time by an hour plus about 30 minutes', count('30', 'minutes')],
     // two parts joined after a comma or a semicolon
     ['Cut load time by 2 hours, and 30 minutes', change('2 hours')],
     ['Cut load time by 2 hours; plus 30 minutes', change('2 hours')],

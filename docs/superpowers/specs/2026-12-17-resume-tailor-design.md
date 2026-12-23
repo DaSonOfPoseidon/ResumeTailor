@@ -119,9 +119,10 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
         the start of the line with a verb of the wordings' table. The verb gives the direction: a stated one that
         differs, or values that show the other one, are not placed. A from-to has the same unit on both sides as
         written.
-      - count: `<lead-in> <amount> <what>`. The lead-in is the words before the number, back to the first that is
-        no article, hedge, preposition, determiner or pronoun (a fixed list), and all of them plain words. That word is no
-        "and", "or", "nor" or "plus". No number stands before the lead-in in the line.
+      - count: `<lead-in> <amount> <what>`. The lead-in is all of the line before the number, from its start, so
+        that nothing that qualifies the number is left behind ("Failed to migrate 40 services"). It is not empty,
+        holds no number, is followed by a blank and fits its field (60 characters). A longer line is left to the
+        user.
     - An amount is an optional $, € or £, digits, an optional "+", then nothing, "%", "x" or a unit of time or size.
       The "+" may also follow "%" or "x" ("90%+").
       Only a count may be "or more", and a count has no unit of time or size.
@@ -133,8 +134,7 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
       doesn't use must be empty or only repeat a kept value (a from-to's direction may say what its values show).
     - An accomplishment's own dates that are not valid are left empty.
     - **Left to the user's review and the verifier:** what follows an allowed word or mark ("by 30% for 10% of
-      users"), and what stands before a count's lead-in ("Never served 40 users" gives "served 40 users").
-      A line that no shape fits gets no result, and the user adds it by hand.
+      users"). A line that no shape fits gets no result, and the user adds it by hand.
   - A number in the original line of a free fact that no result (its words included) or skill holds is noted on
     the page, beside the fact while it waits and in its editor. It doesn't block approval, because such a number
     can't reach a resume.
