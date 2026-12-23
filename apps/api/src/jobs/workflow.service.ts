@@ -214,10 +214,7 @@ export class WorkflowService {
     }
   }
 
-  async resumeRun(
-    runId: string,
-    opts: { approveExternalModelConfigId?: string } = {},
-  ): Promise<void> {
+  async resumeRun(runId: string, opts: { approveExternalRevisionId?: string } = {}): Promise<void> {
     await this.db.transaction(async (tx) => {
       const [run] = await tx
         .update(workflowRun)
@@ -234,9 +231,9 @@ export class WorkflowService {
           startedAt: null,
           finishedAt: null,
           error: null,
-          ...(opts.approveExternalModelConfigId !== undefined && {
+          ...(opts.approveExternalRevisionId !== undefined && {
             // added to the earlier approvals: a chain may hold several external models
-            approvedExternalModelConfigIds: sql`array_append(array_remove(${jobStep.approvedExternalModelConfigIds}, ${opts.approveExternalModelConfigId}::uuid), ${opts.approveExternalModelConfigId}::uuid)`,
+            approvedExternalRevisionIds: sql`array_append(array_remove(${jobStep.approvedExternalRevisionIds}, ${opts.approveExternalRevisionId}::uuid), ${opts.approveExternalRevisionId}::uuid)`,
           }),
         })
         .where(and(eq(jobStep.workflowRunId, runId), eq(jobStep.status, 'awaiting_user')))
@@ -299,7 +296,7 @@ export class WorkflowService {
       stepIdx: idx,
       signal: job.signal,
       previous,
-      approvedExternalModelConfigIds: step.approvedExternalModelConfigIds,
+      approvedExternalRevisionIds: step.approvedExternalRevisionIds,
       db: this.db,
     };
     let output: unknown;

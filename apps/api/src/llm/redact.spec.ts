@@ -893,7 +893,7 @@ describe('runTask redaction', () => {
       deps,
       task,
       { echo: RESUME },
-      { redaction: info, approvedExternalModelConfigIds: [external.configId], bypassCache: true },
+      { redaction: info, approvedExternalRevisionIds: [external.revision.id], bypassCache: true },
     );
     expect(leaks(received(fallback))).toEqual([]);
     expect((reason as { preview: { prompt: string } }).preview.prompt).toBe(userText(fallback));
