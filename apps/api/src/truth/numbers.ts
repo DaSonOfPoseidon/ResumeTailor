@@ -21,7 +21,8 @@ export type Amount = {
   // "thousands of"
   atLeast: boolean;
   // set for a calendar year or date: its first and last month, counted as year * 12 + month
-  date: { from: number; to: number; ongoing?: true } | null;
+  // `opens` is the first month of the time that this date ends: "2019" in "2012-2019"
+  date: { from: number; to: number; ongoing?: true; opens?: number } | null;
   // a length of experience ("8 years of Go"), and not a saving ("cut by 2 months")
   experience: boolean;
   // the experience reaches up to now: "for the last 2 years"
@@ -80,20 +81,35 @@ const NUMBER_WORDS: Record<string, number> = Object.fromEntries(
 });
 
 type Change = Pick<Amount, 'value' | 'unit' | 'direction'>;
+// after "a third of" and the like, a number of things follows: "a quarter of a million" is read as a number
+const NOT_A_SCALE = '(?! of (?:a |an )?(?:hundred|thousand|million|billion))';
 const MULTIPLIERS: [RegExp, Change][] = [
   [
-    /\b(?:doubl(?:ed|es|ing)|double(?= the\b))/g,
+    // "double-check" and "double opt-in" multiply nothing
+    /\b(?:double[ds]?|doubling)(?![a-z])(?![- ](?:check|click|opt|blind|entry|submi|book|count|buffer|spen|encod|tap|sided|encrypt|precision|sign|digit|down))/g,
     { value: 2, unit: 'times', direction: 'increase' },
   ],
   [
-    /\b(?:tripl(?:ed|es|ing)|triple(?= the\b))/g,
+    /\b(?:triple[ds]?|tripling)(?![a-z])(?![- ](?:check|digit|entry))/g,
     { value: 3, unit: 'times', direction: 'increase' },
   ],
-  [/\bquadrupl(?:ed|es|ing)\b/g, { value: 4, unit: 'times', direction: 'increase' }],
+  [/\bquadrupl(?:e[ds]?|ing)\b/g, { value: 4, unit: 'times', direction: 'increase' }],
   [
-    /\b(?:halv(?:ed|es|ing)|(?<=\b(?:in|by) )half(?! (?:a|an|million|billion)\b)|half(?= the\b))\b/g,
+    /\b(?:halv(?:e[ds]?|ing)|(?<=\b(?:in|by) )half(?! (?:a|an|of|million|billion)\b)|half(?= the\b))\b/g,
     { value: 50, unit: 'percent', direction: 'decrease' },
   ],
+  [
+    new RegExp(`\\bhalf(?= of\\b)${NOT_A_SCALE}`, 'g'),
+    { value: 50, unit: 'percent', direction: null },
+  ],
+  // a fraction matches no metric, and is put right by writing the number
+  [
+    new RegExp(`\\b(?:a|one)[ -](?:third|quarter|fifth|tenth)(?= of\\b)${NOT_A_SCALE}`, 'g'),
+    { value: NaN, unit: null, direction: null },
+  ],
+  [/\bthrice\b/g, { value: 3, unit: 'times', direction: null }],
+  [/\ban order of magnitude\b/g, { value: 10, unit: 'times', direction: null }],
+  [/\borders of magnitude\b/g, { value: 100, unit: 'times', direction: null }],
   [/\btwice\b/g, { value: 2, unit: 'times', direction: null }],
   // a fraction matches no metric, and is put right by writing the number
   [
@@ -132,7 +148,12 @@ const MONTH_BEFORE = new RegExp(
 const THIRD_BEFORE = /\b(early|mid|late|(?:start|beginning|end) of)[ -](?:the )?$/;
 // the date is said to go on: "since early 2019", "2019 to the present"
 const SINCE = /\bsince\b[^.;]{0,24}$/;
-const UNTIL_NOW = /^ ?(?:(?:-|to|until|till) ?(?:the )?(?:present|now|date|today)\b|onwards?\b)/;
+const UNTIL_NOW =
+  /^ ?(?:(?:-|to|until|till|through|thru|up to|up until|and) ?(?:the |this )?(?:present|now|date|today|day|ongoing|continuing|counting|current(?:ly)?)\b|onwards?\b|on(?= *(?:$|[,.;)])))/;
+// what stands between the two ends of a time
+const UP_TO = new RegExp(
+  `^ ?(-|to|through|thru|until|till|and) ?(?:(?:${MONTH}|q[1-4]|h[12]|early|mid|late)\\.? )?$`,
+);
 const DAY_AFTER_MONTH = new RegExp(`\\b${MONTH}\\.? $`);
 const monthIndex = (name: string) =>
   MONTHS.findIndex((pattern) => new RegExp(`^${pattern}$`).test(name));
@@ -421,7 +442,18 @@ function digitAmounts(
       // "Q3", or "Q1-Q3"
       const part = /\b(?:([qh])([1-4]) ?(?:-|to|and) ?)?([qh])([1-4]) $/.exec(before);
       const third = THIRD_BEFORE.exec(before)?.[1];
-      const previousDate = found.at(-1)?.date && found.at(-1)!.end >= at - 6;
+      const earlier = found.at(-1);
+      const previousDate = earlier?.date && earlier.end >= at - 24;
+      const joint = previousDate ? UP_TO.exec(lower.slice(earlier.end, at))?.[1] : undefined;
+      // "in 2012 and 2019" are two points, "between 2012 and 2019" is all of it
+      const opens =
+        joint !== undefined &&
+        (joint !== 'and' ||
+          /\bbetween [^.;]{0,20}$/.test(
+            lower.slice(Math.max(0, earlier!.start - 30), earlier!.start),
+          ))
+          ? earlier!.date!.from
+          : undefined;
       const cued =
         decade ||
         month !== null ||
@@ -430,7 +462,7 @@ function digitAmounts(
         /\bfy ?$/.test(before) ||
         YEAR_CUE.test(before) ||
         third !== undefined ||
-        (previousDate && /(?: to | and | ?- ?)$/.test(before)) ||
+        joint !== undefined ||
         (/[(,] ?$/.test(before) && /^ ?(?:$|[).;,:])/.test(after)) ||
         (at === 0 && /^ ?(?:$|[:-])/.test(after));
       // nothing is counted after a month or a quarter
@@ -457,6 +489,9 @@ function digitAmounts(
           addDate(at, to, first, first + 3);
         } else {
           addDate(at, decade ? suffix.end : to, year, year + (decade ? 119 : 11));
+        }
+        if (opens !== undefined) {
+          found.at(-1)!.date!.opens = opens;
         }
         continue;
       }
@@ -495,6 +530,10 @@ function digitAmounts(
   return found;
 }
 
+// "a second team" is no second
+const ONE_UNIT =
+  /(?<=\b(?:in|within|under|to|than|from|by|just|half) )(?:a|an) (?:single )?(second(?! [a-z])|minute|hour|day|week|month|year)(?![a-z-])/g;
+
 function wordAmounts(text: string, lower: string, digits: readonly Amount[]): Amount[] {
   const found: Amount[] = [];
   const add = (from: number, to: number, change: Change, part: Partial<Amount> = {}) => {
@@ -519,6 +558,16 @@ function wordAmounts(text: string, lower: string, digits: readonly Amount[]): Am
     for (const word of lower.matchAll(pattern)) {
       add(word.index, word.index + word[0].length, change);
     }
+  }
+
+  // "within an hour", "in half a second"
+  for (const one of lower.matchAll(ONE_UNIT)) {
+    const half = /\bhalf $/.test(lower.slice(Math.max(0, one.index - 5), one.index));
+    add(one.index, one.index + one[0].length, {
+      value: half ? 0.5 : 1,
+      unit: unitName(one[1]!)!,
+      direction: null,
+    });
   }
 
   const words = [...lower.matchAll(/[a-z]+/g)];
@@ -599,7 +648,8 @@ function wordAmounts(text: string, lower: string, digits: readonly Amount[]): Am
       }
     }
     const to = words[last]!.index + words[last]![0].length;
-    const alone = last === index && first === 'one';
+    // "one of" counts nothing, "one hour" does
+    const alone = last === index && first === 'one' && readSuffix(lower, to).unit === null;
     // "two-factor", "three-tier"
     const term = /^-(?:factor|way|tier|phase|sided|dimensional|step|stage|layer)(?![a-z])/.test(
       lower.slice(to, to + 14),

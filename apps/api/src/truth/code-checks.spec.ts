@@ -221,6 +221,14 @@ describe('number_unreferenced', () => {
     'since the summer of 2013',
     'since 03/2013',
     '2013-present',
+    'from 2013 through present',
+    '2013 thru today',
+    '2013 up to now',
+    '2013 - ongoing',
+    '2013 and continuing',
+    'from 2013 to this day',
+    'between 2013 and now',
+    'from 2013 on',
   ])('does not take a job that has ended as going on: %j', (when) => {
     const ran = did('Ran the editor', [], [], otherJob);
     const all = [there, ran];
@@ -257,6 +265,30 @@ describe('number_unreferenced', () => {
     expect(at('Ran the editor for the last 2 years')).toEqual(['number_unreferenced']);
     expect(at('2 years of experience in the past 2 years')).toContain('number_unreferenced');
     expect(codes('Ran the editor for the past 2 years')).toEqual([]);
+  });
+
+  it('takes a range only where the dates have no gap', () => {
+    const ran = did('Ran the editor', [], [], otherJob);
+    const late = did('Built the editor');
+    const at = (when: string) =>
+      codes(`Ran the editor ${when}`, [], [ran, late], [there, here, ran, late]);
+    for (const when of ['2012-2019', 'from 2012 to 2019', '2012 through 2019']) {
+      expect(at(when), when).toEqual(['number_unreferenced']);
+    }
+    expect(at('from 2012 to 2015')).toEqual([]);
+    expect(at('in 2012 and 2019')).toEqual([]);
+    expect(codes('Ran the editor 2019-2024')).toEqual([]);
+  });
+
+  it('counts "the past 5 years" inside those years only', () => {
+    const fresh = employment(job, 'Example Works', null, '2026-11', 'present');
+    const ran = did('Ran the editor', [], [], otherJob);
+    const now = did('Built the editor');
+    const all = [there, fresh, ran, now];
+    const at = (text: string) => codes(text, [], [ran, now], all);
+    expect(at('3 years of experience in the past 3 years')).toContain('number_unreferenced');
+    expect(at('Built editors for the last 3 years')).toEqual(['number_unreferenced']);
+    expect(codes('Built editors for the last 7 years')).toEqual([]);
   });
 
   it('knows nothing of a time that the fact does not state', () => {
@@ -542,6 +574,20 @@ describe('skill_unsupported', () => {
     expect(codes(claim).filter((code) => code === 'skill_unsupported')).toEqual([]);
   });
 
+  it.each(['Go-based', 'C#-based', 'JS-heavy', 'R-based', 'C-based'])(
+    'finds a short skill in %j',
+    (claim) => {
+      expect(codes(`Wrote ${claim} services`)).toEqual(['skill_unsupported']);
+    },
+  );
+
+  it.each(['C-level reviews', 'a C-suite deck', 'Go-to-market plans', 'the Go-live checklist'])(
+    'does not take %j for a language',
+    (claim) => {
+      expect(codes(`Owned ${claim}`).filter((code) => code === 'skill_unsupported')).toEqual([]);
+    },
+  );
+
   it('does not read an employer as a technology', () => {
     const at = employment(job, 'Oracle', 'Analyst', '2018', 'present');
     const own = did('Built reports');
@@ -576,6 +622,8 @@ describe('strong_verb', () => {
     'Drove the redesign',
     'Spearheaded the pages',
     'Managing the pages',
+    'Helped lead the redesign',
+    'Set out to own the pages',
   ])('warns about %j', (text) => {
     expect(codes(text)).toEqual(['strong_verb']);
   });

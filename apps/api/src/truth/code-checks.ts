@@ -99,10 +99,13 @@ function skillSpans(source: Text, name: string): Span[] {
     if (EVERYDAY.has(name) && !capital(text[start])) {
       return false;
     }
-    // "go-to", "R&D", "C-level"
+    // "go-to", "R&D", "C-level", but "Go-based" names the language
     if (
       name.length <= 2 &&
-      (/[-&'.]/.test(text[start - 1] ?? '') || /^[-&'.]\p{L}/u.test(text.slice(end, end + 2)))
+      (/[-&'.]/.test(text[start - 1] ?? '') ||
+        /^(?:[&']|\.\p{L}|-(?:to|live|level|suite|getter|ahead|around|forward|between)(?!\p{L}))/iu.test(
+          text.slice(end, end + 10),
+        ))
     ) {
       return false;
     }
@@ -125,7 +128,7 @@ const DOWN =
   /^(?:cut(?:s|ting)?|reduc\w*|decreas\w*|lower\w*|drop\w*|sav(?:e|ed|es|ing|ings)|shr[aiu]nk\w*|trim\w*|slash\w*|fell|fall(?:s|ing)?|less|fewer|shorten\w*|shorter|smaller|leaner|shav\w*|eliminat\w*|halv\w*|declin\w*)$/;
 // words that claim a change without saying which way
 const CHANGE =
-  /^(?:improv\w*|optimi[sz]\w*|sped|speed(?:s|ing)?|accelerat\w*|faster|slower|quicker|better|cheaper|chang\w*|scal(?:ed|es|ing))$/;
+  /^(?:improv\w*|optimi[sz]\w*|sped|speed(?:s|ing)?|accelerat\w*|faster|slower|quicker|better|cheaper|chang\w*|scal(?:e|ed|es|ing))$/;
 const HEDGE = '(?:(?:over|about|around|nearly|almost|roughly|more than|up to|an estimated) )?';
 const CHANGE_NOUN =
   '(?:reduction|increase|decrease|improvement|growth|drop|boost|gain|cut|rise|decline|saving)s?';
@@ -139,7 +142,7 @@ const BY = new RegExp(
 const UP_OR_DOWN = new RegExp(`\\b(up|down) (?:by )?${HEDGE}$`);
 // "to 30%" states where something ended up, but "led to 30% faster pages" doesn't
 const ENDED = new RegExp(
-  `(?<!\\b(?:up|close|led|due|contributing|leading|thanks|amounted|amounting|translating) )\\b(?:to|at|reaching) ${HEDGE}$`,
+  `(?<!\\b(?:up|close|led|due|contributing|leading|thanks|amounted|amounting|translating) )\\b(?:to|at|reach(?:ed|es|ing)?|hit(?:s|ting)?|attain(?:ed|s|ing)?) ${HEDGE}$`,
 );
 
 // a resume rarely boasts of these, and they are the opposite of an improvement
@@ -343,7 +346,7 @@ function saysSame(
       COMPARED.test(after) ||
       ((amount.unit === 'percent' || amount.unit === 'times') &&
         changeWord !== undefined &&
-        !/\b(?:to|at|of|with|from|reaching)\b/.test(sinceChange));
+        !/\b(?:to|at|of|with|from|reach\w*|hit\w*|attain\w*)\b/.test(sinceChange));
     return !claimsChange;
   }
   // "achieved 30% coverage" states a level, and the metric is a change
@@ -393,17 +396,54 @@ function isDuring(
   });
 }
 
+// Whether no whole year is missing between the start of a time and its end
+function isUnbroken(
+  date: NonNullable<Amount['date']>,
+  facts: readonly ApprovedFact[],
+  today: number,
+): boolean {
+  // a start that the facts don't cover has its own error
+  if (
+    date.opens === undefined ||
+    !isDuring({ from: date.opens, to: date.opens + 11 }, facts, today)
+  ) {
+    return true;
+  }
+  for (let year = Math.floor(date.opens / 12) + 1; year < Math.floor(date.from / 12); year += 1) {
+    if (!isDuring({ from: year * 12, to: year * 12 + 11 }, facts, today)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Whether the dated facts hold every month of "the past 3 years"
+function isRecent(amount: Amount, facts: readonly ApprovedFact[], today: number): boolean {
+  const months = amount.value * (amount.unit === 'year' ? 12 : 1);
+  if (!(months <= 1200)) {
+    return false;
+  }
+  for (let month = today; month > today - months; month -= 1) {
+    if (!isDuring({ from: month, to: month }, facts, today)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// after "to" and "helped", the base form is the verb
+const BASE = '(?<=\\b(?:to|helped) )';
 const VERBS: Record<string, RegExp> = {
-  lead: /\b(?:led(?! to\b)|leads(?! to\b)|lead(?= (?:a|an|the|our|all) )|(?<!\b(?:a|an|the) )leading(?! to\b))\b/,
-  own: /\b(?:owned|owns|owning)\b/,
-  architect: /\b(?:architected|architecting|architects)\b/,
-  head: /\b(?:headed|heading)\b/,
-  direct: /\b(?:directed|directs|directing)\b/,
+  lead: /\b(?:led(?! to\b)|leads(?! to\b)|lead(?= (?:a|an|the|our|all) )|(?<=\b(?:to|helped) )lead(?! time)|(?<!\b(?:a|an|the) )leading(?! to\b))\b/,
+  own: new RegExp(`${BASE}own\\b|\\b(?:owned|owns|owning)\\b`),
+  architect: new RegExp(`${BASE}architect\\b|\\b(?:architected|architecting|architects)\\b`),
+  head: new RegExp(`${BASE}head\\b|\\b(?:headed|heading)\\b`),
+  direct: new RegExp(`${BASE}direct\\b|\\b(?:directed|directs|directing)\\b`),
   manage: /\b(?:managed|manages|managing|manage)\b/,
-  found: /\b(?:founded|founds|founding)\b/,
-  spearhead: /\bspearhead(?:ed|s|ing)?\b/,
-  drive: /(?<!-)\b(?:drove|drives|driven|driving)\b/,
-  pioneer: /\bpioneer(?:ed|s|ing)?\b/,
+  found: new RegExp(`${BASE}found\\b|\\b(?:founded|founds|founding)\\b`),
+  spearhead: new RegExp(`${BASE}spearhead\\b|\\bspearhead(?:ed|s|ing)?\\b`),
+  drive: new RegExp(`${BASE}drive\\b|(?<!-)\\b(?:drove|drives|driven|driving)\\b`),
+  pioneer: new RegExp(`${BASE}pioneer\\b|\\bpioneer(?:ed|s|ing)?\\b`),
 };
 // the verbs that a job title shows
 const TITLED: [RegExp, string[]][] = [
@@ -512,11 +552,6 @@ export function checkUnit(
   const clauseOf = clausesOf(lower);
   const months = monthsBackedBy(facts, new Set(evidence.keys()), now).professional;
 
-  // "the last 2 years" needs work that has not ended
-  const goesOn = dated.some(
-    ({ payload }) => 'period' in payload && payload.period?.end === 'present',
-  );
-
   // where each ref's quote covers a number
   const covering = amounts.map((): Backed[] => []);
   for (const ref of backed) {
@@ -535,7 +570,7 @@ export function checkUnit(
   amounts.forEach((amount, index) => {
     const quote = amount.text;
     if (amount.date) {
-      if (!isDuring(amount.date, dated, today)) {
+      if (!isDuring(amount.date, dated, today) || !isUnbroken(amount.date, dated, today)) {
         results.push(
           problem('number_unreferenced', quote, `The supporting facts don't cover "${quote}".`),
         );
@@ -548,7 +583,7 @@ export function checkUnit(
     if (
       amount.experience &&
       months >= amount.value * (amount.unit === 'year' ? 12 : 1) &&
-      (!amount.recent || goesOn)
+      (!amount.recent || isRecent(amount, dated, today))
     ) {
       return;
     }
