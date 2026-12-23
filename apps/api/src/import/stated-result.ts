@@ -12,7 +12,7 @@ const NUMBER = /^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
 const DIGITS = /\d+(?:[.,]\d+)*/g;
 const CURRENCY = '[$€£]|(?<!\\p{L})(?:usd|eur|gbp)';
 // an amount as written: a currency may stand before the number, and a unit after it. A "+" directly after the
-// number says "or more".
+// number or the unit says "or more".
 const AMOUNT = new RegExp(`^(${CURRENCY})? ?(\\d+(?:[.,]\\d+)*)(\\+)? ?(.*)$`, 'iu');
 // a lone "k", "m" or "bn" scales the number, and is no unit
 const UNIT = /^(%|[$€£]|(?!(k|mm?|bn?)$)\p{L}[\p{L} /.-]*)?$/iu;
@@ -22,6 +22,8 @@ const PIECE_BEFORE = /(?:[\p{L}.,]|\d%? ?[-–—] ?|\d\+)$/u;
 const RANGE_AFTER = /^%? ?(?:[-–—] ?|\+)[$€£]?\d/;
 // what belongs to a number in a line: letters glued to it or a unit mark, with a "+" on either side of them
 const AFTER = /^( ?\+)?(\p{L}+| ?(?:%|percent\b|times\b|usd\b|eur\b|gbp\b|[$€£]))?( ?\+)?/iu;
+// the "+" after a word unit, as in "40 hours+", which is not the one of a name such as "C++"
+const WORD_PLUS = /^ \p{L}+\+(?![+\p{L}\d])/u;
 
 // the words that don't say what a number is of, and those of them that make it inexact
 const HEDGES = 'about|around|approximately|over|under|nearly|almost|than|least|roughly|some|up to';
@@ -38,12 +40,14 @@ const isMark = (unit: string) => written(unit) !== `0 ${unit}`;
 // the number and the unit of an amount such as "$250,000" or "50 minutes", or null when it is something else
 function split(stated: string) {
   const text = stated.replace(/\s+/g, ' ').trim();
-  const [, currency, digits = '', plus, rest = ''] = AMOUNT.exec(text) ?? [];
+  const [, currency, digits = '', plus, tail = ''] = AMOUNT.exec(text) ?? [];
+  const rest = plus === undefined && /\S\+$/.test(tail) ? tail.slice(0, -1) : tail;
   if (!NUMBER.test(digits) || !UNIT.test(rest) || (currency && rest)) {
     return null;
   }
   const number = Number(digits.replaceAll(',', ''));
-  return { number, atLeast: plus !== undefined, unit: currency ?? (rest || null) };
+  const atLeast = plus !== undefined || rest !== tail;
+  return { number, atLeast, unit: currency ?? (rest || null) };
 }
 
 // Where a line states a number as a whole one, with the marks that belong to it there
@@ -62,7 +66,8 @@ function placesOf(line: string, value: number) {
     }
     const [, plus, suffix, plusAfter] = AFTER.exec(after)!;
     const marks = [currency, suffix?.trim()].filter((mark) => mark !== undefined);
-    return [{ head, marks, atLeast: Boolean(plus ?? plusAfter) }];
+    const atLeast = Boolean(plus ?? plusAfter) || WORD_PLUS.test(after);
+    return [{ head, marks, atLeast }];
   });
 }
 

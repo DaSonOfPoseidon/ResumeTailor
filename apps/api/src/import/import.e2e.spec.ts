@@ -494,7 +494,6 @@ describe('POST /api/import', () => {
       stated({ type: 'count', amount: '1,200 users' }),
       stated({ ...range, period: 'in 6 months' }),
       // none of these can be placed
-      stated({ type: 'ratio', subject: 'speed', amount: '30%' }),
       { ...load, amount: 'about 30%' },
       // the line states no such number
       { ...load, amount: '20%' },
@@ -603,7 +602,7 @@ describe('POST /api/import', () => {
 
   it('keeps no more results than a fact may have', async () => {
     await seedModel(pg.db, TASK);
-    const results = [stated({ type: 'other' }), ...Array.from({ length: 25 }, () => load)];
+    const results = [stated({ type: 'count' }), ...Array.from({ length: 25 }, () => load)];
     local.doGenerate = async () =>
       textReply(onlyProject(work('Cut page load time by 30%', { results })));
     const runId = await start(await uploaded());
@@ -639,6 +638,21 @@ describe('POST /api/import', () => {
     expect((await settled(runId)).status).toBe('succeeded');
     expect(calls).toBe(2);
     expect((await factsOf(runId)).facts).toHaveLength(6);
+  });
+
+  it('asks the model again when a result has no kind of the three', async () => {
+    await seedModel(pg.db, TASK);
+    const text = 'Cut page load time by 30%';
+    let calls = 0;
+    local.doGenerate = async () => {
+      calls += 1;
+      const results = [calls === 1 ? { ...load, type: 'amount' } : load];
+      return textReply(onlyProject(work(text, { results })));
+    };
+    const runId = await start(await uploaded());
+    expect((await settled(runId)).status).toBe('succeeded');
+    expect(calls).toBe(2);
+    expect((await imported(runId))[0]!.metrics).toHaveLength(1);
   });
 
   it('does not reuse an answer that could not be saved', async () => {

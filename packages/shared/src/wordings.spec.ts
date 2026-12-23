@@ -127,8 +127,8 @@ describe('wordingsOf', () => {
   it.each([
     [100, null, 'daily emails', 'answering 100+ daily emails'],
     [1000, 'USD', 'in grants', 'answering $1,000+ in grants'],
-    [90, '%', 'of calls', 'answering 90+% of calls'],
-    [3, 'x', 'the volume', 'answering 3+x the volume'],
+    [90, '%', 'of calls', 'answering 90%+ of calls'],
+    [3, 'x', 'the volume', 'answering 3x+ the volume'],
     [40, 'min', 'of calls', 'answering 40+ min of calls'],
   ])('writes "or more" after the number of a count: %s %s', (value, unit, what, wording) => {
     const lead = 'answering';
@@ -269,7 +269,10 @@ describe('uncoveredNumbers', () => {
     expect(uncovered('Served 100+ users', [plus(100)])).toEqual([]);
     expect(uncovered('Served 100+ users', [count(100)])).toEqual(['100+']);
     expect(uncovered('Served 100 users', [plus(100)])).toEqual(['100']);
-    // the plus is written before the unit, and often stands after it
+    // the plus may stand on either side of the unit
+    expect(uncovered('Held 90+% of calls', [plus(90, '%')])).toEqual([]);
+    expect(uncovered('Logged 40 hours+', [plus(40, 'hours')])).toEqual([]);
+    expect(uncovered('Ran 5 C++ services', [count(5)])).toEqual([]);
     expect(uncovered('Held 90%+ of calls', [plus(90, '%')])).toEqual([]);
     expect(uncovered('Held 90+ percent of calls', [plus(90, '%')])).toEqual([]);
     expect(uncovered('Grew 3x+ and saved $1,000+', [plus(3, 'x'), plus(1000, '$')])).toEqual([]);

@@ -3,7 +3,7 @@ import type { StatedResult } from '../llm/tasks/import-resume.js';
 import { resultOf } from './stated-result.js';
 
 const stated = (fields: Partial<StatedResult>): StatedResult => ({
-  type: '',
+  type: 'change',
   direction: '',
   subject: '',
   from: '',
@@ -61,8 +61,9 @@ describe('resultOf', () => {
       '5mm',
       'about 30',
       '30 +',
-      '30%+',
+      '30 + min',
       '30++',
+      '30+%+',
       '30% faster',
       '5 to 10',
       '12,00',
@@ -191,9 +192,14 @@ describe('resultOf', () => {
       ['Answering 100+ daily emails', '100+', 'daily emails', 'Answering 100+ daily emails'],
       ['Answering 100+ emails', '100+ emails', '', 'Answering 100+ emails'],
       ['Secured $1,000+ in grants', '$1,000+', 'in grants', 'Secured $1,000+ in grants'],
-      ['Held 90+% of calls', '90+%', 'of calls', 'Held 90+% of calls'],
-      ['Held 90%+ of calls', '90+%', 'of calls', 'Held 90+% of calls'],
-      ['Held 90+ percent of calls', '90+ percent', 'of calls', 'Held 90+% of calls'],
+      ['Held 90+% of calls', '90+%', 'of calls', 'Held 90%+ of calls'],
+      ['Held 90%+ of calls', '90%+', 'of calls', 'Held 90%+ of calls'],
+      ['Held 90+ percent of calls', '90 percent+', 'of calls', 'Held 90%+ of calls'],
+      ['Grew calls 3x+ in a year', '3x+', 'in a year', 'calls 3x+ in a year'],
+      ['Logged 40 hours+', '40 hours+', '', 'Logged 40+ hours'],
+      ['Logged 40+ hours', '40 hours+', 'hours', 'Logged 40+ hours'],
+      ['Logged 40 hours+', '40+ hours', '', 'Logged 40+ hours'],
+      ['Shipped 5 C++ services', '5', 'C++ services', 'Shipped 5 C++ services'],
     ] as const) {
       expect(said(count(amount, what), line), line).toBe(wording);
     }
@@ -211,6 +217,8 @@ describe('resultOf', () => {
     expect(counted('Answering 100+5 users', '100')).toBeNull();
     expect(counted('Answering 100+5 users', '100+')).toBeNull();
     expect(counted('Held 90%+ of users', '90%')).toBeNull();
+    expect(counted('Logged 40 hours+', '40 hours', '')).toBeNull();
+    expect(counted('Logged 40 hours', '40 hours+', '')).toBeNull();
     // the plus hides no unit
     expect(counted('Held 90+% of users', '90+')).toBeNull();
     expect(counted('Held 90+ users', '90+%')).toBeNull();
@@ -317,7 +325,7 @@ describe('resultOf', () => {
     }
   });
 
-  it('keeps the parts of each kind, and places no unknown kind or direction', () => {
+  it('keeps the parts of each kind, and places no unknown direction', () => {
     const line = 'Cut load time by 30% from 40 min to 5 min for 1,200 users';
     const id = expect.any(String) as string;
     expect(resultOf(change('30%', { period: ' ' }), line)).toEqual({
@@ -348,9 +356,6 @@ describe('resultOf', () => {
       what: 'users',
       period: null,
     });
-    expect(resultOf(change('30%', { type: 'ratio' }), line)).toBeNull();
-    expect(resultOf(change('30%', { type: 'toString' }), line)).toBeNull();
-    expect(resultOf(change('30%', { type: '' }), line)).toBeNull();
     expect(resultOf(change('30%', { direction: 'down' }), line)).toBeNull();
     expect(resultOf(change('30%', { subject: '' }), line)).toBeNull();
   });

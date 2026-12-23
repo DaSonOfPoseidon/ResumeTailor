@@ -99,7 +99,8 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
     | from-to | subject, from, to, unit          | "cut build time from 40 min to 5 min", "build time from 40 min to 5 min" |
     | count   | lead-in, value, unit, what       | "serving 1,200 active users", "answering 100+ daily emails"              |
 
-    A count may be "or more" ("100+"), and "100+" and "100" are two different numbers.
+    A count may be "or more", written as resumes do ("100+", "90%+", "3x+", "$1,000+", "40+ hours"), and "100+"
+    and "100" are two different numbers.
 
     Code turns each result into a short, closed list of wordings (`packages/shared/src/wordings.ts`), with one
     number format (1,200, 2.5, 30%, $5,000) and a second form of each that ends with the time span. It makes
@@ -110,12 +111,13 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
     rejected.
   - **Import.** The model states each result in one flat form: type, direction, subject, from, to, amount, what
     and period, with amounts copied as written ("35%", "$250,000", "50 minutes"). Code places it
-    (`apps/api/src/import/stated-result.ts`) or leaves it out:
+    (`apps/api/src/import/stated-result.ts`) or leaves it out. The type is one of the three kinds: a reply with
+    another is asked again, like any malformed one. The other fields are free.
     - An amount is a number, with or without a comma at each thousand, with a currency sign or code before it or a
       unit after it. Anything else ("1.2k", "$2M", "about 30") is not placed. One side of a from-to may leave the
       unit to the other, and two different units are not placed. In a count, words after the number that are no %,
       currency or x/times are what was counted: "what" repeats them or is empty. A "+" directly after the number
-      makes a count "or more"; a change or from-to with one is not placed.
+      or the unit makes a count "or more"; a change or from-to with one is not placed.
     - Every number of a result, those of its texts included, must stand in the original line as a whole number. A %,
       a currency or an x there, and letters glued to the number, are part of it and must be the result's unit. An
       end of a range written with a dash ("20 - 30%") is no whole number, and a number with a "+" after it in the

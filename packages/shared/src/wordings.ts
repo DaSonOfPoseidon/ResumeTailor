@@ -28,21 +28,22 @@ const CURRENCIES = new Map([
 ]);
 
 // One way to write an amount. Any other unit stays as the user typed it: nothing is made plural. The plus of
-// "or more" follows the number.
+// "or more" stands where resumes write it: "90%+", "3x+", "$1,000+", "40+ hours".
 export function amountText(value: number, unit: string | null, atLeast = false): string {
-  const number = `${digitsOf(value)}${atLeast ? '+' : ''}`;
+  const number = digitsOf(value);
+  const plus = atLeast ? '+' : '';
   if (unit === null) {
-    return number;
+    return `${number}${plus}`;
   }
   const known = unit.toLowerCase();
   const currency = CURRENCIES.get(known);
   if (currency !== undefined) {
-    return `${currency}${number}`;
+    return `${currency}${number}${plus}`;
   }
   if (known === '%' || known === 'percent') {
-    return `${number}%`;
+    return `${number}%${plus}`;
   }
-  return known === 'x' || known === 'times' ? `${number}x` : `${number} ${unit}`;
+  return known === 'x' || known === 'times' ? `${number}x${plus}` : `${number}${plus} ${unit}`;
 }
 
 const VERBS = {
@@ -117,14 +118,19 @@ export function numbersIn(text: string): string[] {
     );
 }
 
-// "30 percent" is read as "30%"
-const numbersOf = (text: string) => numbersIn(text.replace(/(\d\+?)\s*(?:percent\b|%)/gi, '$1%'));
+// "40 hours+" is read as "40+ hours", and "30 percent" as "30%"
+const numbersOf = (text: string) =>
+  numbersIn(
+    text
+      .replace(/(\d)( \p{L}+)\+(?![+\p{L}\d])/gu, '$1+$2')
+      .replace(/(\d\+?)\s*(?:percent\b|%)/gi, '$1%'),
+  );
 
-// "1,200" and "1200" are one number, and so are "90%+" and "90+%"
+// "1,200" and "1200" are one number, and so are "90+%" and "90%+"
 const same = (word: string) =>
   word
     .replace(/(?<=\d),(?=\d{3}(?!\d))/g, '')
-    .replace(/(?<=\d)([%x])\+/i, '+$1')
+    .replace(/(?<=\d)\+([%x])/i, '$1+')
     .toLowerCase();
 
 function amountsOf(metric: Metric): string[] {

@@ -83,7 +83,7 @@ describe('import_resume', () => {
 
   it('fails no reply over a result or a part that code cannot place', () => {
     const odd = {
-      type: 'ratio',
+      type: 'count',
       direction: 'sideways',
       subject: 'x'.repeat(500),
       from: '',
@@ -104,6 +104,27 @@ describe('import_resume', () => {
     };
     const projects = [{ name: '', accomplishments: [accomplishment] }];
     expect(importResumeTask.schema.safeParse({ ...nothing, projects }).success).toBe(true);
+  });
+
+  it('takes no result of another kind than the three', () => {
+    const accepts = (type: string) => {
+      const result = { type, direction: '', subject: '', from: '', to: '', amount: '3' };
+      const accomplishment = {
+        text: 'Trained 3',
+        ...{ action: '', object: '', method: '', context: '' },
+        skills: [],
+        period: { start: '', end: '' },
+        results: [{ ...result, what: 'people', period: '' }],
+      };
+      const projects = [{ name: '', accomplishments: [accomplishment] }];
+      return importResumeTask.schema.safeParse({ ...nothing, projects }).success;
+    };
+    expect(['change', 'from_to', 'count'].map(accepts)).toEqual([true, true, true]);
+    expect(['amount', ''].map(accepts)).toEqual([false, false]);
+    // so structured output can give no other
+    expect(JSON.stringify(z.toJSONSchema(importResumeTask.schema))).toContain(
+      '"enum":["change","from_to","count"]',
+    );
   });
 
   it('accepts no skill that is too long for a fact', () => {
