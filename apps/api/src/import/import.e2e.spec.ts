@@ -491,7 +491,7 @@ describe('POST /api/import', () => {
     const range = { type: 'from_to', subject: 'build time', from: '40 min', to: '2.5 min' };
     const results = [
       load,
-      stated({ type: 'count', amount: '1,200 users' }),
+      stated({ type: 'count', amount: '1,200', what: 'users' }),
       stated({ ...range, period: 'in 6 months' }),
       // none of these can be placed
       { ...load, amount: 'about 30%' },

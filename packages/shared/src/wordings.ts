@@ -46,7 +46,7 @@ export function amountText(value: number, unit: string | null, atLeast = false):
   return known === 'x' || known === 'times' ? `${number}x${plus}` : `${number}${plus} ${unit}`;
 }
 
-const VERBS = {
+export const VERBS = {
   decrease: ['reduced', 'cut', 'lowered', 'reducing', 'cutting', 'lowering'],
   increase: ['increased', 'raised', 'grew', 'increasing', 'raising', 'growing'],
 };
@@ -94,7 +94,7 @@ const OPENING = new Set('([{<"\'“‘«,;:!?*…');
 const CLOSING = new Set(')]}>"\'”’».,;:!?*…');
 
 // by a loop: a pattern anchored at the end takes quadratic time on a long run of punctuation
-export function bare(word: string): string {
+function bare(word: string): string {
   let start = 0;
   let end = word.length;
   while (start < end && OPENING.has(word[start]!)) {
