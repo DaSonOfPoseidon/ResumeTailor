@@ -84,9 +84,30 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
 - `fact_revision` is **never changed once written**. It holds a JSON payload (a Zod discriminated union by
   kind), its source (imported, gap answer on application N, or manual), the previous revision, and when it
   was created.
-  - Kinds: `employment` (employer, title, dates), `accomplishment` (text, metrics, skill tags, dates),
-    `skill_claim`, `education`, `certification`, `eligibility` (work authorization, clearance, locations,
+  - Kinds: `employment` (employer, title, dates), `accomplishment` (original line, parts, results, skill tags,
+    dates), `skill_claim`, `education`, `certification`, `eligibility` (work authorization, clearance, locations,
     relocation, travel).
+- **An accomplishment is stored as parts**, so that a sentence can be built from them for a posting.
+  - The original line, and copied from it: the **action** (the verb), **what** it was, **how**, and **for whom or
+    where**. A part that the line doesn't state is empty.
+  - **Results**, each of one of three kinds, with an optional time span written with its preposition ("in 6
+    months"):
+
+    | Kind    | Parts                            | Wordings, written by code                                                |
+    | ------- | -------------------------------- | ------------------------------------------------------------------------ |
+    | change  | direction, subject, amount, unit | "reduced page load time by 30%", "30% reduction in page load time"       |
+    | from-to | subject, from, to, unit          | "cut build time from 40 min to 5 min", "build time from 40 min to 5 min" |
+    | count   | lead-in, value, what             | "serving 1,200 active users"                                             |
+
+    Code turns each result into a short, closed list of wordings (`packages/shared/src/wordings.ts`), with one
+    number format (1,200, 2.5, 30%, $5,000) and a second form of each that ends with the time span. It makes
+    nothing plural.
+  - **Use** is `free` or `quote_only`. A line that is only quoted is used exactly as approved, or left out, and
+    needs no parts. Only the user sets it: an import never does.
+  - **Format rule:** a free accomplishment can't be approved without an action and a "what". It can always be
+    rejected.
+  - A number in the original line that no result, time span or skill holds is noted on the page. It doesn't block
+    approval, because such a number can't reach a resume.
 - **Approval is kept in its own table, so revisions are never changed.**
   - `fact_revision_decision` is an append-only list of events: {revision_id, decision (approved /
     rejected), decided_at, note}.
@@ -137,16 +158,22 @@ The label is assigned conservatively:
 
 1. **Code checks.** A failure blocks the unit.
    - The supporting revisions exist, are current, are active and are **approved**.
-   - **Metrics are checked by meaning, not by whether the number appears somewhere.**
-     - Facts store each metric as structured data: {value, unit, direction (increase / decrease /
-       absolute), what it measures, period, scope}.
-     - The generator must return, for every number it uses, a `metric_ref` that points to {fact_revision_id,
-       metric_id}.
-     - Code then checks that the value and unit match the referenced metric, that the direction agrees
-       ("cut latency 30%" can't come from a +30% throughput metric), and that the sentence names the same
-       thing being measured (term overlap with the metric's subject, plus synonyms).
-     - A number with no `metric_ref`, or with a mismatch, fails.
-     - Dates and durations are checked against the fact's dates the same way.
+   - **Exact line:** a unit that is the original line of a fact it cites (spacing aside) passes the number, name,
+     skill and verb checks.
+   - **Quote only:** a unit that cites a quote-only fact and isn't exactly that line fails (`quote_changed`). It
+     can't be combined with other facts.
+   - **Numbers are checked by their wordings.** Code never reads what a sentence means. It compares text, in this
+     order:
+     - Every whole wording of the cited facts' results, and every skill or name of the record that holds a digit
+       ("S3", "Office 365"), is masked. A match doesn't count when the number goes on before or after it ("30%"
+       inside "130%", "1,200" before "k").
+     - Experience may be stated only at the very start of a unit, also after "With", "Over" or "<job title> with":
+       "N years of experience", optionally "with <one skill>", and then the end of the unit or a full stop. N may
+       not be more than the dates show.
+     - **Anything left that is a number is an error:** any word with a digit, years included, and a fixed list of
+       number words (two, dozen, hundred, thousand, half, doubled, tripled, percent and the like).
+   - **Left to the AI verifier and the user's approval, on purpose:** misleading text around a correct wording
+     ("helped a team that cut page load time by 30%"), and the word "one".
    - Employer names, titles, degrees and certifications match the record exactly.
    - Every technology or skill term in the text (matched against the skill dictionary) is backed by a
      supporting revision's tags or text.
@@ -161,7 +188,7 @@ The label is assigned conservatively:
    up in one of these states:
    - **Supported** (code checks pass and the verifier agrees): the user can approve it.
    - **Flagged by mistake** (the verifier said exaggerated or unsupported, but the evidence is there): the
-     user clears the flag by **pointing to the approved fact revision(s) and metric(s) that back the
+     user clears the flag by **pointing to the approved fact revision(s) and result(s) that back the
      claim**. The code checks then run again with that evidence. A free-text note alone can never clear a
      flag.
    - **Really unsupported:** the only ways forward are to change the wording, drop the unit, or add or
@@ -634,7 +661,7 @@ Every check runs as an automated test unless marked manual. Model calls use the 
   made-up achievement. Each must be caught (by code, or by the verifier for subtle ones) and must block
   finalizing. Manual edits go through the same checks.
   - **Metric meaning:** the right number used for the wrong metric, or a flipped direction (+30%
-    throughput written as "cut latency 30%"), fails.
+    throughput written as "cut latency 30%"), fails, as it is none of the fact's wordings.
   - **Clearing flags:** a note with no evidence can't clear a flag. Evidence that points to an approved
     revision clears it after the checks run again. Any edit afterwards resets approval.
   - **Pending facts:** a fact revision that hasn't been approved can't be used as evidence.
@@ -720,8 +747,8 @@ Every check runs as an automated test unless marked manual. Model calls use the 
   with `migrate: false`, and its schema is migrated by `rt_migrate`.
 - **Cover letters:** a sentence counts as factual whenever there's doubt, and code rules always win over
   the model's label.
-- **Metric checks:** facts store each metric with its subject and direction, and generated text must point
-  to a specific metric for every number it uses.
+- **Number checks:** facts store each result as parts, code writes the few wordings that may state it, and a
+  number anywhere else in generated text is an error.
 - **Ranking:** eligibility first, then fit × completeness, with a 50% completeness threshold for reliable
   ranking.
 - **Origin protection:** the JWT guard, because the tunnel reaches the app by LAN IP, so binding to
