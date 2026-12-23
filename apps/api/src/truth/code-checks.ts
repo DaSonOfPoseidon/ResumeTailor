@@ -741,6 +741,28 @@ export function checkUnit(
     }
   });
 
+  // the skills that the evidence has
+  const inEvidence = read(used.flatMap(({ payload }) => textsOf(payload)).join('\n; '));
+  const listed = new Set(
+    used.flatMap(({ payload }) =>
+      payload.kind === 'accomplishment'
+        ? payload.skills.map(canonical)
+        : payload.kind === 'skill_claim'
+          ? [canonical(payload.skill)]
+          : [],
+    ),
+  );
+  const has = (key: string, group: ReadonlySet<string>) =>
+    listed.has(key) || [...group].some((name) => skillSpans(inEvidence, name).length > 0);
+  // "at", "for" and "joined" lead to an employer or a school
+  const afterCue = (start: number) =>
+    /\b(?:at|for|joined) $/.test(lower.slice(Math.max(0, start - 8), start));
+  // where the text names such a skill: the "Google" of "Google Cloud" is no employer
+  const ownSkills = [...groups]
+    .filter(([key, group]) => has(key, group))
+    .flatMap(([, group]) => [...group].flatMap((name) => skillSpans(source, name)))
+    .filter(({ start }) => !afterCue(start));
+
   // 4. names of the record
   const mine = new Set(allowed.map(({ name }) => name));
   const seen = new Set<string>();
@@ -753,7 +775,7 @@ export function checkUnit(
       (span) =>
         // one word, such as "Engineer", is the name only when it is written like one
         (name.includes(' ') || !capital(written[0]) || capital(text[span.start])) &&
-        !allowedSpans.some((outer) => within(span, outer)),
+        ![...allowedSpans, ...ownSkills].some((outer) => within(span, outer)),
     );
     if (used) {
       const quote = text.slice(used.start, used.end);
@@ -762,33 +784,16 @@ export function checkUnit(
   }
 
   // 5. skills
-  const inEvidence = read(used.flatMap(({ payload }) => textsOf(payload)).join('\n; '));
-  const listed = new Set(
-    used.flatMap(({ payload }) =>
-      payload.kind === 'accomplishment'
-        ? payload.skills.map(canonical)
-        : payload.kind === 'skill_claim'
-          ? [canonical(payload.skill)]
-          : [],
-    ),
-  );
   // "at Oracle" and "AWS Certified Developer" name an employer or a certificate, not a skill
   const isName = (span: Span) =>
     allowedSpans.some(
-      (outer) =>
-        within(span, outer) &&
-        (outer.name.includes(' ') ||
-          /\b(?:at|for|joined) $/.test(lower.slice(Math.max(0, outer.start - 8), outer.start))),
+      (outer) => within(span, outer) && (outer.name.includes(' ') || afterCue(outer.start)),
     );
   for (const [key, group] of groups) {
     const claim = [...group]
       .flatMap((name) => skillSpans(source, name))
       .find((span) => !isName(span));
-    if (
-      claim &&
-      !listed.has(key) &&
-      ![...group].some((name) => skillSpans(inEvidence, name).length > 0)
-    ) {
+    if (claim && !has(key, group)) {
       const quote = text.slice(claim.start, claim.end);
       results.push(
         problem('skill_unsupported', quote, `The supporting facts don't show "${quote}".`),

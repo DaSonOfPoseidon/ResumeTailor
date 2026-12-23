@@ -222,3 +222,6 @@ new class.
   when the edit had shortened a job's dates, which code counts and no analysis changes. Before a page offers an action
   for a state, work out what the action would do with the data as it is now. Found by the gate on the changed evidence
   (`apps/api/src/postings/applications.service.ts`).
+- **A name found inside a longer term.** An employer of another job was reported wherever its word stood, so the
+  "Google" of a listed skill "Google Cloud" was a mismatch. Look at the longest thing the evidence has at that place
+  first. Found by the gate on the code checks (`apps/api/src/truth/code-checks.ts`).

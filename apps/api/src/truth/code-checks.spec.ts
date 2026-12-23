@@ -649,6 +649,22 @@ describe('name_mismatch', () => {
     expect(codes(text, [], [work, there, studied])).toEqual([]);
   });
 
+  it.each([
+    ['Google', 'Google Cloud', 'Moved services to Google Cloud'],
+    ['Microsoft', 'Microsoft SQL Server', 'Tuned Microsoft SQL Server'],
+    ['Salesforce', 'Salesforce', 'Built Salesforce integrations'],
+  ])('takes %s as part of the skill %s that the evidence has', (employer, used, text) => {
+    const elsewhere = employment(otherJob, employer, 'Analyst', '2012', '2015');
+    const own = did('Ran the services', [], [used]);
+    const bare = did('Ran the services');
+    const all = [here, elsewhere, own, bare];
+    expect(codes(text, [], [own], all)).toEqual([]);
+    expect(codes(text, [], [bare], all)).toContain('name_mismatch');
+    // "at" and "for" name the employer, whatever the skills are
+    expect(codes(`Ran services at ${used}`, [], [own], all)).toContain('name_mismatch');
+    expect(codes(`Ran services for ${employer}`, [], [own], all)).toContain('name_mismatch');
+  });
+
   it('takes a longer name of the evidence that holds another one', () => {
     const senior = employment(job, 'Example Works', 'Senior Software Engineer', '2018', 'present');
     const junior = employment(otherJob, 'Northwind Labs', 'Software Engineer', '2012', '2015');
