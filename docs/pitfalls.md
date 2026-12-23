@@ -191,3 +191,6 @@ new class.
 - **A rewording that moves a number.** "Cut load time as sales grew by 30%" became "30% reduction in load time as
   sales grew": a copied piece may hold a second clause, which code can't tell. Write only wordings that keep the order
   of the source's words. Found by the gate on the import of results (`packages/shared/src/wordings.ts`).
+- **A cut just after what qualifies it.** A count's lead-in was the words back to the first non-filler, so "a maximum
+  of 40 calls" became "of 40 calls". A copied fragment must start with a word that means something on its own. Found by
+  the gate on the import of results (`apps/api/src/import/stated-result.ts`).

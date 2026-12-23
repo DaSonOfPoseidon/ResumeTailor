@@ -241,13 +241,11 @@ describe('resultOf', () => {
       ['Serves 40 users', 'Serves'],
       ['Managed a 40 user rollout', 'Managed a', 'user rollout'],
       ['Resolved about 40 user issues', 'Resolved about', 'user issues'],
-      ['Ran the desk for over 40 users', 'for over'],
       ['Supported up to 40 users', 'Supported up to'],
       ['Grew the base to at least 40 users', 'base to at least'],
       ['Served upwards of 40 users', 'Served upwards of'],
       ['Served as many as 40 users', 'Served as many as'],
       ['Served an average of 40 users', 'Served an average of'],
-      ['Led a team of 40 users', 'of'],
       ['Ran first-call 40 users', 'first-call'],
     ] as const) {
       expect(counted(line, '40', what), line).toBe(`${lead} 40 ${what ?? 'users'}`);
@@ -268,6 +266,9 @@ describe('resultOf', () => {
       'Served 20-40 users',
       'Served 20 to 40 users',
       'Served between 20 and 40 users',
+      // the lead-in would start with a word that says nothing, and lose what stands before it
+      'Ran the desk for over 40 users',
+      'Led a team of 40 users',
       'Served $40 users',
       'Reached users — 40 users',
       'Served 140 users',
@@ -284,6 +285,8 @@ describe('resultOf', () => {
       ['Reached 90% test coverage', '90%', 'test coverage'],
       ['Delivered 3x throughput', '3x', 'throughput'],
       ['Logged 40+ hours', '40+', 'hours'],
+      ['Maintained 90%+ test coverage', '90%+', 'test coverage'],
+      ['Delivered 3x+ throughput', '3x+', 'throughput'],
     ] as const) {
       expect(said(count(amount, what), line), line).toBe(line);
     }
@@ -295,6 +298,10 @@ describe('resultOf', () => {
     expect(counted('Served 2,400 clinics', '2,400 clinics', '')).toBeNull();
     expect(counted('Served 40 users', '40', '')).toBeNull();
     expect(byLine('Cut load time by 30+%', '30+%')).toBeNull();
+    expect(byLine('Cut load time by 30%+', '30%+')).toBeNull();
+    for (const amount of ['90+%+', '90%++', '$90%+']) {
+      expect(counted(`Kept ${amount} users`, amount), amount).toBeNull();
+    }
     expect(byLine('Cut load time by 30+', '30+')).toBeNull();
   });
 
@@ -349,6 +356,13 @@ describe('resultOf', () => {
     ['Cut load time by an hour and 30 minutes', count('30', 'minutes')],
     ['Cut load time by an hour or 30 minutes', count('30', 'minutes')],
     ['Cut load time by an hour plus about 30 minutes', count('30', 'minutes')],
+    // a qualifier before a word that says nothing by itself
+    ['Handled a maximum of 40 calls', count('40', 'calls')],
+    ['Led one of 40 teams', count('40', 'teams')],
+    ['Served one in 40 users', count('40')],
+    ['Served no fewer than 40 users', count('40')],
+    ['Supported as few as 40 users', count('40')],
+    ['Built capacity for 40 users', count('40')],
     // a hedge after a comma
     ['Cut load time by 30%, or so', change('30%')],
   ])('leaves out "%s", a review finding', (line, result) => {
@@ -459,10 +473,10 @@ describe('resultOf', () => {
       unit: 'min',
       period: null,
     });
-    expect(resultOf(count('1,200'), 'Built it for 1,200 users')).toEqual({
+    expect(resultOf(count('1,200'), 'Serving 1,200 users')).toEqual({
       id,
       type: 'count',
-      lead: 'for',
+      lead: 'Serving',
       value: 1200,
       atLeast: false,
       unit: null,

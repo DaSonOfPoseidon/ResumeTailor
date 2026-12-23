@@ -23,6 +23,9 @@ const FILLER = new RegExp(
   ].join('|')})$`,
   'i',
 );
+// a lead-in can't start with one of these: it says nothing by itself, and what stands before it would be lost,
+// as in "a maximum of 40" or "no fewer than 40"
+const SAYS_NOTHING = /^(and|or|nor|plus|of|as|in|on|for|with|by|from|per|fewer)$/i;
 const DIRECTION = new Map(
   (['decrease', 'increase'] as const).flatMap((direction) =>
     VERBS[direction].map((verb) => [verb, direction] as const),
@@ -61,7 +64,9 @@ function periodAfter(stated: string, line: string, match: RegExpExecArray) {
 }
 
 function amountOf(written: string) {
-  const [, sign = '', digits, plus, suffix = ''] = AMOUNT.exec(written) ?? [];
+  // "90%+" is read as "90+%": the "+" of "or more" may stand on either side of "%" and "x"
+  const [, sign = '', digits, plus, suffix = ''] =
+    AMOUNT.exec(written.replace(/(%|x)\+$/i, '+$1')) ?? [];
   // one unit at most
   if (digits === undefined || (sign && suffix)) {
     return null;
@@ -86,9 +91,8 @@ function leadIn(head: string): string {
     filler = FILLER.exec(words.slice(Math.max(0, end - 3), end).join(' '));
   }
   const lead = end > 0 ? words.slice(end - 1) : [];
-  // a joining word says nothing either, and what it joins may be a quantity: "an hour and 30 minutes"
   const [first = ''] = lead;
-  return !/^(and|or|plus)$/i.test(first) && lead.every((word) => /^\p{L}[\p{L}'’-]*$/u.test(word))
+  return !SAYS_NOTHING.test(first) && lead.every((word) => /^\p{L}[\p{L}'’-]*$/u.test(word))
     ? lead.join(' ')
     : '';
 }
