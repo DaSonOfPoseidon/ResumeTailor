@@ -29,29 +29,47 @@ const byLine = (line: string, amount: string) => said(change(amount), line);
 const counted = (line: string, amount: string, what = 'users') => said(count(amount, what), line);
 
 describe('resultOf', () => {
-  it('places a change at the start, the middle and the end of a line', () => {
+  it('places a change only where its verb starts the line', () => {
     for (const line of [
       'Cut load time by 30%',
       'Cut load time by 30% for admins',
-      'Tuned queries and cut load time by 30% with an index',
-      'Tuned queries and cut load time by 30%.',
-      'Added an index (cut load time by 30%), then left',
+      'Cut load time by 30%.',
       'CUT  Load\ttime BY 30%',
     ]) {
       expect(resultOf(change('30%'), line), line).toMatchObject({ by: 30, unit: '%' });
     }
+    for (const line of [
+      'Failed to cut load time by 30%',
+      'Never cut load time by 30%',
+      'Tuned queries and cut load time by 30%',
+      'Added an index (cut load time by 30%)',
+    ]) {
+      expect(resultOf(change('30%'), line), line).toBeNull();
+    }
   });
 
-  it('places a range at the start, the middle and the end of a line', () => {
+  it('places a range that starts the line, or follows a first verb that agrees with it', () => {
     for (const line of [
       'Load time from 40 min to 5 min; held there',
-      'Took load time from 40 min to 5 min with a cache',
-      'Added a cache that took load time from 40 min to 5 min',
+      'Cut load time from 40 min to 5 min with a cache',
     ]) {
       expect(said(range('40 min', '5 min'), line)?.toLowerCase(), line).toBe(
         'load time from 40 min to 5 min',
       );
     }
+    for (const line of [
+      'Failed to cut load time from 40 min to 5 min',
+      'Never cut load time from 40 min to 5 min',
+      'Cut page load time from 40 min to 5 min',
+      'Added a cache that took load time from 40 min to 5 min',
+      // the line's verb says the opposite of the values
+      'Raised load time from 40 min to 5 min',
+    ]) {
+      expect(resultOf(range('40 min', '5 min'), line), line).toBeNull();
+    }
+    // the line's verb is no part of what was measured
+    const verbToo = range('40 min', '5 min', { subject: 'Cut load time' });
+    expect(resultOf(verbToo, 'Cut load time from 40 min to 5 min')).toBeNull();
   });
 
   it('places a count at the start, the middle and the end of a line', () => {
@@ -154,7 +172,7 @@ describe('resultOf', () => {
       '.',
       ';',
       ')',
-      ...'by in within for through using with while and across after over during'
+      ...'by in within for through using with while across after over during'
         .split(' ')
         .map((word) => ` ${word} it`),
     ]) {
@@ -165,6 +183,8 @@ describe('resultOf', () => {
       ' or more',
       ' on average',
       ' inside',
+      ' and 30 more',
+      ', 30 minutes',
       ' - 40%',
       '+',
       '-ish',
@@ -289,6 +309,16 @@ describe('resultOf', () => {
     ['Secured $50,000 in grants', count('50,000', 'in grants')],
     ['Cut load time by 30%', change('30%', { what: 'per user' })],
     ['Cut load time from 40 to 20 by 3', range('40', '20', { amount: '3' })],
+    // a word before the verb that turns it round
+    ['Failed to cut load time by 30%', change('30%')],
+    // a rate or an "or more" after what was counted
+    ['Saved 40 hours per week', count('40', 'hours')],
+    ['Supported 40 active users or more', count('40', 'active users')],
+    ['Served 40 users or so', count('40')],
+    // a quantity of two parts, cut to the first
+    ['Cut load time by 2 hours and 30 minutes', change('2 hours')],
+    ['Cut load time by 2 hours, 30 minutes', change('2 hours')],
+    ['Cut load time from 3 hours to 1 hours and 30 minutes', range('3 hours', '1 hours')],
   ])('leaves out "%s", a review finding', (line, result) => {
     expect(resultOf(result, line)).toBeNull();
   });
@@ -330,14 +360,17 @@ describe('resultOf', () => {
     const span = (line: string, period: string) =>
       resultOf(count('7', 'users', { period }), line)?.period;
     expect(span('Served 7 users over 5 years', 'over 5 years')).toBe('over 5 years');
-    expect(span('Served 7 users (over 5 years).', 'over 5 years')).toBe('over 5 years');
+    expect(span('Served 7 users, (over 5 years).', 'over 5 years')).toBe('over 5 years');
     for (const [line, period] of [
       ['Served 7 users', ' '],
       ['Served 7 users over 5 years', 'in 5 years'],
       ['Served 7 users over 5 years', 'over five years'],
       ['Served 7 users over 5+ years', 'over 5'],
       ['Served 7 users over 5.5 years', 'over 5'],
-      ['Served 7 users moreover 5 years', 'over 5 years'],
+      ['Served 7 users, moreover 5 years', 'over 5 years'],
+      ['Served 7 users in 1 year and 6 months', 'in 1 year'],
+      ['Served 7 users in 1 year, 6 months', 'in 1 year'],
+      ['Served 7 users in 2 weeks of launch', 'in 2 weeks'],
     ] as const) {
       expect(span(line, period), `${line}: ${period}`).toBeNull();
     }
@@ -372,7 +405,7 @@ describe('resultOf', () => {
   });
 
   it('keeps the parts of each kind', () => {
-    const line = 'Cut load time by 30%, load time from 40 min to 5 min for 1,200 users';
+    const line = 'Cut load time by 30% for 1,200 users';
     const id = expect.any(String) as string;
     expect(resultOf(change('30%', { period: ' ' }), line)).toEqual({
       id,
@@ -383,7 +416,7 @@ describe('resultOf', () => {
       unit: '%',
       period: null,
     });
-    expect(resultOf(range('40 min', '5 min'), line)).toEqual({
+    expect(resultOf(range('40 min', '5 min'), 'Cut load time from 40 min to 5 min')).toEqual({
       id,
       type: 'from_to',
       subject: 'load time',

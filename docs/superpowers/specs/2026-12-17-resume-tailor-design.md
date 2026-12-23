@@ -115,15 +115,19 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
     another is asked again, like any malformed one. The other fields are free.
     - A result is placed only where the line says it in one of these shapes, exactly once, ignoring case and runs
       of blanks. Every piece of it is copied from the line, and it never starts within a word or a number.
-      - change: `<verb> <subject> by <amount>`, with a verb of the wordings' table, which gives the direction. A
-        stated direction that differs is not placed.
-      - from-to: `<subject> from <amount> to <amount>`, with the same unit on both sides as written.
+      - change: `<verb> <subject> by <amount>` at the start of the line, with a verb of the wordings' table, which
+        gives the direction. A stated direction that differs is not placed.
+      - from-to: `<subject> from <amount> to <amount>`, with the same unit on both sides as written. It starts the
+        line or follows a first word that is a verb of the table, which must agree with the two values.
       - count: `<lead-in> <amount> <what>`. The lead-in is the words before the number, back to the first that is
-        no article or hedge (a fixed list), and all of them plain words. `<what>` ends where a word does.
+        no article or hedge (a fixed list), and all of them plain words. What stands before the lead-in isn't
+        read, and is left to the verifier.
     - An amount is an optional $, € or £, digits, an optional "+", then nothing, "%", "x" or a unit of time or size.
       Only a count may be "or more", and a count has no unit of time or size.
-    - After the last amount of a change or from-to comes the end of the line, `,` `.` `;` `)`, or one of "by",
-      "in", "within", "for", "through", "using", "with", "while", "and", "across", "after", "over" and "during".
+    - After the last amount of a change or from-to, after a count's `<what>` and after the time span comes the end
+      of the line, one of `,` `.` `;` `)` with no number next, or one of "by", "in", "within", "for", "through",
+      "using", "with", "while", "across", "after", "over" and "during". So no quantity of two parts, rate or "or
+      more" is cut off.
     - The time span is kept only if the line states it word for word. A field that the kind doesn't use must be
       empty or only repeat a kept value (a from-to's direction may say what its values show).
     - An accomplishment's own dates that are not valid are left empty.

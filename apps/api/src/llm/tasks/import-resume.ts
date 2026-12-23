@@ -126,10 +126,10 @@ Rules:
 - Leave out names, addresses, phone numbers, emails and profile links of the applicant.
 - "eligibility" holds only explicit statements about work authorization, clearance, location, relocation or travel.
 
-Three examples of an accomplishment, for the statements "Reduced page load time by 30% for the web team by adding a Redis cache", "Secured $50,000 in grants" and "Shortened report preparation from 45 minutes to 8 minutes with a Python script":
+Three examples of an accomplishment, for the statements "Reduced page load time by 30% for the web team by adding a Redis cache", "Secured $50,000 in grants" and "Cut report preparation from 45 minutes to 8 minutes with a Python script":
 {"text": "Reduced page load time by 30% for the web team by adding a Redis cache", "action": "reduced", "object": "page load time", "method": "by adding a Redis cache", "context": "the web team", "skills": ["Redis"], "period": {"start": "", "end": ""}, "results": [{"type": "change", "direction": "decrease", "subject": "page load time", "from": "", "to": "", "amount": "30%", "what": "", "period": ""}]}
 {"text": "Secured $50,000 in grants", "action": "secured", "object": "grants", "method": "", "context": "", "skills": [], "period": {"start": "", "end": ""}, "results": [{"type": "count", "direction": "", "subject": "", "from": "", "to": "", "amount": "$50,000", "what": "in grants", "period": ""}]}
-{"text": "Shortened report preparation from 45 minutes to 8 minutes with a Python script", "action": "shortened", "object": "report preparation", "method": "with a Python script", "context": "", "skills": ["Python"], "period": {"start": "", "end": ""}, "results": [{"type": "from_to", "direction": "", "subject": "report preparation", "from": "45 minutes", "to": "8 minutes", "amount": "", "what": "", "period": ""}]}`,
+{"text": "Cut report preparation from 45 minutes to 8 minutes with a Python script", "action": "cut", "object": "report preparation", "method": "with a Python script", "context": "", "skills": ["Python"], "period": {"start": "", "end": ""}, "results": [{"type": "from_to", "direction": "", "subject": "report preparation", "from": "45 minutes", "to": "8 minutes", "amount": "", "what": "", "period": ""}]}`,
   buildPrompt: ({ text }) =>
     // the text can't end its own block
     `<resume>\n${text.replace(/<(?=[\s/]*resume\b)/gi, '(')}\n</resume>`,
