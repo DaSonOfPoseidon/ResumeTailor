@@ -454,6 +454,11 @@ const QUALIFIERS = new Set(
   'professional work industry hands-on relevant combined total and or'.split(' '),
 );
 const WORD = /[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*/gu;
+// what follows these names a field, a place or a role
+const FIELD = /^ (?:with|in|using|of|on|across|for|within|around|at|as) /;
+const LINKS = new Set(
+  'with in using of on across for within around at as a an the production'.split(' '),
+);
 
 // The skills of "8 years of Go experience" or "8 years of experience with Go", or null when the number states
 // no length of experience that can be checked: then it needs a metric like any other number
@@ -461,11 +466,14 @@ function experienceIn(
   { text, lower }: Text,
   amount: Amount,
   groups: ReadonlyMap<string, ReadonlySet<string>>,
+  // the words of the employers, titles and schools that the evidence names
+  own: ReadonlySet<string>,
 ): string[] | null {
   if (amount.unit !== 'year' && amount.unit !== 'month') {
     return null;
   }
-  const found = /^'? ?(?:of )?((?:[^.;:!?()\s]+ ){0,8}?)experience\b/.exec(
+  // a dot ends the sentence only before a space: "Node.js", ".NET"
+  const found = /^'? ?(?:of )?((?:(?:[^.;:!?()\s]|\.(?! ))+ ){0,8}?)experience\b/.exec(
     lower.slice(amount.end, amount.end + 120),
   );
   const before = lower.slice(Math.max(0, amount.start - 40), amount.start);
@@ -486,33 +494,33 @@ function experienceIn(
     }
     return left;
   };
-  const known = (words: string) => (words.match(WORD) ?? []).every((word) => QUALIFIERS.has(word));
+  const known = (words: string) =>
+    (words.match(WORD) ?? []).every(
+      (word) => QUALIFIERS.has(word) || LINKS.has(word) || own.has(word),
+    );
 
   const end = amount.end + found[0].length;
-  if (!known(rest(end - 'experience'.length - found[1]!.length, end - 'experience'.length))) {
+  const inside = rest(end - 'experience'.length - found[1]!.length, end - 'experience'.length);
+  if (!(inside.match(WORD) ?? []).every((word) => QUALIFIERS.has(word))) {
     return null;
   }
-  const following = /^[^,.;:!?()]*/.exec(lower.slice(end, end + 100))![0];
-  if (!/^ (?:with|in|using|of) /.test(following)) {
-    // "building Go services", "as a Go developer"
+  const following = lower.slice(end, end + 100).split(/[,;:!?()]|\.(?= |$)/)[0]!;
+  if (!FIELD.test(following)) {
+    // "building Go services": what was done, where only the skills are checked
     rest(end, end + following.length);
     return [...skills];
   }
-  const listed = rest(end, end + /^[^.;:!?()]*/.exec(lower.slice(end, end + 100))![0].length);
-  // what follows "with" is a list of skills, which ends at "in production" or "building"
-  const items = listed.replace(/^ (?:with|in|using|of) /, '').split(/(,| and | or |&|\/)/);
-  for (let index = 0; index < items.length; index += 2) {
-    const item = items[index]!.trim();
-    const skill = /^\|+(?: \|+)*/.exec(item)?.[0];
-    const next = item.slice(skill?.length ?? 0).trim();
-    if (skill === undefined) {
-      // a word that can't be checked, or the next part of the sentence
-      return index > 0 && /^\w+(?:ing|ed)\b/.test(item) ? [...skills] : null;
+  // a date after "since" is checked as a date
+  const clause = lower.slice(end, end + 120).split(/[;:!?()]|\.(?= |$)| since /)[0]!;
+  for (const [index, part] of rest(end, end + clause.length)
+    .split(',')
+    .entries()) {
+    // ", building services" goes on with the sentence
+    if (index > 0 && /^ ?\w+ing\b/.test(part)) {
+      break;
     }
-    if (next !== '') {
-      return /^(?:in|for|at|on|across|as|to|from|within|since|\w+ing)\b/.test(next)
-        ? [...skills]
-        : null;
+    if (!known(part)) {
+      return null;
     }
   }
   return [...skills];
@@ -642,6 +650,7 @@ export function checkUnit(
   );
   const counted = amounts.filter(({ date }) => !date);
   const clauseOf = clausesOf(lower);
+  const ownWords = new Set(allowed.flatMap(({ name }) => wordsOf(name)));
   // the professional months of the evidence, for a skill only of the facts that name it
   const hasExperience = (amount: Amount, skillsAsked: string[]) => {
     const needed = amount.value * (amount.unit === 'year' ? 12 : 1);
@@ -680,7 +689,7 @@ export function checkUnit(
     const previous = counted[order - 1];
     const next = counted[order + 1];
     order += 1;
-    const experience = experienceIn(source, amount, groups);
+    const experience = experienceIn(source, amount, groups, ownWords);
     if (experience && hasExperience(amount, experience)) {
       return;
     }

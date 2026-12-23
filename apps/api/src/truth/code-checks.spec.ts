@@ -283,6 +283,10 @@ describe('number_unreferenced', () => {
     '8 years of experience with TypeScript',
     '8 years of experience with TypeScript at Example Works',
     'Engineer with 8 years of experience building editors',
+    '8 years of experience with TypeScript, building editors',
+    '8 years of experience as a Software Engineer',
+    '8 years of experience across TypeScript in production',
+    '8 years of experience with TypeScript since 2019',
   ])('takes a length of experience that the dates show: %j', (text) => {
     expect(codes(text)).toEqual([]);
   });
@@ -292,6 +296,14 @@ describe('number_unreferenced', () => {
     '8 years of experience in payments',
     '8 years of experience with TypeScript and payments',
     'Over the past 3 years of experience',
+    '8 years of experience across payments',
+    '8 years of experience on embedded systems',
+    '8 years of experience for banks',
+    '8 years of experience with TypeScript and distributed systems',
+    '8 years of experience with TypeScript, embedded systems',
+    '8 years of experience with TypeScript in payments',
+    '8 years of experience as a payments architect',
+    '8 years of experience at Initech',
   ])('cannot check an experience in something it does not know: %j', (text) => {
     expect(codes(text)).toEqual(['number_unreferenced']);
   });
@@ -315,6 +327,19 @@ describe('number_unreferenced', () => {
     expect(at(text)).toEqual(['number_unreferenced']);
     expect(at('8 years of experience')).toEqual([]);
     expect(at('11 months of Kubernetes experience')).toEqual([]);
+  });
+
+  it('reads a skill with a dot in its name in a length of experience', () => {
+    const own = did('Ran the Node.js services', [], ['Node.js', 'TypeScript']);
+    const at = (text: string) => codes(text, [], [work, own], [...facts, own]);
+    for (const text of [
+      '8 years of Node.js experience',
+      '8 years of experience with Node.js and TypeScript.',
+      '8 years of experience with TypeScript. Built services',
+    ]) {
+      expect(at(text), text).toEqual([]);
+    }
+    expect(at('8 years of experience with Node.js and payments')).toEqual(['number_unreferenced']);
   });
 
   it('takes a certificate to hold from its issue to its expiry', () => {
