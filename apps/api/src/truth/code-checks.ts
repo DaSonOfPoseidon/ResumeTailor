@@ -6,12 +6,11 @@
 // neither the dictionary nor the record knows is left to the verifier.
 // The only length of time that needs no metric is one of experience, in this closed form:
 //   N years|months [of] [professional, hands-on, ...] [skills] experience [in|with|using skills]
-// and then the phrase ends: the text ends, or . , ; : ( ) or a dash follows. What follows a comma, ":", ";", a
-// bracket or a dash is still part of the phrase when it starts with a skill or with "in", "with", "using",
-// "including" or "mainly", and after a list of skills a comma joins the next one. So "8 years of experience
-// building web applications", "... in software development" and "for 7 years" need a metric on a fact, as any
-// other number does. The way out is that metric, or to end the phrase: "8 years of experience. Builds web
-// applications."
+// and then the phrase ends: the text ends, or "." or ";" follows. After a comma, ":", a bracket or a dash there
+// may only be a list of skills, with or without "in", "with", "using", "including" or "mainly". So "8 years of
+// experience building web applications", "..., working in payments", "... in software development" and "for 7
+// years" need a metric on a fact, as any other number does. The way out is that metric, or to end the phrase:
+// "8 years of experience. Builds web applications."
 import type {
   CodeCheckCode,
   CodeCheckResult,
@@ -461,14 +460,12 @@ const SKILLS = `${MASK}+(?:(?:, ?(?:(?:and|or) )?| (?:and|or) | ?[/&] ?)${MASK}+
 const QUALIFIER = '(?:professional|work|industry|hands-on|relevant|combined|total)';
 // "' of hands-on Go experience with Kubernetes", as it follows "8 years"
 const PHRASE = new RegExp(
-  `^'? ?(?:of )?(?:${QUALIFIER}(?:,| and)? )*(?:${SKILLS} )?experience( (?:in|with|using) ${SKILLS})?`,
+  `^'? ?(?:of )?(?:${QUALIFIER}(?:,| and)? )*(?:${SKILLS} )?experience(?: (?:in|with|using) ${SKILLS})?`,
 );
-const ENDS = /^(?:$|\.(?= |$)| ?[,;:()]| - )/;
-// after such an end the phrase may still go on
-const GOES_ON = new RegExp(
-  `^ ?(?:(?:and|or|&) )?(?:${MASK}|(?:mainly|including|in|with|using)(?![\\p{L}\\p{N}-]))`,
-  'u',
-);
+// only the end of the text, "." or ";" ends the phrase, also after a bracket around the whole of it
+const ENDS = /^(?: ?\))?(?:$|\.(?= |$)| ?;)/;
+// what may only lead on to a list of skills
+const JOINS = /^(?: ?[,:(]| - )/;
 const MORE = new RegExp(
   `^ ?(?:(?:and|or|&) )?(?:(?:mainly|including) )?(?:(?:in|with|using) )?${SKILLS}`,
 );
@@ -508,36 +505,19 @@ function experienceIn(
     return null;
   }
   let rest = after.slice(phrase[0].length);
-  // whether the last thing was a list of skills, in which a comma joins the next one
-  let listed = phrase[1] !== undefined;
-  for (;;) {
-    const end = ENDS.exec(rest)?.[0];
-    if (end === undefined) {
+  while (!ENDS.test(rest)) {
+    const join = JOINS.exec(rest)?.[0];
+    const more = join === undefined ? null : MORE.exec(rest.slice(join.length));
+    if (join === undefined || !more) {
       return null;
     }
-    if (end === '' || end === '.') {
-      break;
-    }
-    rest = rest.slice(end.length);
-    if (!GOES_ON.test(rest)) {
-      if (listed && end.trim() === ',') {
-        return null;
-      }
-      break;
-    }
-    const more = MORE.exec(rest);
-    if (!more) {
-      return null;
-    }
-    rest = rest.slice(more[0].length);
-    listed = true;
+    rest = rest.slice(join.length + more[0].length);
     // a bracket that holds skills closes, and then the phrase still has to end
-    if (end.trim() === '(') {
+    if (join.trim() === '(') {
       if (!rest.startsWith(')')) {
         return null;
       }
       rest = rest.slice(1);
-      listed = false;
     }
   }
 
@@ -728,7 +708,7 @@ export function checkUnit(
         (amount.unit === 'year' || amount.unit === 'month') &&
         /\bexperience\b/.test(lower.slice(amount.end, amount.end + 100));
       const way = length
-        ? ' Without one, it passes only as a length of experience that the dates of the facts show, in a phrase that ends after "experience" or its skills.'
+        ? ' Without one, it passes only as a length of experience that the dates of the facts show, in a phrase that ends, or has a full stop, right after "experience" or its skills.'
         : '';
       results.push(
         problem(

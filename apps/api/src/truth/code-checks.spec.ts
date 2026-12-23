@@ -287,9 +287,10 @@ describe('number_unreferenced', () => {
     'Developer with 8 years of experience (TypeScript).',
     'Developer with 8 years of experience - including TypeScript',
     '8 years of experience, with TypeScript',
-    '8 years of experience, building editors',
     '8 years of experience. Builds web applications.',
-    '8 years of experience: editors and their tests',
+    '8 years of experience: TypeScript.',
+    'Developer with 8 years of experience (TypeScript); builds editors',
+    'Developer (8 years of experience).',
     '8 years of experience; a builder of editors',
   ])('takes a length of experience that the dates show: %j', (text) => {
     const own = did('Built editors in TypeScript and JavaScript', [], ['TypeScript', 'JavaScript']);
@@ -320,13 +321,22 @@ describe('number_unreferenced', () => {
     '8 years of experience with TypeScript, building editors',
     '8 years of experience across TypeScript in production',
     '8 years of experience as an Engineering Manager',
+    '8 years of experience, working in payments',
+    '8 years of experience, building services',
+    '8 years of experience: editors and their tests',
+    '8 years of experience - a builder of editors',
+    '8 years of experience (2019-present)',
+    '8 years of experience with TypeScript - building editors',
+    '8 years of experience,',
   ])('needs a metric for anything more than a length of experience: %j', (text) => {
     expect(codes(text)).toContain('number_unreferenced');
   });
 
   it('says how a length of experience can pass', () => {
     const [result] = check('8 years of experience building editors');
-    expect(result!.message).toContain('a phrase that ends after "experience" or its skills');
+    expect(result!.message).toContain(
+      'ends, or has a full stop, right after "experience" or its skills',
+    );
   });
 
   it('takes the longer of two skill names', () => {
