@@ -27,9 +27,10 @@ const CURRENCIES = new Map([
   ['£', '£'],
 ]);
 
-// One way to write an amount. Any other unit stays as the user typed it: nothing is made plural.
-export function amountText(value: number, unit: string | null): string {
-  const number = digitsOf(value);
+// One way to write an amount. Any other unit stays as the user typed it: nothing is made plural. The plus of
+// "or more" follows the number.
+export function amountText(value: number, unit: string | null, atLeast = false): string {
+  const number = `${digitsOf(value)}${atLeast ? '+' : ''}`;
   if (unit === null) {
     return number;
   }
@@ -51,7 +52,8 @@ const VERBS = {
 
 function withoutPeriod(metric: Metric): string[] {
   if (metric.type === 'count') {
-    return [`${metric.lead} ${amountText(metric.value, metric.unit)} ${metric.what}`];
+    const amount = amountText(metric.value, metric.unit, metric.atLeast);
+    return [`${metric.lead} ${amount} ${metric.what}`];
   }
   const { subject, unit } = metric;
   if (metric.type === 'change') {
@@ -116,18 +118,20 @@ export function numbersIn(text: string): string[] {
 }
 
 // "30 percent" is read as "30%"
-const numbersOf = (text: string) => numbersIn(text.replace(/(\d)\s*(?:percent\b|%)/gi, '$1%'));
+const numbersOf = (text: string) => numbersIn(text.replace(/(\d\+?)\s*(?:percent\b|%)/gi, '$1%'));
 
-// "1,200" and "1200" are one number
-const same = (word: string) => word.replace(/(?<=\d),(?=\d{3}(?!\d))/g, '').toLowerCase();
+// "1,200" and "1200" are one number, and so are "90%+" and "90+%"
+const same = (word: string) =>
+  word
+    .replace(/(?<=\d),(?=\d{3}(?!\d))/g, '')
+    .replace(/(?<=\d)([%x])\+/i, '+$1')
+    .toLowerCase();
 
 function amountsOf(metric: Metric): string[] {
-  const values =
-    metric.type === 'change'
-      ? [metric.by]
-      : metric.type === 'from_to'
-        ? [metric.from, metric.to]
-        : [metric.value];
+  if (metric.type === 'count') {
+    return [amountText(metric.value, metric.unit, metric.atLeast)];
+  }
+  const values = metric.type === 'change' ? [metric.by] : [metric.from, metric.to];
   return values.map((value) => amountText(value, metric.unit));
 }
 

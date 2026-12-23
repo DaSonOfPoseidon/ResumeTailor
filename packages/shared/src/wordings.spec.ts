@@ -106,6 +106,7 @@ describe('wordingsOf', () => {
       id,
       lead: 'serving',
       value: 1200,
+      atLeast: false,
       unit: null,
       what: 'active users',
       period: null,
@@ -119,9 +120,20 @@ describe('wordingsOf', () => {
     ['reached', 90, '%', 'test coverage', 'reached 90% test coverage'],
     ['answering within', 40, 'ms', 'at the peak', 'answering within 40 ms at the peak'],
   ])('keeps the unit of a count: %s %s %s', (lead, value, unit, what, wording) => {
-    expect(wordingsOf({ type: 'count', id, lead, value, unit, what, period: null })).toEqual([
-      wording,
-    ]);
+    const count = { type: 'count', id, lead, value, unit, what, period: null } as const;
+    expect(wordingsOf({ ...count, atLeast: false })).toEqual([wording]);
+  });
+
+  it.each([
+    [100, null, 'daily emails', 'answering 100+ daily emails'],
+    [1000, 'USD', 'in grants', 'answering $1,000+ in grants'],
+    [90, '%', 'of calls', 'answering 90+% of calls'],
+    [3, 'x', 'the volume', 'answering 3+x the volume'],
+    [40, 'min', 'of calls', 'answering 40+ min of calls'],
+  ])('writes "or more" after the number of a count: %s %s', (value, unit, what, wording) => {
+    const lead = 'answering';
+    const count = { type: 'count', id, lead, value, unit, what, period: null } as const;
+    expect(wordingsOf({ ...count, atLeast: true })).toEqual([wording]);
   });
 
   it('adds a second form of each wording that ends with the time span', () => {
@@ -130,6 +142,7 @@ describe('wordingsOf', () => {
       id,
       lead: 'migrated',
       value: 40,
+      atLeast: false,
       unit: null,
       what: 'services',
       period: 'in 6 months',
@@ -195,6 +208,7 @@ describe('uncoveredNumbers', () => {
     id,
     lead: 'serving',
     value,
+    atLeast: false,
     unit: null,
     what: 'users',
     period,
@@ -247,6 +261,19 @@ describe('uncoveredNumbers', () => {
     expect(uncovered('Served 1.2k users', [count(1200)])).toEqual(['1.2k']);
     expect(uncovered('Served 12,00 users', [count(1200)])).toEqual(['12,00']);
     expect(uncovered('Doubled sales', [change(2, 'x')])).toEqual(['Doubled']);
+  });
+
+  it('takes "100+" and "100" for two numbers', () => {
+    const plus = (value: number, unit: string | null = null): Metric =>
+      ({ ...count(value), atLeast: true, unit }) as Metric;
+    expect(uncovered('Served 100+ users', [plus(100)])).toEqual([]);
+    expect(uncovered('Served 100+ users', [count(100)])).toEqual(['100+']);
+    expect(uncovered('Served 100 users', [plus(100)])).toEqual(['100']);
+    // the plus is written before the unit, and often stands after it
+    expect(uncovered('Held 90%+ of calls', [plus(90, '%')])).toEqual([]);
+    expect(uncovered('Held 90+ percent of calls', [plus(90, '%')])).toEqual([]);
+    expect(uncovered('Grew 3x+ and saved $1,000+', [plus(3, 'x'), plus(1000, '$')])).toEqual([]);
+    expect(uncovered('Held 90%+ of calls', [plus(90)])).toEqual(['90%+']);
   });
 
   it('knows the unit of a count', () => {

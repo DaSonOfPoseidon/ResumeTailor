@@ -11,16 +11,17 @@ const NUMBER = /^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
 // digits and the points and commas between them, so never a piece of a longer number
 const DIGITS = /\d+(?:[.,]\d+)*/g;
 const CURRENCY = '[$€£]|(?<!\\p{L})(?:usd|eur|gbp)';
-// an amount as written: a currency may stand before the number, and a unit after it
-const AMOUNT = new RegExp(`^(${CURRENCY})? ?(\\d+(?:[.,]\\d+)*) ?(.*)$`, 'iu');
+// an amount as written: a currency may stand before the number, and a unit after it. A "+" directly after the
+// number says "or more".
+const AMOUNT = new RegExp(`^(${CURRENCY})? ?(\\d+(?:[.,]\\d+)*)(\\+)? ?(.*)$`, 'iu');
 // a lone "k", "m" or "bn" scales the number, and is no unit
 const UNIT = /^(%|[$€£]|(?!(k|mm?|bn?)$)\p{L}[\p{L} /.-]*)?$/iu;
 const CURRENCY_BEFORE = new RegExp(`(${CURRENCY}) ?$`, 'iu');
 // letters or a point glued to the front of a number, or the other end of a range before or after it
-const PIECE_BEFORE = /(?:[\p{L}.,]|\d%? ?[-–—] ?)$/u;
-const RANGE_AFTER = /^%? ?[-–—] ?[$€£]?\d/;
-// what belongs to a number in a line: letters glued to it, or a unit mark
-const MARK_AFTER = /^(\p{L}+| ?(?:%|percent\b|times\b|usd\b|eur\b|gbp\b|[$€£]))/iu;
+const PIECE_BEFORE = /(?:[\p{L}.,]|\d%? ?[-–—] ?|\d\+)$/u;
+const RANGE_AFTER = /^%? ?(?:[-–—] ?|\+)[$€£]?\d/;
+// what belongs to a number in a line: letters glued to it or a unit mark, with a "+" on either side of them
+const AFTER = /^( ?\+)?(\p{L}+| ?(?:%|percent\b|times\b|usd\b|eur\b|gbp\b|[$€£]))?( ?\+)?/iu;
 
 // the words that don't say what a number is of, and those of them that make it inexact
 const HEDGES = 'about|around|approximately|over|under|nearly|almost|than|least|roughly|some|up to';
@@ -37,11 +38,12 @@ const isMark = (unit: string) => written(unit) !== `0 ${unit}`;
 // the number and the unit of an amount such as "$250,000" or "50 minutes", or null when it is something else
 function split(stated: string) {
   const text = stated.replace(/\s+/g, ' ').trim();
-  const [, currency, digits = '', rest = ''] = AMOUNT.exec(text) ?? [];
+  const [, currency, digits = '', plus, rest = ''] = AMOUNT.exec(text) ?? [];
   if (!NUMBER.test(digits) || !UNIT.test(rest) || (currency && rest)) {
     return null;
   }
-  return { number: Number(digits.replaceAll(',', '')), unit: currency ?? (rest || null) };
+  const number = Number(digits.replaceAll(',', ''));
+  return { number, atLeast: plus !== undefined, unit: currency ?? (rest || null) };
 }
 
 // Where a line states a number as a whole one, with the marks that belong to it there
@@ -58,8 +60,9 @@ function placesOf(line: string, value: number) {
     if (PIECE_BEFORE.test(head.slice(-5)) || RANGE_AFTER.test(after)) {
       return [];
     }
-    const suffix = MARK_AFTER.exec(after)?.[1]?.trim();
-    return [{ head, marks: [currency, suffix].filter((mark) => mark !== undefined) }];
+    const [, plus, suffix, plusAfter] = AFTER.exec(after)!;
+    const marks = [currency, suffix?.trim()].filter((mark) => mark !== undefined);
+    return [{ head, marks, atLeast: Boolean(plus ?? plusAfter) }];
   });
 }
 
@@ -76,9 +79,12 @@ function leadIn(head: string): string {
   return lead.every((word) => /\p{L}/u.test(word)) ? lead.join(' ') : '';
 }
 
-// every number that a text states, in digits or as a word
+// every number that a text states, in digits or as a word. "100+" is another number than "100".
+const STATED = /(\d+(?:[.,]\d+)*)(?: ?(?:%|percent\b)|x)?( ?\+)?/gi;
 const numbersOf = (text: string) => [
-  ...(text.match(DIGITS) ?? []).map((digits) => digits.replaceAll(',', '')),
+  ...[...text.matchAll(STATED)].map(
+    ([, digits, plus]) => `${digits!.replaceAll(',', '')}${plus ? '+' : ''}`,
+  ),
   ...numbersIn(text)
     .filter((word) => !/\d/.test(word))
     .map(fold),
@@ -116,7 +122,11 @@ export function resultOf(stated: StatedResult, line: string): Metric | null {
   const { type, subject, period } = stated;
   const range = type === 'from_to';
   const amounts = (range ? [stated.from, stated.to] : [stated.amount]).map(split);
-  if (!amounts.every((amount) => amount !== null)) {
+  // only a count may be "or more"
+  if (
+    !amounts.every((amount) => amount !== null) ||
+    (type !== 'count' && amounts.some((amount) => amount.atLeast))
+  ) {
     return null;
   }
   // one side of a range may leave the unit to the other
@@ -135,7 +145,9 @@ export function resultOf(stated: StatedResult, line: string): Metric | null {
     unit = null;
   }
 
-  const places = amounts.map(({ number }) => placesOf(line, number));
+  const places = amounts.map(({ number, atLeast }) =>
+    placesOf(line, number).filter((place) => place.atLeast === atLeast),
+  );
   // a count's lead-in is read at its number, so the line may state that in one place only
   if (type === 'count' && places[0]!.length !== 1) {
     return null;
@@ -167,6 +179,7 @@ export function resultOf(stated: StatedResult, line: string): Metric | null {
     what,
     by: first!.number,
     value: first!.number,
+    atLeast: first!.atLeast,
     from: first!.number,
     to: second?.number,
     unit,

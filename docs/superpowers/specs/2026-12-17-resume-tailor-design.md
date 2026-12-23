@@ -97,7 +97,9 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
     | ------- | -------------------------------- | ------------------------------------------------------------------------ |
     | change  | direction, subject, amount, unit | "reduced page load time by 30%", "30% reduction in page load time"       |
     | from-to | subject, from, to, unit          | "cut build time from 40 min to 5 min", "build time from 40 min to 5 min" |
-    | count   | lead-in, value, unit, what       | "serving 1,200 active users", "secured $50,000 in grants"                |
+    | count   | lead-in, value, unit, what       | "serving 1,200 active users", "answering 100+ daily emails"              |
+
+    A count may be "or more" ("100+"), and "100+" and "100" are two different numbers.
 
     Code turns each result into a short, closed list of wordings (`packages/shared/src/wordings.ts`), with one
     number format (1,200, 2.5, 30%, $5,000) and a second form of each that ends with the time span. It makes
@@ -112,10 +114,12 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
     - An amount is a number, with or without a comma at each thousand, with a currency sign or code before it or a
       unit after it. Anything else ("1.2k", "$2M", "about 30") is not placed. One side of a from-to may leave the
       unit to the other, and two different units are not placed. In a count, words after the number that are no %,
-      currency or x/times are what was counted: "what" repeats them or is empty.
+      currency or x/times are what was counted: "what" repeats them or is empty. A "+" directly after the number
+      makes a count "or more"; a change or from-to with one is not placed.
     - Every number of a result, those of its texts included, must stand in the original line as a whole number. A %,
       a currency or an x there, and letters glued to the number, are part of it and must be the result's unit. An
-      end of a range written with a dash ("20 - 30%") is no whole number.
+      end of a range written with a dash ("20 - 30%") is no whole number, and a number with a "+" after it in the
+      line stands only for "or more".
     - A count's lead-in is copied from the line: the words before the number, back to and including the first that is
       none of a, an, the, about, around, approximately, over, under, nearly, almost, more, less, than, up, to, at,
       least, roughly, some. The line must state the number in one place, with such a word before it.

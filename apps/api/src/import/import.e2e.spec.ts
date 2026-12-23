@@ -539,6 +539,7 @@ describe('POST /api/import', () => {
           type: 'count',
           lead: 'serving',
           value: 1200,
+          atLeast: false,
           unit: null,
           what: 'users',
           period: null,

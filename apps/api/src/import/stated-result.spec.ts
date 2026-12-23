@@ -60,7 +60,9 @@ describe('resultOf', () => {
       '2 bn',
       '5mm',
       'about 30',
-      '30+',
+      '30 +',
+      '30%+',
+      '30++',
       '30% faster',
       '5 to 10',
       '12,00',
@@ -184,6 +186,61 @@ describe('resultOf', () => {
     expect(byLine('Cut load time by 40min', '40 min')).toBe('40 min reduction in load time');
   });
 
+  it('places a count with a plus as "or more", with whatever unit it has', () => {
+    for (const [line, amount, what, wording] of [
+      ['Answering 100+ daily emails', '100+', 'daily emails', 'Answering 100+ daily emails'],
+      ['Answering 100+ emails', '100+ emails', '', 'Answering 100+ emails'],
+      ['Secured $1,000+ in grants', '$1,000+', 'in grants', 'Secured $1,000+ in grants'],
+      ['Held 90+% of calls', '90+%', 'of calls', 'Held 90+% of calls'],
+      ['Held 90%+ of calls', '90+%', 'of calls', 'Held 90+% of calls'],
+      ['Held 90+ percent of calls', '90+ percent', 'of calls', 'Held 90+% of calls'],
+    ] as const) {
+      expect(said(count(amount, what), line), line).toBe(wording);
+    }
+    expect(resultOf(count('100+'), 'Answering 100+ users')).toMatchObject({
+      value: 100,
+      atLeast: true,
+    });
+    expect(resultOf(count('100'), 'Answering 100 users')).toMatchObject({ atLeast: false });
+  });
+
+  it('takes "100+" and "100" for two numbers', () => {
+    expect(counted('Answering 100+ users', '100')).toBeNull();
+    expect(counted('Answering 100 + users', '100')).toBeNull();
+    expect(counted('Answering 100 users', '100+')).toBeNull();
+    expect(counted('Answering 100+5 users', '100')).toBeNull();
+    expect(counted('Answering 100+5 users', '100+')).toBeNull();
+    expect(counted('Held 90%+ of users', '90%')).toBeNull();
+    // the plus hides no unit
+    expect(counted('Held 90+% of users', '90+')).toBeNull();
+    expect(counted('Held 90+ users', '90+%')).toBeNull();
+    // each of the two is in one place of its own
+    expect(counted('Answering 100+ users for 100 days', '100+')).toBe('Answering 100+ users');
+    expect(counted('Answering 100+ users and 100+ more', '100+')).toBeNull();
+    const span = (line: string, period: string) => said(count('7', 'users', { period }), line);
+    expect(span('Served 7 users over 5+ years', 'over 5+ years')).not.toBeNull();
+    expect(span('Served 7 users over 5+ years', 'over 5 years')).toBeNull();
+    expect(span('Served 7 users over 5 years', 'over 5+ years')).toBeNull();
+    // a field that is not used repeats the value only with its plus
+    const line = 'Answering 100+ users';
+    expect(said(count('100+', 'users', { from: '100+' }), line)).not.toBeNull();
+    expect(said(count('100+', 'users', { from: '100' }), line)).toBeNull();
+  });
+
+  it('places no change or range with "or more"', () => {
+    for (const [line, amount] of [
+      ['Cut load time by 50%+', '50%+'],
+      ['Cut load time by 50%+', '50%'],
+      ['Cut load time by 50+%', '50+%'],
+      ['Cut load time by 50+%', '50%'],
+      ['Cut load time by 50 percent+', '50%'],
+    ] as const) {
+      expect(byLine(line, amount), `${line} ${amount}`).toBeNull();
+    }
+    expect(said(range('40+ min', '5 min'), 'Cut load time from 40+ min to 5 min')).toBeNull();
+    expect(said(range('40 min', '5 min'), 'Cut load time from 40+ min to 5 min')).toBeNull();
+  });
+
   it('places no change or range with a hedge before an amount', () => {
     for (const hedge of [
       'about',
@@ -286,6 +343,7 @@ describe('resultOf', () => {
       type: 'count',
       lead: 'for',
       value: 1200,
+      atLeast: false,
       unit: null,
       what: 'users',
       period: null,

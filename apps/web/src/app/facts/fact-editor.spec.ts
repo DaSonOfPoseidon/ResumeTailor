@@ -164,7 +164,14 @@ describe('FactEditor, an accomplishment', () => {
     expect(wordings()).toEqual(['serving 1,200% users']);
     await type('unit', '');
     expect(wordings()).toEqual(['serving 1,200 users']);
-    const count = { type: 'count', id: ID, lead: 'serving', value: 1200, what: 'users' };
+    const count = {
+      type: 'count',
+      id: ID,
+      lead: 'serving',
+      value: 1200,
+      atLeast: false,
+      what: 'users',
+    };
     expect((await submit()).metrics).toEqual([{ ...count, unit: null, period: null }]);
     await type('unit', 'USD');
     expect(wordings()).toEqual(['serving $1,200 users']);
@@ -184,6 +191,31 @@ describe('FactEditor, an accomplishment', () => {
         period: null,
       },
     ]);
+  });
+
+  it('marks a count as "or more", and keeps the mark', async () => {
+    const count: Metric = {
+      type: 'count',
+      id: ID,
+      lead: 'answering',
+      value: 100,
+      atLeast: true,
+      unit: null,
+      what: 'daily emails',
+      period: null,
+    };
+    const { field, choose, submit, wordings } = await edit(accomplishment({ metrics: [count] }));
+    expect(field('atLeast').checked).toBe(true);
+    expect(wordings()).toEqual(['answering 100+ daily emails']);
+    expect((await submit()).metrics).toEqual([count]);
+    field('atLeast').click();
+    expect((await submit()).metrics).toEqual([{ ...count, atLeast: false }]);
+    expect(wordings()).toEqual(['answering 100 daily emails']);
+    field('atLeast').click();
+    await choose('type', 'from_to');
+    expect(field('atLeast')).toBeUndefined();
+    await choose('type', 'count');
+    expect(field('atLeast').checked).toBe(true);
   });
 
   it('adds a result with nothing filled in, not even the direction, and removes one', async () => {

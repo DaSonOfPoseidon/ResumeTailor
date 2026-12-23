@@ -40,7 +40,17 @@ const PARTS = [
 ] as const;
 
 type ResultKey =
-  'direction' | 'subject' | 'by' | 'from' | 'to' | 'unit' | 'lead' | 'value' | 'what' | 'period';
+  | 'direction'
+  | 'subject'
+  | 'by'
+  | 'from'
+  | 'to'
+  | 'unit'
+  | 'lead'
+  | 'value'
+  | 'atLeast'
+  | 'what'
+  | 'period';
 // A result while it is edited: every field of every kind, as the user typed it. The id stays, and so does
 // what was typed for another kind.
 type ResultDraft = Record<ResultKey, string> & { id: string; type: Metric['type'] };
@@ -62,6 +72,7 @@ const RESULT_FIELDS: Record<Metric['type'], ResultField[]> = {
   count: [
     { key: 'lead', label: 'Words before the number', example: 'serving' },
     { key: 'value', label: 'Number' },
+    { key: 'atLeast', label: 'or more' },
     UNIT,
     { key: 'what', label: 'What was counted', example: 'users', wide: true },
     SPAN,
@@ -77,6 +88,7 @@ const EMPTY: Record<ResultKey, string> = {
   unit: '',
   lead: '',
   value: '',
+  atLeast: '',
   what: '',
   period: '',
 };
@@ -104,6 +116,7 @@ const check = (draft: ResultDraft) =>
     from: numberOf(draft.from),
     to: numberOf(draft.to),
     value: numberOf(draft.value),
+    atLeast: draft.atLeast === 'true',
     unit: orNull(draft.unit),
     period: orNull(draft.period),
   });
@@ -222,6 +235,15 @@ function problemOf(draft: ResultDraft, number: number): string | null {
               </label>
               @for (field of resultFields[result.type]; track field.key) {
                 <label [class.wide]="field.wide">
+                  @if (field.key === 'atLeast') {
+                    <input
+                      type="checkbox"
+                      name="atLeast"
+                      [checked]="result.atLeast === 'true'"
+                      (change)="type(i, 'atLeast', '' + more.checked)"
+                      #more
+                    />
+                  }
                   {{ field.label }}
                   @if (field.key === 'direction') {
                     <select
@@ -238,7 +260,7 @@ function problemOf(draft: ResultDraft, number: number): string | null {
                         </option>
                       }
                     </select>
-                  } @else {
+                  } @else if (field.key !== 'atLeast') {
                     <input
                       [name]="field.key"
                       [placeholder]="field.example ? 'such as ' + field.example : ''"

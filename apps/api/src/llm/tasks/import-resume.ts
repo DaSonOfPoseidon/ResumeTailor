@@ -115,7 +115,7 @@ Rules:
   - "change": something went up or down by an amount. Give "direction" ("increase" or "decrease"), "subject" (what was measured) and "amount".
   - "from_to": something went from one value to another. Give "subject", "from" and "to".
   - "count": how many of something. Give "amount" and "what" (what was counted, or what the number is of).
-  - "amount", "from" and "to" are copied as written, with their sign or unit, such as "35%", "$250,000", "50 minutes" or "2,400".
+  - "amount", "from" and "to" are copied as written, with their sign or unit, such as "35%", "$250,000", "50 minutes", "100+" or "2,400".
   - "period" is the time it took or covers, with its preposition, such as "in 6 months".
   - Every field that the type doesn't use is an empty string. Leave out a number that fits no type.
 - "skills" of an accomplishment holds only the tools and skills that its own text names. The top-level "skills" holds those the resume lists on its own, one each.

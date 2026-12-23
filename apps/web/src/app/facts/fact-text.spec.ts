@@ -66,6 +66,7 @@ describe('factText', () => {
         id,
         lead: 'serving',
         value: 1200,
+        atLeast: false,
         unit: null,
         what: 'users',
         period: 'in 6 months',
@@ -78,11 +79,25 @@ describe('factText', () => {
         id,
         lead: 'secured',
         value: 50_000,
+        atLeast: false,
         unit: '$',
         what: 'in grants',
         period: null,
       },
       'secured $50,000 in grants',
+    ],
+    [
+      {
+        type: 'count',
+        id,
+        lead: 'answering',
+        value: 100,
+        atLeast: true,
+        unit: null,
+        what: 'daily emails',
+        period: null,
+      },
+      'answering 100+ daily emails',
     ],
     [
       {

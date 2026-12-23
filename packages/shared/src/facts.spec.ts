@@ -32,6 +32,7 @@ const count = {
   id,
   lead: 'serving',
   value: 1200,
+  atLeast: false,
   unit: null,
   what: 'users',
   period: null,
@@ -167,6 +168,10 @@ describe('Metric', () => {
     expect(accepts({ ...change, subject: null })).toBe(false);
     expect(accepts({ ...change, direction: 'absolute' })).toBe(false);
     expect(accepts({ ...count, lead: '' })).toBe(false);
+    // whether it is "or more" is always said
+    expect(accepts({ ...count, atLeast: true })).toBe(true);
+    expect(accepts({ ...count, atLeast: undefined })).toBe(false);
+    expect(accepts({ ...count, atLeast: 'true' })).toBe(false);
     expect(accepts({ ...count, lead: 'x'.repeat(61) })).toBe(false);
     expect(accepts({ ...count, what: '' })).toBe(false);
   });
