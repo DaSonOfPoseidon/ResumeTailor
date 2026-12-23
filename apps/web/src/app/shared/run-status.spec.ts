@@ -78,6 +78,7 @@ describe('RunStatus', () => {
         kind: 'external_fallback_approval',
         fromModelConfigId: 'local-1',
         toModelConfigId: 'ext-1',
+        toModelConfigRevisionId: 'ext-1-rev-2',
         preview,
       },
     });
@@ -90,7 +91,7 @@ describe('RunStatus', () => {
     button('approve')!.click();
     await tick();
     const resume = http.expectOne('/api/runs/r/resume');
-    expect(resume.request.body).toEqual({ approveExternalModelConfigId: 'ext-1' });
+    expect(resume.request.body).toEqual({ approveExternalRevisionId: 'ext-1-rev-2' });
     resume.flush(null);
     await tick();
     await answer({ status: 'running' });
@@ -105,6 +106,7 @@ describe('RunStatus', () => {
         kind: 'external_fallback_approval',
         fromModelConfigId: 'local-1',
         toModelConfigId: 'ext-1',
+        toModelConfigRevisionId: 'ext-1-rev-2',
         preview: { prompt: 'text' },
       },
     });
@@ -122,6 +124,27 @@ describe('RunStatus', () => {
     await tick();
     expect(button('approve')!.disabled).toBe(false);
     expect(button('approve')!.textContent).toContain('Large (cloud)');
+  });
+
+  it('offers only to cancel a question from before approvals named a revision', async () => {
+    const { tick, answer, root, button, http } = open();
+    await answer({
+      status: 'awaiting_user',
+      awaiting: {
+        kind: 'external_fallback_approval',
+        fromModelConfigId: 'local-1',
+        toModelConfigId: 'ext-1',
+        preview: { prompt: 'text' },
+      },
+    });
+    expect(button('approve')).toBeNull();
+    expect(button('retry')).toBeNull();
+    expect(root.textContent).toContain('Cancel it and start again');
+    button('cancel')!.click();
+    await tick();
+    http.expectOne('/api/runs/r/cancel').flush(null);
+    await tick();
+    await answer({ status: 'cancelled' });
   });
 
   it.each([
