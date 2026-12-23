@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Metric, numbersIn, VERBS, wordingsOf } from '@resumetailor/shared';
+import { amountText, Metric, numbersIn, VERBS, wordingsOf } from '@resumetailor/shared';
 import type { StatedResult } from '../llm/tasks/import-resume.js';
 
 // Turns a result as a model stated it into one that a fact keeps. It is placed only where the accomplishment's
@@ -58,8 +58,15 @@ function amountOf(written: string) {
   if (digits === undefined || (sign && suffix)) {
     return null;
   }
+  const plain = digits.replaceAll(',', '');
+  const value = Number(plain);
+  // The amount is written back from its value, which may round it or drop a zero: the digits must stay those
+  // of the line
+  if (amountText(value, null).replaceAll(',', '') !== plain) {
+    return null;
+  }
   return {
-    value: Number(digits.replaceAll(',', '')),
+    value,
     atLeast: plus === '+',
     unit: sign || suffix.trim() || null,
     // a unit of time or size, which a count has none of

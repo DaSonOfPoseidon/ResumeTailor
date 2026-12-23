@@ -127,7 +127,8 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
       after a letter. With any other it is not placed, so none loses its partner ("Hosted meetups (for 40 users)").
     - An amount is an optional $, € or £, digits, an optional "+", then nothing, "%", "x" or a unit of time or size.
       The "+" may also follow "%" or "x" ("90%+").
-      Only a count may be "or more", and a count has no unit of time or size.
+      Only a count may be "or more", and a count has no unit of time or size. An amount whose digits the number
+      format would not write back as the line has them is not placed ("2.50", or more digits than a number holds).
     - After the last amount of a change or from-to, after a count's `<what>` and after the time span comes the end
       of the line, or one of the words "by", "in", "within", "for", "through", "using", "with", "while", "across",
       "after", "over" and "during", which may follow a `,` `;` or `)`. So no quantity of two parts, rate or "or

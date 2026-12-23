@@ -161,6 +161,38 @@ describe('resultOf', () => {
     }
   });
 
+  it('places no amount that a number would not write back with the digits of its line', () => {
+    for (const [line, result] of [
+      // more digits than a number holds
+      ['Reached 99.999999999999999% test coverage', count('99.999999999999999%', 'test coverage')],
+      ['Cut load time by 30.0000000000000001%', change('30.0000000000000001%')],
+      [
+        'Cut load time from 40.000000000000000001 min to 5 min',
+        range('40.000000000000000001 min', '5 min'),
+      ],
+      [
+        'Cut load time from 40 min to 4.9999999999999999999 min',
+        range('40 min', '4.9999999999999999999 min'),
+      ],
+      ['Served 1,234,567,890.12345678 users', count('1,234,567,890.12345678')],
+      // zeros that the number format leaves out
+      ['Cut load time by 2.50%', change('2.50%')],
+      ['Served 007 users', count('007')],
+    ] as const) {
+      expect(resultOf(result, line), line).toBeNull();
+    }
+    // commas are no digits
+    for (const [amount, written] of [
+      ['1200', '1,200'],
+      ['1,234.5', '1,234.5'],
+      ['0.0000001', '0.0000001'],
+    ] as const) {
+      expect(byLine(`Cut load time by ${amount}`, amount), amount).toBe(
+        `reduced load time by ${written}`,
+      );
+    }
+  });
+
   it('takes the direction of a change from its verb', () => {
     for (const [verbs, direction, other] of [
       ['Reduced Cut Lowered Reducing Cutting Lowering', 'decrease', 'increase'],
