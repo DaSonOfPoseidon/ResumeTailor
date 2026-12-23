@@ -99,7 +99,7 @@ describe('FactsPage', () => {
       '1 in use, 1 waiting for you',
     );
     expect(root.querySelector('h2')!.textContent).toBe('Example Works');
-    expect(root.textContent).toContain('Result: 30% reduction in page load time');
+    expect(root.textContent).toContain('Result: reduced page load time by 30%');
     expect(root.textContent).toContain('What you did: cut');
   });
 

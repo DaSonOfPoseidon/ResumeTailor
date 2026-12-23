@@ -20,10 +20,11 @@ const range = (from: string, to: string, fields: Partial<StatedResult> = {}) =>
 const count = (amount: string, what = 'users', fields: Partial<StatedResult> = {}) =>
   stated({ type: 'count', amount, what, ...fields });
 
-// the last wording of a result, which states all of its parts, or null when it isn't placed
+// a result in words, or null when it isn't placed: the first wording of a change, and the one without a verb
+// for the rest
 const said = (result: StatedResult, line: string) => {
   const metric = resultOf(result, line);
-  return metric && wordingsOf(metric).at(-1);
+  return metric && wordingsOf(metric).at(metric.type === 'change' ? 0 : -1);
 };
 const byLine = (line: string, amount: string) => said(change(amount), line);
 const counted = (line: string, amount: string, what = 'users') => said(count(amount, what), line);
@@ -70,27 +71,21 @@ describe('resultOf', () => {
     expect(resultOf(failed, 'Failed to cut load time from 40 min to 5 min')).toBeNull();
   });
 
-  it('places no change or range whose subject reaches into another clause', () => {
+  it('words a change or a range in the order of its line, so a second clause moves no number', () => {
     for (const subject of [
-      'load time and raised sales',
-      'load time while raising sales',
-      'load time, raising sales',
-      'load time. Raised sales',
-      'load time by half; sales',
-      'sales from load time',
-      'load time then raised sales',
+      'load time as sales grew',
+      'load time after raising sales',
+      'load time and errors',
     ]) {
-      expect(resultOf(change('30%', { subject }), `Cut ${subject} by 30%`), subject).toBeNull();
-      const ranged = range('40', '5', { subject });
-      expect(resultOf(ranged, `Cut ${subject} from 40 to 5`), subject).toBeNull();
-    }
-    // a hyphen, a point within a word or a word that only starts like these joins no clause
-    for (const subject of ['end-to-end Node.js build time', 'byte and-or android load']) {
-      const clean = subject.replace(' and-or', '');
-      expect(
-        resultOf(change('30%', { subject: clean }), `Cut ${clean} by 30%`),
-        clean,
-      ).not.toBeNull();
+      for (const [result, tail] of [
+        [change('30%', { subject }), 'by 30%'],
+        [range('40', '5', { subject }), 'from 40 to 5'],
+      ] as const) {
+        const metric = resultOf(result, `Cut ${subject} ${tail}`)!;
+        for (const wording of wordingsOf(metric)) {
+          expect(wording.endsWith(`${subject} ${tail}`), wording).toBe(true);
+        }
+      }
     }
   });
 
@@ -133,7 +128,7 @@ describe('resultOf', () => {
       ['2,400', '2,400'],
     ] as const) {
       expect(byLine(`Cut load time by ${amount}`, amount), amount).toBe(
-        `${written} reduction in load time`,
+        `reduced load time by ${written}`,
       );
     }
   });
@@ -350,6 +345,10 @@ describe('resultOf', () => {
       'Failed to cut load time from 40 min to 5 min',
       range('40 min', '5 min', { subject: 'Failed to cut load time' }),
     ],
+    // the second part of a quantity that has no number word in its first
+    ['Cut load time by an hour and 30 minutes', count('30', 'minutes')],
+    ['Cut load time by an hour or 30 minutes', count('30', 'minutes')],
+    ['Cut load time by an hour plus about 30 minutes', count('30', 'minutes')],
     // a hedge after a comma
     ['Cut load time by 30%, or so', change('30%')],
   ])('leaves out "%s", a review finding', (line, result) => {
@@ -475,7 +474,7 @@ describe('resultOf', () => {
 
   it('reads text with pattern characters as text, and long input in no time', () => {
     expect(said(change('30%', { subject: 'C++ (.*) time' }), 'Cut C++ (.*) time by 30%')).toBe(
-      '30% reduction in C++ (.*) time',
+      'reduced C++ (.*) time by 30%',
     );
     expect(said(change('30%', { subject: '.*' }), 'Cut load time by 30%')).toBeNull();
     // a reply may state a text of any length

@@ -95,7 +95,7 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
 
     | Kind    | Parts                            | Wordings, written by code                                                |
     | ------- | -------------------------------- | ------------------------------------------------------------------------ |
-    | change  | direction, subject, amount, unit | "reduced page load time by 30%", "30% reduction in page load time"       |
+    | change  | direction, subject, amount, unit | "reduced page load time by 30%", "cutting page load time by 30%"         |
     | from-to | subject, from, to, unit          | "cut build time from 40 min to 5 min", "build time from 40 min to 5 min" |
     | count   | lead-in, value, unit, what       | "serving 1,200 active users", "answering 100+ daily emails"              |
 
@@ -104,7 +104,7 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
 
     Code turns each result into a short, closed list of wordings (`packages/shared/src/wordings.ts`), with one
     number format (1,200, 2.5, 30%, $5,000) and a second form of each that ends with the time span. It makes
-    nothing plural.
+    nothing plural. A change is worded only with its verb first, so that no number moves to other words.
   - **Use** is `free` or `quote_only`. A line that is only quoted is used exactly as approved, or left out, and
     needs no parts. Only the user sets it: an import never does.
   - **Format rule:** a free accomplishment can't be approved without an action and a "what". It can always be
@@ -118,20 +118,22 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
       - change: `<verb> <subject> by <amount>`, and from-to: `<verb> <subject> from <amount> to <amount>`, both at
         the start of the line with a verb of the wordings' table. The verb gives the direction: a stated one that
         differs, or values that show the other one, are not placed. A from-to has the same unit on both sides as
-        written. The subject holds no clause punctuation, no verb of the table and none of "and", "while", "by" and
-        "from".
+        written.
       - count: `<lead-in> <amount> <what>`. The lead-in is the words before the number, back to the first that is
-        no article or hedge (a fixed list), and all of them plain words. No number stands before it in the line.
-        What stands before the lead-in isn't read, and is left to the verifier.
+        no article or hedge (a fixed list), and all of them plain words. That word is no "and", "or" or "plus". No
+        number stands before the lead-in in the line.
     - An amount is an optional $, € or £, digits, an optional "+", then nothing, "%", "x" or a unit of time or size.
       Only a count may be "or more", and a count has no unit of time or size.
     - After the last amount of a change or from-to, after a count's `<what>` and after the time span comes the end
       of the line, one of `,` `.` `;` `)` with no number or "or" next, or one of "by", "in", "within", "for",
       "through", "using", "with", "while", "across", "after", "over" and "during". So no quantity of two parts,
-      rate or "or more" is cut off. What follows such a word or mark isn't read, and is left to the verifier.
+      rate or "or more" is cut off.
     - The time span is kept only if the line states it word for word right after the result. A field that the kind
       doesn't use must be empty or only repeat a kept value (a from-to's direction may say what its values show).
     - An accomplishment's own dates that are not valid are left empty.
+    - **Left to the user's review and the verifier:** what follows an allowed word or mark ("by 30% for 10% of
+      users"), and what stands before a count's lead-in ("Never served 40 users" gives "served 40 users").
+      A line that no shape fits gets no result, and the user adds it by hand.
   - A number in the original line of a free fact that no result (its words included) or skill holds is noted on
     the page, beside the fact while it waits and in its editor. It doesn't block approval, because such a number
     can't reach a resume.

@@ -188,3 +188,6 @@ new class.
   scales and units to refuse, and every review found another. Where a wrong value is worse than none, accept only
   listed shapes, copy every piece from the source, and test near misses: what may follow and precede each shape. Found
   by the gate on the import of results (`apps/api/src/import/stated-result.ts`).
+- **A rewording that moves a number.** "Cut load time as sales grew by 30%" became "30% reduction in load time as
+  sales grew": a copied piece may hold a second clause, which code can't tell. Write only wordings that keep the order
+  of the source's words. Found by the gate on the import of results (`packages/shared/src/wordings.ts`).

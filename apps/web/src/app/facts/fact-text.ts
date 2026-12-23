@@ -23,10 +23,13 @@ export function periodText(period: Period | null): string {
   return `${start === null ? 'start not stated' : dateText(start)} to ${to}`;
 }
 
-// A result without a verb, such as "30% reduction in page load time": the last of its wordings, which
-// has the time span when there is one
+// A result in words, with its time span when there is one: the last of its wordings, which for a range is
+// without a verb. A change has none without, and the first verb stands for it.
 export function metricText(metric: Metric): string {
-  return wordingsOf(metric).at(-1)!;
+  const all = wordingsOf(metric);
+  // the second half of the wordings is the first again, with the time span
+  const first = metric.period === null ? 0 : all.length / 2;
+  return metric.type === 'change' ? all[first]! : all.at(-1)!;
 }
 
 type Accomplishment = Extract<FactPayload, { kind: 'accomplishment' }>;

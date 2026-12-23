@@ -29,8 +29,6 @@ const DIRECTION = new Map(
   ),
 );
 const VERB = `(?:${[...DIRECTION.keys()].join('|')})`;
-// what a subject holds when it reaches into another clause, as its wordings move it to their end
-const OTHER_CLAUSE = new RegExp(`[,;:.!?](?: |$)|(?:^| )(?:and|while|by|from|${VERB})(?: |$)`, 'i');
 // the fields that each kind keeps
 const USED: Record<Metric['type'], string[]> = {
   change: ['direction', 'subject', 'amount', 'period'],
@@ -88,7 +86,11 @@ function leadIn(head: string): string {
     filler = FILLER.exec(words.slice(Math.max(0, end - 3), end).join(' '));
   }
   const lead = end > 0 ? words.slice(end - 1) : [];
-  return lead.every((word) => /^\p{L}[\p{L}'’-]*$/u.test(word)) ? lead.join(' ') : '';
+  // a joining word says nothing either, and what it joins may be a quantity: "an hour and 30 minutes"
+  const [first = ''] = lead;
+  return !/^(and|or|plus)$/i.test(first) && lead.every((word) => /^\p{L}[\p{L}'’-]*$/u.test(word))
+    ? lead.join(' ')
+    : '';
 }
 
 // "<verb> <subject> " and the rest of a shape, at the start of the line: a word before the verb may turn it
@@ -97,9 +99,7 @@ function verbed(stated: StatedResult, line: string, rest: string) {
   const match = only(line, `^(${VERB}) ${piece(stated.subject)} ${rest}`);
   const [, verb = '', subject = '', ...amounts] = match ?? [];
   const direction = DIRECTION.get(verb.toLowerCase());
-  return match && direction && !OTHER_CLAUSE.test(subject)
-    ? { match, direction, subject, amounts: amounts.map(amountOf) }
-    : null;
+  return match && direction ? { match, direction, subject, amounts: amounts.map(amountOf) } : null;
 }
 
 // "<verb> <subject> by <amount>"

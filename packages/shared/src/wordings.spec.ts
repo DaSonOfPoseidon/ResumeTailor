@@ -63,7 +63,6 @@ describe('wordingsOf', () => {
       'reducing page load time by 30%',
       'cutting page load time by 30%',
       'lowering page load time by 30%',
-      '30% reduction in page load time',
     ]);
   });
 
@@ -75,7 +74,6 @@ describe('wordingsOf', () => {
       'increasing sales by 30',
       'raising sales by 30',
       'growing sales by 30',
-      '30 increase in sales',
     ]);
   });
 
@@ -149,9 +147,9 @@ describe('wordingsOf', () => {
     };
     expect(wordingsOf(count)).toEqual(['migrated 40 services', 'migrated 40 services in 6 months']);
     const all = wordingsOf({ ...change, period: 'within a year' });
-    expect(all).toHaveLength(14);
-    expect(all.slice(7)).toEqual(wordingsOf(change).map((wording) => `${wording} within a year`));
-    expect(new Set(all).size).toBe(14);
+    expect(all).toHaveLength(12);
+    expect(all.slice(6)).toEqual(wordingsOf(change).map((wording) => `${wording} within a year`));
+    expect(new Set(all).size).toBe(12);
   });
 });
 

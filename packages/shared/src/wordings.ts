@@ -58,12 +58,9 @@ function withoutPeriod(metric: Metric): string[] {
   }
   const { subject, unit } = metric;
   if (metric.type === 'change') {
+    // only with a verb first: a noun form would move the number behind the subject, which may hold a second clause
     const by = amountText(metric.by, unit);
-    const noun = metric.direction === 'decrease' ? 'reduction' : 'increase';
-    return [
-      ...VERBS[metric.direction].map((verb) => `${verb} ${subject} by ${by}`),
-      `${by} ${noun} in ${subject}`,
-    ];
+    return VERBS[metric.direction].map((verb) => `${verb} ${subject} by ${by}`);
   }
   const range = `${subject} from ${amountText(metric.from, unit)} to ${amountText(metric.to, unit)}`;
   const direction = metric.to < metric.from ? 'decrease' : 'increase';

@@ -605,10 +605,10 @@ describe('POST /api/import', () => {
     const runId = await start(await uploaded());
     expect((await settled(runId)).status).toBe('succeeded');
     const facts = await imported(runId);
-    expect(facts.map(({ metrics }) => metrics.map((m) => wordingsOf(m).at(-1)))).toEqual([
-      ['30% reduction in page load time'],
+    expect(facts.map(({ metrics }) => metrics.map((m) => wordingsOf(m)[0]))).toEqual([
+      ['reduced page load time by 30%'],
       ['Secured $50,000 in grants'],
-      ['report preparation from 45 minutes to 8 minutes'],
+      ['reduced report preparation from 45 minutes to 8 minutes'],
     ]);
     expect(facts.map((fact) => uncoveredNumbers(fact))).toEqual([[], [], []]);
   });

@@ -35,7 +35,7 @@ describe('factText', () => {
         'What it was: page load time',
         'How: by adding a Redis cache',
         'For whom or where: the checkout team',
-        'Result: 30% reduction in page load time',
+        'Result: reduced page load time by 30%',
         'Skills: Redis',
       ],
     });
@@ -109,7 +109,7 @@ describe('factText', () => {
         unit: 'USD',
         period: 'within a year',
       },
-      '$5,000 increase in sales within a year',
+      'increased sales by $5,000 within a year',
     ],
   ])('writes a result in words: %o', (metric, words) => {
     expect(metricText(metric)).toBe(words);
