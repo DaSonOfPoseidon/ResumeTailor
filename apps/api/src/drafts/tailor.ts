@@ -230,7 +230,7 @@ function filled(text: string, cited: readonly number[], labels: TailorSource['la
   return wordsOf(line).length === 0 || saysTwice(line) ? null : line;
 }
 
-// The line ends as the user's own line does, so that a resume doesn't mix the two ways
+// A worded line ends as the user's own line does, which is how a copied line ends
 function endedAs(line: string, own: string): string {
   return FULL_STOP.test(own.trimEnd()) && !/[.!?]$/.test(line)
     ? `${line.replace(/[,;:]$/, '')}.`
