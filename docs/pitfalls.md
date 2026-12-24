@@ -231,3 +231,7 @@ new class.
   "quintupled", and "hundred+" passed as one unknown word. Where words are formed by a rule, match the rule, and split
   at every mark, not only at those seen so far. Found by the gate on the code checks
   (`packages/shared/src/wordings.ts`).
+- **A copy that never takes in what came later.** A draft's entries were made once from the approved facts, and no
+  route added one or made the draft again, so a job approved afterwards could never appear in it. For what is copied
+  from a record at creation, say how a later addition, change and removal reach it. Found by the gate on the drafts
+  (`apps/api/src/drafts/draft.service.ts`).
