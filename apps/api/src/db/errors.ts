@@ -10,16 +10,11 @@ export function describeDatabaseError(error: unknown): string {
   return cause instanceof Error ? cause.name : 'unknown error';
 }
 
-// Runs `write` so that what it throws can be logged: a failed query is named without its values, which may
-// hold the text of a resume
-export async function withoutValues<T>(write: () => Promise<T>): Promise<T> {
-  try {
-    return await write();
-  } catch (error) {
-    if (error instanceof DrizzleQueryError) {
-      // eslint-disable-next-line preserve-caught-error -- the cause holds the values
-      throw new Error(`It could not be saved: ${describeDatabaseError(error)}`);
-    }
-    throw error;
-  }
-}
+// `write`, so that what it throws can be logged: a failed query is named without its values, which may hold
+// the text of a resume
+export const withoutValues = <T>(write: Promise<T>): Promise<T> =>
+  write.catch((error: unknown): never => {
+    throw error instanceof DrizzleQueryError
+      ? new Error(`It could not be saved: ${describeDatabaseError(error)}`)
+      : error;
+  });

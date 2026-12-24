@@ -81,7 +81,7 @@ export class DraftService {
 
   // A draft with the headings of the record and no text
   async create(applicationId: string): Promise<DraftResponse> {
-    await withoutValues(() =>
+    await withoutValues(
       this.db.transaction(async (tx) => {
         if (!(await this.insert(tx, applicationId))) {
           throw new ConflictException('This application already has a draft');
@@ -332,7 +332,7 @@ export class DraftService {
   // Runs `apply` with the draft locked, so changes of one draft come one after another. What it changed in
   // the document is saved, and counted by the draft's revision.
   private change<T>(draftId: string, apply: (tx: Tx, draft: Draft) => T | Promise<T>): Promise<T> {
-    return withoutValues(() =>
+    return withoutValues(
       this.db.transaction(async (tx) => {
         const [draft] = await tx
           .select()
