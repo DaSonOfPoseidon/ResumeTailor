@@ -119,6 +119,18 @@ describe('docker-compose.yml', () => {
   });
 });
 
+describe('the README', () => {
+  // a bare name means `latest`, which moves, and the README says how large the downloads are
+  it('pulls each local model by a tag', () => {
+    const models = [...read('README.md').matchAll(/ollama pull (\S+)/g)].map((match) => match[1]);
+
+    expect(models).toHaveLength(2);
+    for (const model of models) {
+      expect(model).toMatch(/^[\w.-]+:(?!latest$)[\w.-]+$/);
+    }
+  });
+});
+
 describe('the image', () => {
   it('leaves secrets, history and local builds out of the build context', () => {
     const ignored = read('.dockerignore').split('\n');

@@ -61,7 +61,7 @@ cloud models are switched off. `web` doesn't wait for it, so skip this part if y
    ```bash
    docker compose up -d --wait ollama
    docker compose exec ollama ollama pull qwen3.5:9b
-   docker compose exec ollama ollama pull gemma4
+   docker compose exec ollama ollama pull gemma4:e4b
    ```
 2. **Add the provider** in Settings: kind `ollama`, locality `local`, base URL `http://ollama:11434/api`, no key variable.
 3. **Add one model for each** of the two, and change these values in the form. Its defaults are meant for hosted models:
@@ -75,7 +75,7 @@ cloud models are switched off. `web` doesn't wait for it, so skip this part if y
    | Temperature       | 0                                                                 |
 
 4. **Choose the models for the tasks** in Settings: `qwen3.5:9b` for `import_resume`, `posting_analysis`,
-   `fit_assessment` and `tailor_entry`, and `gemma4` for `truth_check`.
+   `fit_assessment` and `tailor_entry`, and `gemma4:e4b` for `truth_check`.
 
 **It needs** up to 8 GB of memory while a model is loaded (the container's limit; one model at a time, and Ollama frees
 it after 5 idle minutes) and about 18 GB of disk: 5 GB for the image and 13 GB for the two models.
