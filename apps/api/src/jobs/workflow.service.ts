@@ -1,6 +1,7 @@
 import type { AwaitingUserReason } from '@resumetailor/shared';
 import { Logger } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import {
   fromDrizzle,
   type Job,
@@ -301,7 +302,12 @@ export class WorkflowService {
     let output: unknown;
     try {
       output = await definition.handler(ctx);
-    } catch (error) {
+    } catch (thrown) {
+      // drizzle puts the values of a failed query in its message, which may hold the text of a resume
+      const error =
+        thrown instanceof DrizzleQueryError
+          ? new Error(`A query failed: ${describeDatabaseError(thrown)}`)
+          : thrown;
       if (error instanceof AwaitingUserError) {
         await this.park(runId, step.id, attempt, error.reason);
       } else if (job.signal.aborted) {

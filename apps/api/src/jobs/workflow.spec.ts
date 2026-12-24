@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { asc, eq, sql } from 'drizzle-orm';
 import { Pool } from 'pg';
@@ -641,6 +642,27 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     expect(steps.map((step) => step.status)).toEqual(['done', 'failed', 'pending']);
     expect(steps[1]?.error).toMatchObject({ kind: 'transient' });
     expect(steps[1]?.error?.message).toContain('model \ufffdunreachable');
+  }, 90_000);
+
+  it('logs and keeps no values of a query that failed in a step', async () => {
+    const warnings = vi.spyOn(Logger.prototype, 'warn');
+    const name = register({
+      b: async ({ db }) => {
+        await db.execute(sql`SELECT ${'secret line'}::int`);
+      },
+    });
+    const { service, db } = await startEngine({ ...FAST, retryLimit: 0 });
+    const runId = await service.startRun(name, null);
+
+    await waitForRun(db, runId, 'failed');
+    const [, step] = await stepsOf(db, runId);
+    const logged = JSON.stringify(warnings.mock.calls);
+    warnings.mockRestore();
+    expect(logged).toContain(
+      `Step ${step!.id} failed: Error: A query failed: Postgres error 22P02`,
+    );
+    expect(logged).not.toContain('secret line');
+    expect(step?.error?.message).toBe('A query failed: Postgres error 22P02');
   }, 90_000);
 
   it('settles a call left open by the last attempt, and one left open when the run is cancelled', async () => {
