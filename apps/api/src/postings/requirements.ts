@@ -171,9 +171,16 @@ export function dedupeRequirements(
   skills: readonly SkillEntry[],
 ): PostingAnalysis {
   const canonical = termIndex(skills);
-  // a term that was cut may stand for another requirement with the same beginning, so it is merged with none
-  const keyOf = ({ id, kind, term, minYears }: Requirement) =>
-    term.endsWith('…') ? id : `${kind}\n${canonical(term)}\n${minYears ?? ''}`;
+  // A term that was cut may stand for another requirement with the same beginning, so it is merged only with
+  // one of the same quotes
+  const keyOf = ({ id, kind, term, minYears, sourceQuotes }: Requirement) => {
+    const key = `${kind}\n${canonical(term)}\n${minYears ?? ''}`;
+    if (!term.endsWith('…')) {
+      return key;
+    }
+    const quotes = [...new Set(sourceQuotes.map(comparable))].sort();
+    return quotes.length > 0 ? [key, ...quotes].join('\n') : id;
+  };
 
   let groups = analysis.groups.map((group) => {
     const own = new Map<string, Requirement>();

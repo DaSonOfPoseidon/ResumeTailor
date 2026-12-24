@@ -143,6 +143,33 @@ describe('dedupeRequirements', () => {
     }
   });
 
+  const cut = (quote: string, part: Partial<Requirement> = {}) =>
+    group('all_of', item('Operating the…', { sourceQuotes: [quote], ...part }));
+
+  it('merges a cut term that has the same quote', () => {
+    const merged = dedupeRequirements(
+      analysis(
+        cut('Operating the  services', { importance: 'preferred' }),
+        cut('operating the services'),
+      ),
+      skills,
+    );
+    expect(shape(merged)).toEqual([['Operating the…:required']]);
+  });
+
+  it('merges no cut term with another quote, or without one', () => {
+    const merged = dedupeRequirements(
+      analysis(
+        cut('Operating the services'),
+        cut('Operating the servers'),
+        group('any_of', item('Operating the…', { sourceQuotes: [] }), item('C#')),
+        group('any_of', item('Operating the…', { sourceQuotes: [] }), item('C#')),
+      ),
+      skills,
+    );
+    expect(merged.groups).toHaveLength(4);
+  });
+
   it('keeps other kinds and other years apart', () => {
     const years = (minYears: number, importance: 'required' | 'preferred') =>
       group('all_of', item('Go', { kind: 'years', minYears, importance }));

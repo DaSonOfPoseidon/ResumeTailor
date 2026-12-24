@@ -375,7 +375,7 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   - A term, a job title or a company that is only too long is cut at a word and ends in "…", and a quote that is
     too long is left out: one long item doesn't cost the whole reading.
   - Code also **removes duplicates**: items match on normalized term plus synonyms plus kind. The strongest
-    importance wins, and all source quotes are kept. A cut term matches none.
+    importance wins, and all source quotes are kept. A cut term matches only one with the same source quotes.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
   - A model doesn't know today's date, so an education with dates is shown to it, here and to the truth check,
