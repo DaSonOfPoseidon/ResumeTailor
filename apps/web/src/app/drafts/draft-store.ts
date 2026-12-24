@@ -108,6 +108,8 @@ export class DraftStore {
   private named = false;
   // counts the loads, so that what an earlier one brings changes nothing
   private loads = 0;
+  // and the reads of the facts, which a load is not alone in making
+  private factReads = 0;
   // the changes that are on their way, so that a second click sends none of them again
   private readonly sending = new Set<string>();
 
@@ -128,14 +130,10 @@ export class DraftStore {
     const turn = ++this.loads;
     const before = { tailor: this.tailorRun(), verify: this.verifyRun() };
     try {
-      const [status, facts] = await Promise.all([
-        this.api.status(this.applicationId),
-        this.factsApi.list(),
-      ]);
+      const [status] = await Promise.all([this.api.status(this.applicationId), this.readFacts()]);
       if (turn !== this.loads) {
         return;
       }
-      this.facts.set(facts);
       if (status.draftId) {
         await this.queue(() => this.readDraft());
       }
@@ -267,8 +265,9 @@ export class DraftStore {
         this.focus(typeof focus === 'string' ? focus : focus(this.draft()!));
       }
     } catch (error) {
-      // changed or removed somewhere else
-      if ([404, 409].includes(statusOf(error))) {
+      // refused: the draft, or the facts that the page offered, may have changed somewhere else
+      if ([404, 409, 422].includes(statusOf(error))) {
+        void this.readFacts().catch(() => undefined);
         await this.queue(() => this.readDraft()).catch(() => undefined);
       }
       this.error.set(errorText(error));
@@ -410,6 +409,14 @@ export class DraftStore {
 
   private set(unitId: string, typed: Typed): void {
     this.typed.update((all) => new Map(all).set(unitId, typed));
+  }
+
+  private async readFacts(): Promise<void> {
+    const turn = ++this.factReads;
+    const facts = await this.factsApi.list();
+    if (turn === this.factReads) {
+      this.facts.set(facts);
+    }
   }
 
   private async readDraft(): Promise<void> {

@@ -57,7 +57,8 @@ function headingPeriod(period: ResumeEntry['dates']): string {
         <p class="note">The lines can be edited again once the resume is written.</p>
       }
     }
-    @if (store.loaded() && !store.draft() && !store.writing()) {
+    <!-- after a load that failed, there may be a resume that the page has not read -->
+    @if (store.loaded() && !store.loadError() && !store.draft() && !store.writing()) {
       <app-tailor-start [applicationId]="applicationId()" (started)="store.tailorStarted($event)" />
     }
     @if (store.draft(); as draft) {

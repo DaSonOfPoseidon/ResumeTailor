@@ -872,6 +872,53 @@ describe('EditorPage', () => {
     },
   );
 
+  it('reads the facts again after a refused change, and keeps them over an older read', async () => {
+    const data = draft();
+    data.truth['u1'] = flagged('in Go');
+    const { http, answer, card, all, click, tick } = await open(data, facts(), {
+      ...STATUS,
+      verify: { id: 'v1', status: 'running' },
+    });
+    const offered = () => all('[data-test="backing"]', card('u1'));
+    // the run ends, which loads the page's state again
+    await answer('GET', 'runs/v1', { id: 'v1', status: 'succeeded', steps: [], awaiting: null });
+    const [older] = http.match('/api/facts');
+    await answer('GET', 'applications/a1/draft-status', STATUS);
+
+    await click('back-fact', card('u1'));
+    const without = facts();
+    without.facts = without.facts.filter(({ id }) => id !== 'alerts');
+    const message = 'Only an approved fact that is in use can clear a flag';
+    await answer('POST', 'drafts/d1/units/u1/clear-flag', { message }, 422);
+    await answer('GET', 'facts', without);
+    await answer('GET', 'applications/a1/draft', data);
+    older!.flush(facts());
+    await tick();
+    await answer('GET', 'applications/a1/draft', data);
+
+    expect(offered()).toHaveLength(1);
+  });
+
+  it('offers no new resume while the load after tailoring has failed', async () => {
+    const { root, answer, load, answerModels, tick } = await open(draft(), facts(), {
+      draftId: null,
+      tailor: { id: 't1', status: 'running' },
+      verify: null,
+    });
+    await answer('GET', 'runs/t1', { id: 't1', status: 'succeeded', steps: [], awaiting: null });
+    await answer('GET', 'applications/a1/draft-status', { message: 'down' }, 500);
+    await answer('GET', 'facts', facts());
+
+    expect(root.querySelector('[data-test="tailor"]')).toBeNull();
+
+    root.querySelector<HTMLButtonElement>('[role="alert"] + button')!.click();
+    await tick();
+    await load(STATUS, facts());
+    await answer('GET', 'applications/a1/draft', draft());
+    await answerModels();
+    expect(root.querySelectorAll('[data-test="unit"]')).toHaveLength(3);
+  });
+
   it('shows both texts of each suggestion, and asks before it replaces the line', async () => {
     const suggestion = (id: string, text: string) => ({
       id,
