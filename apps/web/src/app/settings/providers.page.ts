@@ -61,13 +61,11 @@ import { SettingsApi, type Locality, type Provider, type ProviderKind } from './
           <option value="external">external</option>
         </select>
       </label>
-      <label>
-        Base URL <input name="baseUrl" placeholder="http://host.docker.internal:11434" />
-      </label>
+      <label> Base URL <input name="baseUrl" placeholder="http://ollama:11434/api" /> </label>
       <p data-test="ollama-hint" class="note">
-        For Ollama, enter the host URL without a path, for example http://host.docker.internal:11434
-        (the app adds /api itself). For an OpenAI-compatible server include its path, usually /v1. A
-        local provider's host may not resolve to a public address.
+        For the Ollama that comes with the app, enter http://ollama:11434/api. For another Ollama
+        server, its host URL is enough (the app adds /api itself). For an OpenAI-compatible server
+        include its path, usually /v1. A local provider's host may not resolve to a public address.
       </p>
       <label>
         API key variable
