@@ -197,16 +197,21 @@ The label is assigned conservatively:
      can't be combined with other facts.
    - **Numbers are checked by their wordings.** Code never reads what a sentence means. It compares text, in this
      order:
-     - Every whole wording of the cited facts' results, and every skill or name of the record that holds a digit
-       ("S3", "Office 365"), is masked. A match doesn't count when the number goes on before or after it ("30%"
-       inside "130%", "1,200" before "k").
+     - These are masked, as whole occurrences, ignoring case and runs of blanks: every wording of the cited facts'
+       results; every name of a skill or of the record that the unit may use and that holds a number ("S3",
+       "Office 365"); and a compound of a number, a hyphen and words that stands in a cited fact ("four-person",
+       "5,000-seat"). A match doesn't count when the word or the number goes on before or after it ("30%" inside
+       "130%", "1,200" before "k").
      - Experience may be stated only at the very start of a unit, also after "With", "Over" or "<job title> with":
-       "N years of experience", optionally "with <one skill>", and then the end of the unit or a full stop. N may
-       not be more than the dates show.
-     - **Anything left that is a number is an error:** any word with a digit, years included, and a fixed list of
-       number words (two, dozen, hundred, thousand, half, doubled, tripled, percent and the like).
-   - **Left to the AI verifier and the user's approval, on purpose:** misleading text around a correct wording
-     ("helped a team that cut page load time by 30%"), and the word "one".
+       "N years of experience" (or months), optionally "with <one skill>" or "in <one skill>", and then the end of
+       the unit or a full stop. N may not be more than the dates show, for a skill those of the facts that name it.
+     - **Anything left that is a number is an error:** any word with a digit, years and dates included (they stand in
+       the entry heading), and a fixed list of number words (two, dozen, hundred, thousand, half, doubled, tripling,
+       thirds, decade, zero, percent and the like).
+   - **Left to the AI verifier and the user's approval, on purpose:** misleading words around a right wording
+     ("helped a team that cut page load time by 30%", "failed to cut load time by 30%", "... for some users") or
+     around a name that holds a number; which cited fact a compound came from; the word "one"; "a third", "a
+     quarter" and "a fifth"; and vague amounts ("many", "several").
    - Employer names, titles, degrees and certifications match the record exactly.
    - Every technology or skill term in the text (matched against the skill dictionary) is backed by a
      supporting revision's tags or text.

@@ -180,41 +180,29 @@ new class.
   entries are common abbreviations in the same text (`IT`, `SE` and `AE` as countries), so a skills line became an
   address. Test each kind of entry against the text that must not match, and keep only what the feature needs. Found by
   the gate on the contact block (`apps/api/src/import/contact-block.ts`).
-- **The claim counted as its own evidence.** A metric without a subject was matched by the fact's own text, and its
-  numbers became subject words, so any sentence that held the amount matched. Take out of a match everything that the
-  claim carries anyway: its numbers, units and words of change. Found by the gate on the code checks
-  (`apps/api/src/truth/code-checks.ts`).
-- **A name rule that takes in sentences.** "Office 365" was let through as a name by its two words, and so was the count
-  in "Managed 5". An exemption for names needs what only a name has; test it with a sentence that holds the same words.
-  Found by the gate on the amounts of a text (`apps/api/src/truth/numbers.ts`).
 - **An exemption granted unless a listed word forbids it.** A duration needed no metric unless one of some verbs stood
   before it, so "eliminated" and "trimmed" passed. Grant an exemption on what the text does show, not on the lack of a
-  word. Found by the gate on the amounts of a text (`apps/api/src/truth/numbers.ts`).
-- **A claim recognised in one wording only.** "since 2019" was held to a job that goes on, but "since early 2019" and
-  "2019 to present" were not, and "faster" passed where it meant the opposite. List the other ways to write a claim, and
-  test each. Found by the gate on the code checks (`apps/api/src/truth/code-checks.ts`).
-- **A future date treated as impossible.** Every period was cut at today, as experience is, so the expiry that a
-  certificate states was reported as not covered by it. Cap what counts time served, not what a fact states. Found by
-  the gate on the code checks (`apps/api/src/truth/code-checks.ts`).
+  word. Found by the gate on the amounts of a text, in a parser that is since gone.
 - **An exclusion with no word end.** A list meant for "double-check" also matched the start of "doubled downloads" and
   "digital sales", so real claims were never read. End each excluded word at a boundary, and keep a list to the form it
-  is for. Found by the gate on the code checks (`apps/api/src/truth/numbers.ts`).
+  is for. Found by the gate on the code checks, in a parser that is
+  since gone.
 - **More skipped than was judged.** After one number of a chunk with no spaces was taken for part of a name, the scan
   jumped to the chunk's end, so "p99:40%" lost its 40%. Skip only what was looked at. Found by the gate on the code
-  checks (`apps/api/src/truth/numbers.ts`).
+  checks, in a parser that is since gone.
 - **A rule for digits but not for number words.** Digits in an employer's or a certificate's name were left to the name
   check, but "Two Sigma" was still read as a count. Apply an exemption to every reader of the same value. Found by the
-  gate on the code checks (`apps/api/src/truth/numbers.ts`).
+  gate on the code checks, in a parser that is since gone.
 - **A word accepted but not used.** The words of a title and an employer were let into a length of experience as
   known ones, but the months of all the cited jobs still counted, so "8 years of experience as a Manager" passed. A word
   that narrows a claim must narrow its evidence, or the claim is not exempt. Found by the gate on the code checks
   (`apps/api/src/truth/code-checks.ts`).
 - **A plain object looked up by a word of the text.** `SCALES[word]` found `constructor` on the prototype, so
   "constructors" was read as a number. Look up words from input in a `Map` or with `Object.hasOwn`. Found by the gate on
-  the code checks (`apps/api/src/truth/numbers.ts`).
+  the code checks, in a parser that is since gone.
 - **A negative end of a slice.** For a number in the first word, `slice(0, -1)` made the last word of the text the word
   "before" it, so "365 users moved to Office." took 365 for part of "Office 365". Clamp a computed bound at 0. Found by
-  the gate on the code checks (`apps/api/src/truth/numbers.ts`).
+  the gate on the code checks, in a parser that is since gone.
 - **An exemption decided from one side.** A length of experience was exempted by the words after the number only, so
   "Mentored interns with 5 years of experience" passed on the user's months. A claim is read whole: who it is about
   stands before it. Found by the gate on the code checks (`apps/api/src/truth/code-checks.ts`).
