@@ -7,7 +7,7 @@ import {
   startOf,
 } from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
-import { comparable, listedTerms } from '../postings/requirements.js';
+import { comparable } from '../postings/requirements.js';
 import { backingSkill, monthNow, monthOf, monthsBackedBy, namingWork } from './experience.js';
 import { type SkillEntry, termIndex } from './terms.js';
 
@@ -97,18 +97,6 @@ export function settleItems(
       .map(({ revisionId }) => revisionId);
   };
 
-  // the terms that each quote of the posting lists, of those that it asks for as something to know
-  const quoted = new Map<string, Set<string>>();
-  for (const { kind, term, sourceQuotes } of analysis.groups.flatMap(({ items }) => items)) {
-    if (['years', 'skill', 'other'].includes(kind)) {
-      for (const quote of sourceQuotes.map(comparable)) {
-        quoted.set(quote, (quoted.get(quote) ?? new Set()).add(comparable(term)));
-      }
-    }
-  }
-  const listed = new Map(
-    [...quoted].map(([quote, terms]) => [quote, listedTerms(quote, [...terms])]),
-  );
   const known = new Set(skills.map((entry) => canonical(entry.canonical)));
   const claimed = new Set(
     facts
@@ -121,18 +109,11 @@ export function settleItems(
       )
       .map(canonical),
   );
-  // Years of a named tool are those of the work that names it: a skill of the dictionary, or a term of one word
-  // that the record names as a skill or the posting lists with others. For the rest, such as "software
-  // development", claimed or not, any work that the model cites counts.
-  const namesTool = ({ term, sourceQuotes }: Requirement) => {
-    const written = comparable(term);
-    return (
-      known.has(canonical(term)) ||
-      (!written.includes(' ') &&
-        (claimed.has(canonical(term)) ||
-          sourceQuotes.some((quote) => listed.get(comparable(quote))?.has(written))))
-    );
-  };
+  // Years of a named tool are those of the work that names it: a skill of the dictionary, or a skill of one word
+  // that the record names. For the rest, such as "software development", claimed or not, and for a tool that
+  // nobody knows, any work that the model cites counts.
+  const namesTool = ({ term }: Requirement) =>
+    known.has(canonical(term)) || (!comparable(term).includes(' ') && claimed.has(canonical(term)));
 
   // Years are counted from dated work, and nobody's word replaces that
   const countYears = (

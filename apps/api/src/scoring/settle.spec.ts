@@ -562,9 +562,11 @@ describe('years with a named tool', () => {
     ...part,
   });
   const list = (...terms: string[]) => terms.map((term) => asked(term, LIST));
-  // two terms that a quote offers, so that code takes them for tools
-  const either = (term: string) =>
-    ['Rust', term].map((name) => asked(name, `${term} or Rust`)).reverse();
+  const tools = ['Python', 'Java', 'JavaScript', 'C', 'C#', 'C++', 'Kotlin', 'R', 'UX'];
+  const dictionary = [
+    { canonical: 'Go', synonyms: ['Golang'] },
+    ...tools.map((canonical) => ({ canonical, synonyms: [] })),
+  ];
   // the first item, for which the model cites every fact and says that it is met
   const first = (
     items: Requirement[],
@@ -589,11 +591,11 @@ describe('years with a named tool', () => {
       ],
       answers,
       shown,
-      [{ canonical: 'Go', synonyms: ['Golang'] }],
+      dictionary,
       now,
     )[0]!;
 
-  it('counts nothing for a tool of a list that no fact names, whatever the model said', () => {
+  it('counts nothing for a known tool that no fact names, whatever the model said', () => {
     expect(first(list('C++', 'Python', 'C#'), [job, goWork])).toMatchObject({
       status: 'unknown',
       evidence: [],
@@ -636,7 +638,7 @@ describe('years with a named tool', () => {
     ['Python', 'Wrote (Python) and SQL tools'],
   ])('finds "%s" as a whole word of "%s"', (term, text) => {
     const named = work([], text);
-    expect(first(either(term), [job, named])).toMatchObject({
+    expect(first([asked(term, term)], [job, named])).toMatchObject({
       status: 'met',
       evidence: [named.revisionId],
     });
@@ -656,7 +658,7 @@ describe('years with a named tool', () => {
     ['C', 'Ported it to C.'],
     ['R', 'Led R&D for Robin R. Sample'],
   ])('does not find "%s" in "%s"', (term, text) => {
-    expect(first(either(term), [job, work([], text)])).toMatchObject({
+    expect(first([asked(term, term)], [job, work([], text)])).toMatchObject({
       status: 'unknown',
       evidence: [],
     });
@@ -664,51 +666,27 @@ describe('years with a named tool', () => {
 
   it('takes a skill of one letter from the list of the work only', () => {
     const named = work(['C']);
-    expect(first(either('C'), [job, named])).toMatchObject({
+    expect(first([asked('C', 'C')], [job, named])).toMatchObject({
       status: 'met',
       evidence: [named.revisionId],
     });
   });
 
   it.each([
-    ['a tool it is used with', '3 years of software development experience with Java', 'Java'],
-    ['another field', 'software development or data engineering', 'data engineering'],
-    ['a choice of tools after it', 'software development in Java or Kotlin', 'Java'],
-  ])('counts cited work as before for what is no tool, beside %s', (_, quote, other) => {
-    const items = [asked('software development', quote), asked(other, quote)];
+    ['software development', '1+ years of software development experience with Java'],
+    ['development', '1+ years of development and testing'],
+    ['software development experience', LIST],
+  ])('counts cited work for "%s", which is no known skill, in "%s"', (term, quote) => {
+    const items = [asked(term, quote), asked('testing', quote)];
     expect(first(items, [job, goWork])).toMatchObject({
       status: 'met',
       evidence: [job.revisionId, goWork.revisionId],
     });
   });
 
-  it('takes two words side by side for one phrase, and not for a list', () => {
-    const quote = '3 years of development Java';
-    const items = [asked('development', quote), asked('Java', quote)];
-    expect(first(items, [job, goWork])).toMatchObject({
-      status: 'met',
-      evidence: [job.revisionId, goWork.revisionId],
-    });
-  });
-
-  it.each([
-    'Java or Kotlin experience, 1+ years',
-    '1+ years of software work with Java and Kotlin',
-    '1+ years: C#, Java & Kotlin',
-    'at least a year of Kotlin and/or Java',
-    '1+ years of Java/Kotlin',
-    '1+ years of Java / Kotlin',
-  ])('counts nothing for a tool of the list in "%s" that no fact names', (quote) => {
-    const items = [asked('Java', quote), asked('Kotlin', quote)];
-    expect(first(items, [job, goWork])).toMatchObject({ status: 'unknown', evidence: [] });
-  });
-
-  it.each([
-    ['nothing else', []],
-    ['the same term again', [asked('Software development experience', LIST, { kind: 'skill' })]],
-    ['a degree', [asked('BSc', LIST, { kind: 'degree', minYears: null })]],
-  ])('counts cited work as before for what is no tool, beside %s', (_, others) => {
-    const items = [asked('software development experience', LIST), ...others];
+  // accepted: code can't tell a tool that nobody knows from any other words
+  it('counts cited work for a tool that nobody knows', () => {
+    const items = [asked('Temporal', '1+ years of Temporal or Java')];
     expect(first(items, [job, goWork])).toMatchObject({
       status: 'met',
       evidence: [job.revisionId, goWork.revisionId],

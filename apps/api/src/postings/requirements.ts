@@ -66,18 +66,6 @@ function offersChoice(quote: string, terms: readonly string[]): boolean {
   );
 }
 
-const JOINS = new Set(['and', 'or', 'and/or', '&', '/']);
-
-// The terms that a quote lists: those parted from the next one by commas, spaces and such a word or mark, with it
-export function listedTerms(quote: string, terms: readonly string[]): Set<string> {
-  const places = placeTerms(quote, terms);
-  return new Set(
-    places.flatMap(({ term, words, parted }, i) =>
-      parted && words.every((word) => JOINS.has(word)) ? [term, places[i + 1]!.term] : [],
-    ),
-  );
-}
-
 type Found = AnalyzedPosting['required'][number];
 
 // The groups of one list: what a quote of the posting offers as a choice is one of them. An item is also a

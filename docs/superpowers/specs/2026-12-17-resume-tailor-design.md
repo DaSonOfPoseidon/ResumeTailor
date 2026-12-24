@@ -389,11 +389,12 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   reported separately.
   - An accomplishment without dates of its own takes those of its job or its project. Only time in a job is
     professional.
-  - For a named tool (a skill of the dictionary, or a term of one word that the record names as a skill or that a
-    quote lists with others), only the accomplishments that name it count (in their skills, or in their text, where
-    one word is spelled as the posting or the dictionary does, several words may be in any case, and a name of one
-    or two letters is not read), over their own periods or else their job's. For the rest, such as "software
-    development", the work that the comparison cites counts too.
+  - For a named tool (a skill of the dictionary, or a term of one word that the record names as a skill), only the
+    accomplishments that name it count (in their skills, or in their text, where one word is spelled as the
+    posting or the dictionary does, several words may be in any case, and a name of one or two letters is not
+    read), over their own periods or else their job's. For the rest, such as "software development", the work that
+    the comparison cites counts too. So it does for a tool that neither the dictionary nor the record knows: that
+    is accepted, since code can't tell such a name from any other words.
   - Because these years are a lower bound, a shortfall gives `unknown` plus a gap question, not a confirmed
     deficiency.
   - An answer to that question is counted the same way. With too few dated years it gives `partial`, never
