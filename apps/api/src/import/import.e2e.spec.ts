@@ -82,6 +82,7 @@ const RESUME = {
   projects: [
     {
       name: 'Sample Tool',
+      period: { start: '2022', end: 'present' },
       accomplishments: [
         {
           text: 'Wrote a sample tool',
@@ -243,12 +244,21 @@ describe('POST /api/import', () => {
         ['employment', 'Example Works'],
         ['accomplishment', 'Example Works'],
         ['accomplishment', 'Sample Tool'],
+        ['project', 'Sample Tool'],
         ['education', 'Example College'],
         ['skill_claim', null],
       ]),
     );
     // "Go" and "go" are one skill
-    expect(facts).toHaveLength(6);
+    expect(facts).toHaveLength(7);
+    // a link rarely survives as text, so the user adds one
+    expect(facts.find(({ kind }) => kind === 'project')!.newest.payload).toEqual({
+      kind: 'project',
+      schemaVersion: 1,
+      name: 'Sample Tool',
+      period: { start: '2022', end: 'present' },
+      url: null,
+    });
     expect(
       facts.every(({ current, newest }) => current === null && newest.status === 'pending'),
     ).toBe(true);
@@ -441,6 +451,8 @@ describe('POST /api/import', () => {
       projects: [
         {
           name: '',
+          // without a name there is nothing to head, so the dates are not kept
+          period: { start: '2021', end: '' },
           accomplishments: [
             { text: 'Drew 3 logos', ...noParts, skills: [], period: none, results: [] },
           ],
@@ -466,6 +478,49 @@ describe('POST /api/import', () => {
     ]);
   });
 
+  it('makes a fact of each named project, with the dates that can be read', async () => {
+    await seedModel(pg.db, TASK);
+    const none = { start: '', end: '' };
+    const projects = [
+      // nothing is said about the work, and two projects may have one name
+      { name: 'Twin', period: { start: '2021-05', end: '' }, accomplishments: [] },
+      { name: 'Twin', period: { start: '2022', end: '2021' }, accomplishments: [] },
+      { name: 'Dated', period: { start: 'May 2023', end: '2024' }, accomplishments: [] },
+      { name: 'Plain', period: none, accomplishments: [] },
+      { name: '', period: { start: '2020', end: '' }, accomplishments: [] },
+    ];
+    const empty = Object.fromEntries(Object.keys(RESUME).map((key) => [key, []]));
+    local.doGenerate = async () => textReply(JSON.stringify({ ...empty, projects }));
+    const runId = await start(await uploaded());
+    expect((await settled(runId)).status).toBe('succeeded');
+
+    const { containers, facts } = await factsOf(runId);
+    const rows = facts.map(({ containerId, newest: { payload } }) => {
+      const home = containers.find(({ id }) => id === containerId);
+      return payload.kind === 'project'
+        ? [home?.kind, home?.name, payload.name, payload.period, payload.url]
+        : payload;
+    });
+    const dated = (name: string, start: string | null, end: string | null = null) => [
+      'project',
+      name,
+      name,
+      { start, end },
+      null,
+    ];
+    expect(rows).toHaveLength(4);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        dated('Twin', '2021-05'),
+        dated('Twin', null),
+        dated('Dated', null),
+        dated('Plain', null),
+      ]),
+    );
+    // each has a container of its own
+    expect(new Set(facts.map(({ containerId }) => containerId)).size).toBe(4);
+  });
+
   const imported = async (runId: string) =>
     (await factsOf(runId)).facts.flatMap(({ newest: { payload } }) =>
       payload.kind === 'accomplishment' ? [payload] : [],
@@ -473,7 +528,7 @@ describe('POST /api/import', () => {
   const onlyProject = (...accomplishments: object[]) =>
     JSON.stringify({
       ...Object.fromEntries(Object.keys(RESUME).map((key) => [key, []])),
-      projects: [{ name: 'Parts', accomplishments }],
+      projects: [{ name: 'Parts', period: { start: '', end: '' }, accomplishments }],
     });
   const work = (text: string, fields: object = {}) => ({
     text,
@@ -650,7 +705,7 @@ describe('POST /api/import', () => {
     const runId = await start(await uploaded());
     expect((await settled(runId)).status).toBe('succeeded');
     expect(calls).toBe(2);
-    expect((await factsOf(runId)).facts).toHaveLength(6);
+    expect((await factsOf(runId)).facts).toHaveLength(7);
   });
 
   it('asks the model again when a result has no kind of the three', async () => {
@@ -678,6 +733,7 @@ describe('POST /api/import', () => {
       projects: [
         {
           name: 'P',
+          period: { start: '', end: '' },
           accomplishments: [
             { text, ...noParts, skills: [], period: { start: '', end: '' }, results: [] },
           ],
