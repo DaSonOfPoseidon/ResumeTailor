@@ -109,27 +109,28 @@ export function settleItems(
   const listed = new Map(
     [...quoted].map(([quote, terms]) => [quote, listedTerms(quote, [...terms])]),
   );
-  const known = new Set(
-    [
-      ...skills.map((entry) => entry.canonical),
-      ...facts.flatMap(({ payload }) =>
+  const known = new Set(skills.map((entry) => canonical(entry.canonical)));
+  const claimed = new Set(
+    facts
+      .flatMap(({ payload }) =>
         payload.kind === 'skill_claim'
           ? [payload.skill]
           : payload.kind === 'accomplishment'
             ? payload.skills
             : [],
-      ),
-    ].map(canonical),
+      )
+      .map(canonical),
   );
-  // Years of a named tool are those of the work that names it: a skill that is known, or a term of one word
-  // that the posting lists with others. For the rest, such as "software development", any work that the model
-  // cites counts.
+  // Years of a named tool are those of the work that names it: a skill of the dictionary, or a term of one word
+  // that the record names as a skill or the posting lists with others. For the rest, such as "software
+  // development", claimed or not, any work that the model cites counts.
   const namesTool = ({ term, sourceQuotes }: Requirement) => {
     const written = comparable(term);
     return (
       known.has(canonical(term)) ||
       (!written.includes(' ') &&
-        sourceQuotes.some((quote) => listed.get(comparable(quote))?.has(written)))
+        (claimed.has(canonical(term)) ||
+          sourceQuotes.some((quote) => listed.get(comparable(quote))?.has(written))))
     );
   };
 

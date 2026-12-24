@@ -715,6 +715,21 @@ describe('years with a named tool', () => {
     });
   });
 
+  // a skill that the user claims is no tool for that: its years are those of the work, as before
+  it.each(['Software development', 'Project management'])(
+    'counts cited work as before for "%s", though it is claimed as a skill',
+    (term) => {
+      const claim = fact({ kind: 'skill_claim', skill: term, detail: null });
+      expect(first([asked(term, `1+ years of ${term}`)], [job, goWork, claim]).status).toBe('met');
+    },
+  );
+
+  it('counts nothing for a claimed tool of one word that no work names', () => {
+    const claim = fact({ kind: 'skill_claim', skill: 'Temporal', detail: null });
+    const items = [asked('Temporal', '1+ years of Temporal')];
+    expect(first(items, [job, goWork, claim])).toMatchObject({ status: 'unknown', evidence: [] });
+  });
+
   it('counts the fact that the user answered with, which may not name it', () => {
     const items = list('C++', 'Python');
     const answer = { itemId: items[0]!.id, answer: 'met' as const, factId: job.factId };
