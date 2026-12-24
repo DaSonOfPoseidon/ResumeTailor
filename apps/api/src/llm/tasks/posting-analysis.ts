@@ -39,7 +39,7 @@ export type AnalyzedPosting = z.infer<typeof schema>;
 // Finds what a posting asks of an applicant. Code checks every quote afterwards.
 export const postingAnalysisTask = defineTask<{ text: string }, typeof schema>({
   name: 'posting_analysis',
-  promptVersion: 1,
+  promptVersion: 2,
   schemaVersion: 1,
   schema,
   system: `You find what a job posting asks of an applicant. Report only what the posting says. Add nothing that is usual for such a job.
@@ -55,7 +55,14 @@ Rules:
 - "importance" is "preferred" only if the posting says that it is optional, such as "nice to have", "a plus" or "preferred". Otherwise it is "required".
 - "hard" is true only if the posting says that applicants without it are not considered, or if the law asks for it.
 - "sourceQuotes" holds the words of the posting that ask for it, copied exactly, as short as possible. Without such a quote, leave the requirement out.
+- Go through the whole posting to its end. A list of what is preferred, desired or a plus counts as much as the required one: report each of its points too, with "importance" set to "preferred".
 - Leave out duties, benefits, descriptions of the company and statements about equal opportunity.
-- Give at most ${MAX_GROUPS} groups, ${MAX_GROUP_ITEMS} items in a group and ${MAX_SOURCE_QUOTES} quotes for an item. If there is more, keep what the posting stresses most.`,
+- Give at most ${MAX_GROUPS} groups, ${MAX_GROUP_ITEMS} items in a group and ${MAX_SOURCE_QUOTES} quotes for an item. If there is more, keep what the posting stresses most.
+
+An example. The posting "Required: - 3 years of experience in Java or Kotlin - Terraform. Desired: - Kafka or RabbitMQ - Public speaking" gives four groups:
+{"mode":"any_of","items":[{"term":"Java","kind":"years","minYears":3,"importance":"required","hard":false,"sourceQuotes":["3 years of experience in Java or Kotlin"]},{"term":"Kotlin","kind":"years","minYears":3,"importance":"required","hard":false,"sourceQuotes":["3 years of experience in Java or Kotlin"]}]}
+{"mode":"all_of","items":[{"term":"Terraform","kind":"skill","minYears":0,"importance":"required","hard":false,"sourceQuotes":["Terraform"]}]}
+{"mode":"any_of","items":[{"term":"Kafka","kind":"skill","minYears":0,"importance":"preferred","hard":false,"sourceQuotes":["Kafka or RabbitMQ"]},{"term":"RabbitMQ","kind":"skill","minYears":0,"importance":"preferred","hard":false,"sourceQuotes":["Kafka or RabbitMQ"]}]}
+{"mode":"all_of","items":[{"term":"Public speaking","kind":"skill","minYears":0,"importance":"preferred","hard":false,"sourceQuotes":["Public speaking"]}]}`,
   buildPrompt: ({ text }) => block('posting', text),
 });

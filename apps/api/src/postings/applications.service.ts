@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   BadRequestException,
@@ -39,44 +38,18 @@ import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
 import { LlmService } from '../llm/llm.module.js';
 import { hasAnswer } from '../llm/run-task.js';
-import { orNull } from '../llm/tasks/fields.js';
 import { type AssessedFit, fitAssessmentTask, type FitInput } from '../llm/tasks/fit-assessment.js';
-import { type AnalyzedPosting, postingAnalysisTask } from '../llm/tasks/posting-analysis.js';
+import { postingAnalysisTask } from '../llm/tasks/posting-analysis.js';
 import { compareScores, scoreApplication } from '../scoring/score.js';
 import { type Answer, canShow, settleItems } from '../scoring/settle.js';
 import { normalizePosting } from './normalize.js';
-import { checkQuotes, dedupeRequirements } from './requirements.js';
+import { readAnalysis } from './requirements.js';
 
 const WORKFLOW = 'analyze';
 const OPEN = ['queued', 'running', 'awaiting_user'] as const;
 // about 12,000 tokens; the longest postings have a third of it
 const MAX_TEXT_CHARS = 50_000;
 const Items = z.array(ItemAssessment);
-
-// Years are counted from dated work, so they belong to experience and to no degree or permit
-function yearsOf({ kind, minYears }: Pick<Requirement, 'kind'> & { minYears: number }) {
-  return minYears > 0 && ['years', 'skill', 'other'].includes(kind)
-    ? { kind: 'years' as const, minYears }
-    : // without a number there is nothing to count, so it is judged like a skill
-      { kind: kind === 'years' ? ('skill' as const) : kind, minYears: null };
-}
-
-const withIds = ({ title, company, groups }: AnalyzedPosting): PostingAnalysis => ({
-  title: orNull(title),
-  company: orNull(company),
-  groups: groups
-    .filter(({ items }) => items.length > 0)
-    .map((group) => ({
-      ...group,
-      id: randomUUID(),
-      items: group.items.map((item) => ({
-        ...item,
-        ...yearsOf(item),
-        id: randomUUID(),
-      })),
-    })),
-  dropped: [],
-});
 
 const answersOf = (
   questions: readonly Pick<typeof gapQuestion.$inferSelect, 'itemId' | 'answer' | 'factId'>[],
@@ -396,8 +369,7 @@ export class ApplicationsService implements OnModuleInit {
         bypassCache: row!.analysis !== null && !(await hasAnswer(this.db, ctx.stepId)),
       },
     );
-    const checked = checkQuotes(withIds(output), row!.text);
-    return dedupeRequirements(checked, await this.db.select().from(skill));
+    return readAnalysis(output, row!.text, await this.db.select().from(skill));
   }
 
   private async compareFacts(ctx: StepContext): Promise<ItemAssessment[]> {

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PostingAnalysis, Requirement, RequirementGroup } from '@resumetailor/shared';
-import { checkQuotes, dedupeRequirements } from './requirements.js';
+import { scoreApplication } from '../scoring/score.js';
+import { checkQuotes, dedupeRequirements, readAnalysis, splitGroups } from './requirements.js';
 
 const item = (term: string, part: Partial<Requirement> = {}): Requirement => ({
   id: randomUUID(),
@@ -151,5 +152,90 @@ describe('dedupeRequirements', () => {
       skills,
     );
     expect(merged.groups).toHaveLength(3);
+  });
+});
+
+describe('splitGroups', () => {
+  const quoting = (term: string, ...sourceQuotes: string[]) => item(term, { sourceQuotes });
+
+  it('splits an "all_of" group into the items that share a quote', () => {
+    const together = group(
+      'all_of',
+      quoting('Docker', 'Docker and monitoring'),
+      quoting('Terraform', 'Terraform'),
+      quoting('monitoring', 'docker  AND monitoring'),
+      quoting('SQL', 'SQL'),
+    );
+    const split = splitGroups(analysis(together));
+
+    expect(shape(split)).toEqual([
+      ['Docker:required', 'monitoring:required'],
+      ['Terraform:required'],
+      ['SQL:required'],
+    ]);
+    expect(split.groups.map(({ mode }) => mode)).toEqual(['all_of', 'all_of', 'all_of']);
+    expect(split.groups[0]!.id).toBe(together.id);
+    expect(new Set(split.groups.map(({ id }) => id)).size).toBe(3);
+  });
+
+  it('keeps together what a chain of quotes ties', () => {
+    const split = splitGroups(
+      analysis(group('all_of', quoting('A', 'x'), quoting('B', 'y'), quoting('C', 'x', 'y'))),
+    );
+    expect(shape(split)).toEqual([['A:required', 'B:required', 'C:required']]);
+  });
+
+  it('leaves a choice as it is, also one whose sides share no quote', () => {
+    const choice = group('any_of', quoting('Kafka', 'Kafka'), quoting('RabbitMQ', 'RabbitMQ'));
+    expect(splitGroups(analysis(choice))).toEqual(analysis(choice));
+  });
+
+  it('scores each requirement of a lumped group on its own', () => {
+    const items = [
+      quoting('Go', 'Go'),
+      quoting('SQL', 'SQL'),
+      item('Rust', { importance: 'preferred' }),
+    ];
+    const lumped = analysis(group('all_of', ...items));
+    const met = items.slice(0, 2).map(({ id }) => ({ itemId: id, status: 'met' as const }));
+    const weights = { required: 3, preferred: 1, partial: 0.5, threshold: 50 };
+
+    expect(scoreApplication(lumped, met, weights)).toMatchObject({ fit: null, unknownCount: 1 });
+    expect(scoreApplication(splitGroups(lumped), met, weights)).toMatchObject({
+      fit: 100,
+      completeness: 85.7,
+      unknownCount: 1,
+    });
+  });
+});
+
+describe('readAnalysis', () => {
+  const found = (term: string) => ({
+    kind: 'skill' as const,
+    term,
+    importance: 'required' as const,
+    hard: false,
+    minYears: 0,
+    sourceQuotes: [term],
+  });
+
+  it('checks, splits and merges what the model returned', () => {
+    const read = readAnalysis(
+      {
+        title: '',
+        company: 'Example Works',
+        groups: [
+          { mode: 'all_of', items: [found('JavaScript'), found('SQL'), found('Cobol')] },
+          { mode: 'all_of', items: [found('JS')] },
+        ],
+      },
+      'We ask for JavaScript (JS) and SQL',
+      skills,
+    );
+
+    expect(read).toMatchObject({ title: null, company: 'Example Works' });
+    expect(shape(read)).toEqual([['JavaScript:required'], ['SQL:required']]);
+    expect(read.groups[0]!.items[0]!.sourceQuotes).toEqual(['JavaScript', 'JS']);
+    expect(read.dropped).toEqual([{ term: 'Cobol', quotes: ['Cobol'] }]);
   });
 });
