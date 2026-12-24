@@ -1,6 +1,8 @@
 // What a model writes for a draft, and what code writes itself. The model picks the facts of one job or
 // project and words them, with a label where a result belongs. Code puts the results in and checks every
 // line, and where one does not pass, the user's own line takes its place, so that a draft is always usable.
+// A repeated phrase is a flaw of style, not a false claim. The guards against it catch the forms that the local
+// models produce, exactly; anything subtler is left to the user, who sees and approves each line, on purpose.
 import {
   type Metric,
   type PostingAnalysis,
@@ -160,8 +162,8 @@ const originalLines = ({ facts, max }: Pick<TailorEntry, 'facts' | 'max'>) =>
   facts.slice(0, max).map(original);
 
 const LABEL = /(\{M\d+[a-z]\})/;
-// the words of a label start with a verb, which these can't stand before: "by reduced"
-const BEFORE_NO_VERB = /(?<![\p{L}\p{N}])(?:by|from|to)$/iu;
+// these can't stand before a past verb, as in "by reduced". "by reducing" is good English.
+const BEFORE_NO_PAST = /(?<![\p{L}\p{N}])(?:by|from|to)$/iu;
 
 // The words of a text, case and punctuation aside
 const wordsOf = (text: string) =>
@@ -185,9 +187,9 @@ function saysTwice(line: string): boolean {
   return new Set(runs).size < runs.length;
 }
 
-// The text with each label replaced by its words, or null when a label is not one of a cited fact or stands
-// after "by", "from" or "to", a result is stated twice or said in the model's own words too, words are written
-// twice or a brace is left over
+// The text with each label replaced by its words, or null when a label is not one of a cited fact or puts a
+// past verb after "by", "from" or "to", a result is stated twice or said in the model's own words too, words
+// are written twice or a brace is left over
 function filled(text: string, cited: readonly number[], labels: TailorSource['labels']) {
   const stated = new Set<string>();
   // the labels are the parts between the others, which the model typed itself
@@ -200,7 +202,8 @@ function filled(text: string, cited: readonly number[], labels: TailorSource['la
     const label = part.slice(1, -1);
     const found = Object.hasOwn(labels, label) ? labels[label] : undefined;
     const result = label.slice(0, -1);
-    const misplaced = BEFORE_NO_VERB.test(split[i - 1]!.trimEnd());
+    // the label with "a" holds the past verb, or the one form of a count
+    const misplaced = label.endsWith('a') && BEFORE_NO_PAST.test(split[i - 1]!.trimEnd());
     if (!found || !cited.includes(found.fact) || stated.has(result) || misplaced) {
       return null;
     }
@@ -227,19 +230,15 @@ function filled(text: string, cited: readonly number[], labels: TailorSource['la
 
 type Checked = { facts: ApprovedFact[]; skills: SkillEntry[]; now: Date };
 
-// The lines of an entry, from what the model replied. `facts` are those in use now, which may be other ones
-// than the prompt was built from.
+// The lines of an entry, from what the model replied. `entry` holds the facts that stand under it now, and
+// `facts` all those in use now: both may be other ones than the prompt was built from.
 export function linesFrom(
   reply: TailorReply['lines'],
   source: TailorSource,
   entry: Pick<TailorEntry, 'containerId' | 'max' | 'facts'>,
   { facts, skills, now }: Checked,
 ): NewUnit[] {
-  const inUse = new Map(
-    usable(facts, now)
-      .filter(({ containerId }) => containerId === entry.containerId)
-      .map((fact) => [fact.revisionId, fact]),
-  );
+  const inUse = new Map(entry.facts.map((fact) => [fact.revisionId, fact]));
   const at = (ref: string) => {
     const index = /^F[1-9]\d*$/.test(ref) ? Number(ref.slice(1)) - 1 : -1;
     const fact = inUse.get(source.facts[index] ?? '');

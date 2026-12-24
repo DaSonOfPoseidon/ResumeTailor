@@ -282,8 +282,14 @@ describe('the lines made of a reply', () => {
   const dictionary = [{ canonical: 'Kubernetes', synonyms: [] }];
   const lines = (
     reply: { facts: string[]; text: string }[],
-    { max = entry.max, now = facts } = {},
-  ) => linesFrom(reply, source, { ...entry, max }, { facts: now, skills: dictionary, now: NOW });
+    { max = entry.max, now = facts, own = entry.facts } = {},
+  ) =>
+    linesFrom(
+      reply,
+      source,
+      { ...entry, max, facts: own },
+      { facts: now, skills: dictionary, now: NOW },
+    );
 
   it('puts the wordings in, starts with a capital letter and ends without a full stop', () => {
     expect(
@@ -334,9 +340,9 @@ describe('the lines made of a reply', () => {
     ['no text', ['F1'], ' '],
     ['more text than a unit holds', ['F1'], 'Rewrote '.repeat(200)],
     ['a quote-only fact merged into it', ['F1', 'F3'], 'Rewrote queries and received an award'],
-    ['a result right after "by"', ['F1'], 'Rewrote the billing queries by {M1a}'],
-    ['a result right after "From"', ['F1'], 'From {M1b} to faster queries'],
-    ['a result right after "to"', ['F1'], 'Rewrote queries to  {M1a}'],
+    ['a past verb right after "by"', ['F1'], 'Rewrote the billing queries by {M1a}'],
+    ['a past verb right after "From"', ['F1'], 'From {M1a} to faster queries'],
+    ['a past verb right after "to"', ['F1'], 'Rewrote queries to  {M1a}'],
     ['the words of a result written twice', ['F1'], '{M1a}, Reduced page load time by 40%'],
   ])('falls back to the original line after %s', (_, cited, text) => {
     const other = job(randomUUID(), 'Intern', '2015', '2015', 'Northwind Labs');
@@ -348,6 +354,19 @@ describe('the lines made of a reply', () => {
         supportingFactRevisionIds: [queries.revisionId],
         origin: 'fallback',
       },
+    ]);
+  });
+
+  it.each([
+    ['by', 'Rewrote queries, by {M1b}'],
+    ['from', 'Moved from {M1b} with guesses to measured work'],
+    ['to', 'Rewrote queries, leading to {M1b}'],
+  ])('keeps an "-ing" verb right after "%s"', (word, text) => {
+    expect(lines([{ facts: ['F1'], text }])).toEqual([
+      expect.objectContaining({
+        text: text.replace('{M1b}', 'reducing page load time by 40%'),
+        origin: 'worded',
+      }),
     ]);
   });
 
@@ -486,8 +505,9 @@ describe('the lines made of a reply', () => {
   });
 
   it('uses no fact that changed or went since the prompt was built', () => {
-    const revised = { ...queries, revisionId: randomUUID() };
-    const now = [head, revised, tool, award];
+    const revised = { ...queries, revisionId: randomUUID() } as TailorEntry['facts'][number];
+    const own = [revised, tool, award] as TailorEntry['facts'];
+    const now = [head, ...own];
 
     expect(
       lines(
@@ -496,7 +516,7 @@ describe('the lines made of a reply', () => {
           { facts: ['F1', 'F2'], text: 'Wrote queries and a tool' },
           { facts: ['F4'], text: 'Hosted meetups' },
         ],
-        { now },
+        { now, own },
       ).map((u) => [u.text, u.supportingFactRevisionIds]),
     ).toEqual([['Wrote a sample tool', [tool.revisionId]]]);
   });
@@ -527,6 +547,37 @@ describe('the skills', () => {
 });
 
 describe('the text of a whole draft', () => {
+  it('writes the work that went to a newer title since the prompt there, and only there', () => {
+    const works = randomUUID();
+    const junior = job(works, 'Junior Engineer', '2016', 'present');
+    const wrote = did(works, 'Wrote one');
+    // dated before the newer title, so it stays with the older one
+    const early = did(works, 'Wrote two', { period: { start: '2017', end: '2017' } });
+    const entry = tailorEntries([junior, wrote, early], [], NOW)[0]!;
+    const { source } = tailorInput(analysis('Go'), entry);
+    const replies = new Map([
+      [junior.factId, { source, lines: [{ facts: ['F1'], text: 'Wrote a first tool' }] }],
+    ]);
+    // approved after the model was asked about the older title
+    const senior = job(works, 'Senior Engineer', '2024', 'present');
+    const facts = [junior, senior, wrote, early];
+    const contact = { name: 'Alex Example', emails: [], phones: [], addressLines: [], urls: [] };
+    const document = newDocument(contact, facts);
+
+    const written = tailoredText(document, {
+      analysis: analysis('Go'),
+      facts,
+      skills: [],
+      replies,
+      now: NOW,
+    });
+
+    expect([...written].slice(0, 2).map(([id, units]) => [id, texts(units)])).toEqual([
+      [senior.factId, ['Wrote one']],
+      [junior.factId, ['Wrote two']],
+    ]);
+  });
+
   it('has lines for jobs and projects and the skills, and leaves education alone', () => {
     const [works, side, school] = [randomUUID(), randomUUID(), randomUUID()];
     const heads = [
