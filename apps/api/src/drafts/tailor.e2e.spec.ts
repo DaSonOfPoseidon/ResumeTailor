@@ -223,6 +223,7 @@ async function record() {
   const billing = await approved(
     works,
     did(BILLING, {
+      object: 'the billing store',
       skills: ['Go'],
       metrics: [
         {

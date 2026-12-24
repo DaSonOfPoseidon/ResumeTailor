@@ -92,12 +92,13 @@ export type TailorSource = {
   labels: Record<string, { fact: number; words: string }>;
 };
 
-// The past verb, the "-ing" verb and the plain form of a result, as far as it has them, out of all its
-// wordings: the verbs of each form come three together
+// The past verb and the "-ing" verb of a result, as far as it has them, out of all its wordings: the verbs of
+// each form come three together. The form without a verb, "latency from 90 ms to 20 ms", is not offered: a
+// model does not fit it into a sentence.
 function forms(metric: Metric): string[] {
   const all = wordingsOf({ ...metric, period: null });
   const { period } = metric;
-  return [all[0], all[3], all[6]]
+  return [all[0], all[3]]
     .filter((words) => words !== undefined)
     .map((words) => (period === null ? words : `${words} ${period}`));
 }
@@ -117,7 +118,7 @@ export function tailorInput(
     const ways = payload.metrics.map((metric) => {
       results += 1;
       return forms(metric).map((words, k) => {
-        const label = `M${results}${'abc'[k]}`;
+        const label = `M${results}${'ab'[k]}`;
         labels[label] = { fact: i, words };
         return `{${label}} ${words}`;
       });
@@ -129,7 +130,8 @@ export function tailorInput(
       method: payload.method ?? undefined,
       context: payload.context ?? undefined,
       skills: payload.skills.length > 0 ? payload.skills : undefined,
-      line: payload.text,
+      // a model copies the numbers of a line and then adds the label that holds them as well
+      line: ways.length > 0 ? undefined : payload.text,
       results: ways.length > 0 ? ways : undefined,
     };
   });
@@ -156,12 +158,26 @@ const originalLines = ({ facts, max }: Pick<TailorEntry, 'facts' | 'max'>) =>
   facts.slice(0, max).map(original);
 
 const LABEL = /(\{M\d+[a-z]\})/;
+// the words of a label start with a verb, which these can't stand before: "by reduced"
+const BEFORE_NO_VERB = /(?<![\p{L}\p{N}])(?:by|from|to)$/iu;
 
-// The text with each label replaced by its words, or null when a label is not one of a cited fact, a result
-// is stated twice or a brace is left over
+// Whether 4 words in a row are written twice, case and punctuation aside: a model may say what a label stands
+// for and add the label too
+function saysTwice(line: string): boolean {
+  const words = line
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, '')
+    .split(/\s+/)
+    .filter(Boolean);
+  const runs = words.slice(3).map((_, i) => words.slice(i, i + 4).join(' '));
+  return new Set(runs).size < runs.length;
+}
+
+// The text with each label replaced by its words, or null when a label is not one of a cited fact or stands
+// after "by", "from" or "to", a result is stated twice, words are written twice or a brace is left over
 function filled(text: string, cited: readonly number[], labels: TailorSource['labels']) {
   const stated = new Set<string>();
-  const parts = text.split(LABEL).map((part, i) => {
+  const parts = text.split(LABEL).map((part, i, all) => {
     // the labels are the parts between the others
     if (i % 2 === 0) {
       return /[{}]/.test(part) ? null : part;
@@ -169,7 +185,8 @@ function filled(text: string, cited: readonly number[], labels: TailorSource['la
     const label = part.slice(1, -1);
     const found = Object.hasOwn(labels, label) ? labels[label] : undefined;
     const result = label.slice(0, -1);
-    if (!found || !cited.includes(found.fact) || stated.has(result)) {
+    const misplaced = BEFORE_NO_VERB.test(all[i - 1]!.trimEnd());
+    if (!found || !cited.includes(found.fact) || stated.has(result) || misplaced) {
       return null;
     }
     stated.add(result);
@@ -178,16 +195,15 @@ function filled(text: string, cited: readonly number[], labels: TailorSource['la
   if (parts.includes(null)) {
     return null;
   }
-  return (
-    parts
-      .join('')
-      .replace(/\s+/g, ' ')
-      .trim()
-      // a first word in small letters only, which "iOS" is not
-      .replace(/^\p{Ll}(?=\p{Ll}*(?![\p{L}\p{N}]))/u, (first) => first.toUpperCase())
-      // no full stop at the end, but the one of "U.S." stays
-      .replace(/(?<!\.\p{L}|\.)\.$/u, '')
-  );
+  const line = parts
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim()
+    // a first word in small letters only, which "iOS" is not
+    .replace(/^\p{Ll}(?=\p{Ll}*(?![\p{L}\p{N}]))/u, (first) => first.toUpperCase())
+    // no full stop at the end, but the one of "U.S." stays
+    .replace(/(?<!\.\p{L}|\.)\.$/u, '');
+  return saysTwice(line) ? null : line;
 }
 
 type Checked = { facts: ApprovedFact[]; skills: SkillEntry[]; now: Date };

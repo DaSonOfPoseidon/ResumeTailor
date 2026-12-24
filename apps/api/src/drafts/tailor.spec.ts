@@ -163,7 +163,7 @@ describe('which accomplishments stand under which entry, and how many lines', ()
 });
 
 describe('what the model is given', () => {
-  it('has the parts, the line and a label for each way of writing a result, and nothing else', () => {
+  it('has the parts, a label for each result that starts with a verb, and a line without results', () => {
     const works = randomUUID();
     const change = did(works, 'Rewrote queries, cutting page load time 40%', {
       action: 'rewrote',
@@ -196,12 +196,13 @@ describe('what the model is given', () => {
       ],
     });
     const quoted = did(works, 'Received the Spot Award', { use: 'quote_only' });
+    const plain = did(works, 'Wrote a sample tool');
     const posting = analysis('SQL', 'Kubernetes');
     const entry = { entryId: randomUUID(), containerId: works, max: 3 };
 
     const { input, source } = tailorInput(posting, {
       ...entry,
-      facts: [change, counted, quoted],
+      facts: [change, counted, quoted, plain],
     });
 
     expect(input).toEqual({
@@ -220,7 +221,6 @@ describe('what the model is given', () => {
           object: 'the queries',
           method: 'by adding indexes',
           skills: ['SQL'],
-          line: 'Rewrote queries, cutting page load time 40%',
           results: [
             ['{M1a} reduced page load time by 40%', '{M1b} reducing page load time by 40%'],
             ['{M2a} reduced memory use by 40% in 2025', '{M2b} reducing memory use by 40% in 2025'],
@@ -230,21 +230,27 @@ describe('what the model is given', () => {
           ref: 'F2',
           action: 'wrote',
           object: 'a tool',
-          line: 'Served 40 teams from 90 ms to 20 ms',
           results: [
             ['{M3a} served 40 teams'],
             [
               '{M4a} reduced latency from 90 ms to 20 ms',
               '{M4b} reducing latency from 90 ms to 20 ms',
-              '{M4c} latency from 90 ms to 20 ms',
             ],
           ],
         },
         { ref: 'F3', quote: 'Received the Spot Award' },
+        { ref: 'F4', action: 'wrote', object: 'a tool', line: 'Wrote a sample tool' },
       ],
     });
-    expect(source.facts).toEqual([change.revisionId, counted.revisionId, quoted.revisionId]);
-    expect(source.labels.M4c).toEqual({ fact: 1, words: 'latency from 90 ms to 20 ms' });
+    expect(source.facts).toEqual([
+      change.revisionId,
+      counted.revisionId,
+      quoted.revisionId,
+      plain.revisionId,
+    ]);
+    expect(source.labels.M4b).toEqual({ fact: 1, words: 'reducing latency from 90 ms to 20 ms' });
+    // the form without a verb is not offered
+    expect(source.labels).not.toHaveProperty('M4c');
   });
 });
 
@@ -323,6 +329,10 @@ describe('the lines made of a reply', () => {
     ['no text', ['F1'], ' '],
     ['more text than a unit holds', ['F1'], 'Rewrote '.repeat(200)],
     ['a quote-only fact merged into it', ['F1', 'F3'], 'Rewrote queries and received an award'],
+    ['a result right after "by"', ['F1'], 'Rewrote the billing queries by {M1a}'],
+    ['a result right after "From"', ['F1'], 'From {M1b} to faster queries'],
+    ['a result right after "to"', ['F1'], 'Rewrote queries to  {M1a}'],
+    ['the words of a result written twice', ['F1'], '{M1a}, Reduced page load time by 40%'],
   ])('falls back to the original line after %s', (_, cited, text) => {
     const other = job(randomUUID(), 'Intern', '2015', '2015', 'Northwind Labs');
 
@@ -331,6 +341,56 @@ describe('the lines made of a reply', () => {
         kind: 'bullet',
         text: 'Rewrote the billing queries, cutting page load time 40%.',
         supportingFactRevisionIds: [queries.revisionId],
+        origin: 'fallback',
+      },
+    ]);
+  });
+
+  it('keeps a line with a word that only ends like "by", and one that repeats 3 words', () => {
+    expect(texts(lines([{ facts: ['F1'], text: 'Rewrote queries, thereby {M1b}' }]))).toEqual([
+      'Rewrote queries, thereby reducing page load time by 40%',
+    ]);
+    const twice = 'Wrote a sample tool to test a sample tool';
+    expect(texts(lines([{ facts: ['F2'], text: twice }]))).toEqual([twice]);
+  });
+
+  // what a local model has written: the line's own words, and then the label that stands for them
+  it.each([
+    [
+      'Helped migrate 14 services from virtual machines to Docker',
+      {
+        type: 'count',
+        lead: 'helped migrate',
+        value: 14,
+        atLeast: false,
+        unit: null,
+        what: 'services from virtual machines to Docker',
+      },
+      'Helped migrate 14 services from virtual machines to Docker, {M1a}',
+    ],
+    [
+      'Added indexes that took report load time from 12 s to 3 s',
+      { type: 'from_to', subject: 'report load time', from: 12, to: 3, unit: 's' },
+      'Added indexes that took report load time from 12 s to 3 s, {M1a}',
+    ],
+  ] as const)('does not write "%s" twice in one line', (line, result, text) => {
+    const stated = did(works, line, {
+      metrics: [{ ...result, id: randomUUID(), period: null }],
+    });
+    const only: TailorEntry = { ...entry, facts: [stated] };
+    const { source } = tailorInput(analysis('SQL'), only);
+
+    expect(
+      linesFrom([{ facts: ['F1'], text }], source, only, {
+        facts: [head, stated],
+        skills: [],
+        now: NOW,
+      }),
+    ).toEqual([
+      {
+        kind: 'bullet',
+        text: line,
+        supportingFactRevisionIds: [stated.revisionId],
         origin: 'fallback',
       },
     ]);
