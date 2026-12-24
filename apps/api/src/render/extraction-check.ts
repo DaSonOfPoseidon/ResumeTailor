@@ -118,7 +118,7 @@ export function compareText(
   const contact = (value: string, style: FontStyle) => find([{ text: value, style }]) === 'found';
   report.contactFound = [
     contact(doc.header.name, 'bold'),
-    ...contactsOf(doc).map((value) => contact(value, 'regular')),
+    ...contactsOf(doc).map(({ text }) => contact(text, 'regular')),
   ].every(Boolean);
 
   for (const section of shownSections(doc)) {

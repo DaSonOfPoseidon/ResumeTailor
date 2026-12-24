@@ -501,10 +501,11 @@ export function checkPlacement(
     : [];
 }
 
-// The title, organisation and dates of the entry that stands for a job, a school or a project
+// The title, organisation and dates of the entry that stands for a job, a school or a project, and a project's
+// link
 export function entryHeading(
   payload: FactPayload,
-): Pick<ResumeEntry, 'title' | 'org' | 'dates'> | null {
+): Pick<ResumeEntry, 'title' | 'org' | 'dates' | 'url'> | null {
   if (payload.kind === 'employment') {
     return { title: payload.title, org: payload.employer, dates: payload.period };
   }
@@ -513,7 +514,7 @@ export function entryHeading(
     return { title: title || null, org: payload.institution, dates: payload.period };
   }
   if (payload.kind === 'project') {
-    return { title: payload.name, org: null, dates: payload.period };
+    return { title: payload.name, org: null, dates: payload.period, url: payload.url };
   }
   return null;
 }
@@ -538,6 +539,9 @@ export function checkEntry(entry: ResumeEntry, facts: ApprovedFact[]): CodeCheck
               quote: entry.dates && `${entry.dates.start ?? '?'} to ${entry.dates.end ?? '?'}`,
             },
           ]),
+      ...((entry.url ?? null) === (heading.url ?? null)
+        ? []
+        : [{ part: 'link', quote: entry.url ?? null }]),
     ])
     .sort((a, b) => a.length - b.length);
   return differences[0]!.map(({ part, quote }) =>

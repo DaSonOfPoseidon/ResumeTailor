@@ -263,3 +263,7 @@ new class.
   a newer title took over a fact, its line was written there while the user's text about it stayed under the older one.
   When looking for what the user already has of a record, search every place where it can stand, and test with the
   record moved. Found by the gate on tailoring (`apps/api/src/drafts/draft.service.ts`).
+- **A versioned file changed in place.** The resume template was edited under version 1, whose hash a database keeps, so
+  the API would refuse to start on one that had run before. A change of a file that is recorded under a version number
+  takes a new number, also before the first deployment. Found by the gate on the preview and links
+  (`apps/api/src/render/template-sync.ts`).

@@ -40,6 +40,17 @@ export type PageTargetRequest = z.infer<typeof PageTargetRequest>;
 export const AcceptSuggestionRequest = z.object(expected);
 export type AcceptSuggestionRequest = z.infer<typeof AcceptSuggestionRequest>;
 
+// The pages of a draft as they would be printed, one SVG each, of the document at `revision`, so that a page can
+// drop an answer that is older than what it shows. An SVG goes into an <img> through a blob URL, never into the
+// markup of a page.
+export type DraftPreviewResponse = {
+  revision: number;
+  pages: string[];
+  pageCount: number;
+  // the first section that doesn't fit the page target, and every unit that doesn't
+  overflow: { sectionId: string; unitIds: string[] } | null;
+};
+
 // A model's text for a unit that was edited while the model wrote it
 export type SuggestionResponse = UnitContent & {
   id: string;

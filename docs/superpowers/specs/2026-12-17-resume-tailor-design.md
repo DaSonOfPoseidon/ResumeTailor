@@ -89,8 +89,8 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
     relocation, travel), `project` (name, dates, link).
   - A `project` fact heads its project, as `employment` heads a job: the name, dates and link that a resume shows
     above the work are reviewed and approved like any fact. It shows no requirement by itself. A link is a web
-    address that starts with `http://` or `https://` and holds no user name or password. It is shown as text, and
-    the fit assessment doesn't get it. An import makes one for each project it can name, with its dates, and leaves
+    address that starts with `http://` or `https://` and holds no user name or password. A resume links the
+    project's name to it, and the fit assessment doesn't get it. An import makes one for each project it can name, with its dates, and leaves
     dates that are not valid as not stated. The user adds the link.
 - **An accomplishment is stored as parts**, so that a sentence can be built from them for a posting.
   - The original line, and copied from it: the **action** (the verb), **what** it was, **how**, and **for whom or

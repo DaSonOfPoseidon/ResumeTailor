@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -17,11 +18,13 @@ import {
   PageTargetRequest,
   SectionOrderRequest,
   UpdateUnitRequest,
+  type DraftPreviewResponse,
   type DraftResponse,
   type RunStartedResponse,
 } from '@resumetailor/shared';
 import { parseBody } from '../common/parse-body.js';
 import { DraftService } from './draft.service.js';
+import { PreviewService } from './preview.service.js';
 import { TailorService } from './tailor.workflow.js';
 
 // Every route here is behind the global AccessGuard. Each change answers with the draft as it then is.
@@ -30,6 +33,7 @@ export class DraftsController {
   constructor(
     private readonly drafts: DraftService,
     private readonly tailoring: TailorService,
+    private readonly previews: PreviewService,
   ) {}
 
   @Post('applications/:id/tailor')
@@ -45,6 +49,13 @@ export class DraftsController {
   @Post('applications/:id/draft')
   create(@Param('id', ParseUUIDPipe) id: string): Promise<DraftResponse> {
     return this.drafts.create(id);
+  }
+
+  // it holds personal data
+  @Get('drafts/:id/preview')
+  @Header('Cache-Control', 'no-store')
+  preview(@Param('id', ParseUUIDPipe) id: string): Promise<DraftPreviewResponse> {
+    return this.previews.preview(id);
   }
 
   @Patch('drafts/:id/units/:unitId')
