@@ -308,3 +308,11 @@ new class.
   itself, and then wrote the old runs over the check that had started meanwhile. Around every await that precedes a write
   of state, ask what else can set it, and write only what is still the newest. Found by the gate on the draft editor
   (`apps/web/src/app/drafts/draft-store.ts`).
+- **A date that a model is left to judge.** A model doesn't know today's date: a bare graduation date was read as ahead
+  by one prompt, and could be read as behind by another, so a degree still being earned passed as earned. Code compares
+  dates and tells the model what they mean, in every prompt that carries them. Found by a local model trial and the gate
+  on the truth check (`apps/api/src/scoring/comparison.ts`).
+- **The user's words taken for a dictionary.** Every skill that the user claimed counted as a named tool, so a claimed
+  "Project management" made the years of the jobs stop counting. What a rule takes from free entries of the user has to
+  be tried with the generic phrases that people put there. Found by the gate on the years of a tool
+  (`apps/api/src/scoring/settle.ts`).
