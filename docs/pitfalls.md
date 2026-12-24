@@ -227,10 +227,22 @@ new class.
 - **Half of a pair.** A copied fragment ended inside a bracket, so "Hosted meetups (for 40 users)" was worded
   "Hosted meetups (for 40 users", and a list of pairs missed `„` and `（`. When a piece is cut from a line, name the
   marks that may stay, and test them by Unicode property. Found by the gate on the import of results (`apps/api/src/import/stated-result.ts`).
+- **A record that can be made and never completed.** A job made for an achievement, or whose job fact was retired, had
+  no title or dates, and nothing could give it them: every new job fact made a new job. Where a form or an import can
+  leave a container or record without a part, check that something adds the part to that same record. Found by the gate
+  on adding facts by hand (`apps/web/src/app/facts/add-fact.ts`).
 - **A family of words listed one by one.** A list of number words held "tenfold" but not "fivefold", "tripled" but not
   "quintupled", and "hundred+" passed as one unknown word. Where words are formed by a rule, match the rule, and split
   at every mark, not only at those seen so far. Found by the gate on the code checks
   (`packages/shared/src/wordings.ts`).
+- **A copy that never takes in what came later.** A draft's entries were made once from the approved facts, and no
+  route added one or made the draft again, so a job approved afterwards could never appear in it. For what is copied
+  from a record at creation, say how a later addition, change and removal reach it. Found by the gate on the drafts
+  (`apps/api/src/drafts/draft.service.ts`).
+- **A check that isn't told where the text stands.** A unit was checked against the facts it cites and never against its
+  entry, so one employer's work passed under another employer's heading. Where the place of a text says something about
+  it, check the text together with its place, on every path that can put it there. Found by the gate on the drafts
+  (`apps/api/src/truth/code-checks.ts`).
 - **A comment that promises a check nobody makes.** A comment said that a limit covered all the preview pages together,
   and another that the tests checked a binary's version, and no code did either. For each sentence of the kind, find the
   line that makes it true, and a test that fails without that line. Found by the gate on the renderer

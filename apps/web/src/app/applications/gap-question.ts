@@ -10,6 +10,7 @@ import type {
 } from '@resumetailor/shared';
 import { FactEditor } from '../facts/fact-editor';
 import { TOPICS } from '../facts/fact-text';
+import { emptyFact, KIND_NAMES, namesakes } from '../facts/new-fact';
 import { errorText } from '../shared/error-text';
 import { ApplicationsApi } from './applications-api';
 
@@ -26,50 +27,6 @@ const SHOWN_BY: Partial<Record<RequirementKind, AnswerKind[]>> = {
   degree: ['education'],
   certification: ['certification'],
 };
-const KIND_NAMES: Partial<Record<AnswerKind, string>> = {
-  skill_claim: 'A skill',
-  accomplishment: 'Something I achieved',
-};
-
-// An empty fact for the form
-function starter(kind: AnswerKind): FactPayload {
-  const schemaVersion = 1;
-  switch (kind) {
-    case 'eligibility':
-      return { kind, schemaVersion, topic: 'work_authorization', statement: '' };
-    case 'education':
-      return {
-        kind,
-        schemaVersion,
-        institution: null,
-        credential: null,
-        field: null,
-        period: { start: null, end: null },
-      };
-    case 'certification':
-      return { kind, schemaVersion, name: '', issuer: null, issued: null, expires: null };
-    case 'accomplishment':
-      return {
-        kind,
-        schemaVersion,
-        text: '',
-        use: 'free',
-        action: null,
-        object: null,
-        method: null,
-        context: null,
-        skills: [],
-        period: null,
-        metrics: [],
-      };
-    case 'skill_claim':
-      return { kind, schemaVersion, skill: '', detail: null };
-  }
-}
-
-// the API keeps a name with each run of blanks as one space
-const nameKey = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase();
-
 type Draft = { answer: 'met' | 'partial'; payload: FactPayload; containerId: string | null };
 
 // One gap question and the answer to it. It keeps what was typed while the page around it loads again.
@@ -241,7 +198,7 @@ export class GapQuestion {
     this.draft.update((draft) =>
       draft
         ? { ...draft, answer }
-        : { answer, payload: starter(this.kinds()[0]!), containerId: null },
+        : { answer, payload: emptyFact(this.kinds()[0]!), containerId: null },
     );
     this.keep()(this.question(), true);
   }
@@ -258,7 +215,7 @@ export class GapQuestion {
     const kind = this.kinds().find((option) => option === value);
     if (kind) {
       this.error.set(null);
-      this.draft.update((draft) => draft && { ...draft, payload: starter(kind) });
+      this.draft.update((draft) => draft && { ...draft, payload: emptyFact(kind) });
     }
   }
 
@@ -295,9 +252,7 @@ export class GapQuestion {
       return Promise.resolve();
     }
     // a listed school of that name is used, and any other is made along with the answer
-    const listed = this.containers().find(
-      (c) => c.kind === 'school' && nameKey(c.name) === nameKey(school),
-    );
+    const [listed] = namesakes(this.containers(), 'school', school);
     return this.send(
       listed ? { answer, containerId: listed.id, payload } : { answer, newSchool: school, payload },
     );

@@ -15,6 +15,7 @@ import {
   type OpenImportsResponse,
   Period,
   type UploadResponse,
+  UNTITLED_PROJECT,
 } from '@resumetailor/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -243,7 +244,7 @@ export class ImportService implements OnModuleInit {
       if (name === '' && accomplishments.length === 0) {
         continue;
       }
-      const { id } = await this.facts.createContainer('project', name || 'Untitled project', tx);
+      const { id } = await this.facts.createContainer('project', name || UNTITLED_PROJECT, tx);
       // without a name there is nothing that heads it
       if (name !== '') {
         const dates = projectPeriod(period);

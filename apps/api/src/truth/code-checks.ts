@@ -473,6 +473,34 @@ export function checkUnit(
   return once();
 }
 
+// Where a unit stands says whose work it is, which checkUnit isn't told. Under the entry of a job, a school
+// or a project, a cited fact of another one is not its evidence, and neither is work that names none. An
+// entry that stands for none of them takes any fact.
+export function checkPlacement(
+  unit: Unit,
+  { containerId }: Pick<ResumeEntry, 'containerId'>,
+  facts: ApprovedFact[],
+): CodeCheckResult[] {
+  const cited = new Set(unit.supportingFactRevisionIds);
+  const elsewhere =
+    containerId !== null &&
+    facts.some(
+      (fact) =>
+        cited.has(fact.revisionId) &&
+        fact.containerId !== containerId &&
+        (fact.containerId !== null || fact.payload.kind === 'accomplishment'),
+    );
+  return elsewhere
+    ? [
+        problem(
+          'evidence_invalid',
+          null,
+          'A supporting fact belongs elsewhere than the entry that this text stands under.',
+        ),
+      ]
+    : [];
+}
+
 // The title, organisation and dates of the entry that stands for a job, a school or a project
 export function entryHeading(
   payload: FactPayload,

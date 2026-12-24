@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type {
   ConfirmedContact,
+  CreateFactRequest,
   Decision,
   FactPayload,
   FactRevisionResponse,
@@ -28,6 +29,8 @@ export class FactsApi {
     firstValueFrom(this.http.post<RunStartedResponse>('/api/import', { fileId, contact }));
 
   list = () => firstValueFrom(this.http.get<FactsResponse>('/api/facts'));
+  create = (request: CreateFactRequest) =>
+    firstValueFrom(this.http.post<{ factId: string; revisionId: string }>('/api/facts', request));
   history = (factId: string) =>
     firstValueFrom(this.http.get<FactRevisionResponse[]>(`/api/facts/${factId}/revisions`));
   decide = (revisionId: string, decision: Decision) =>
