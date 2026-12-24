@@ -162,6 +162,8 @@ const originalLines = ({ facts, max }: Pick<TailorEntry, 'facts' | 'max'>) =>
   facts.slice(0, max).map(original);
 
 const LABEL = /(\{M\d+[a-z]\})/;
+// the full stop of a sentence, and not the dot of "U.S."
+const FULL_STOP = /(?<!\.\p{L}|\.)\.$/u;
 // these can't stand before a past verb, as in "by reduced". "by reducing" is good English.
 const BEFORE_NO_PAST = /(?<![\p{L}\p{N}])(?:by|from|to)$/iu;
 
@@ -189,7 +191,7 @@ function saysTwice(line: string): boolean {
 
 // The text with each label replaced by its words, or null when a label is not one of a cited fact or puts a
 // past verb after "by", "from" or "to", a result is stated twice or said in the model's own words too, words
-// are written twice or a brace is left over
+// are written twice or a brace is left over. The text has no full stop at its end.
 function filled(text: string, cited: readonly number[], labels: TailorSource['labels']) {
   const stated = new Set<string>();
   // the labels are the parts between the others, which the model typed itself
@@ -223,9 +225,16 @@ function filled(text: string, cited: readonly number[], labels: TailorSource['la
     .trim()
     // a first word in small letters only, which "iOS" is not
     .replace(/^\p{Ll}(?=\p{Ll}*(?![\p{L}\p{N}]))/u, (first) => first.toUpperCase())
-    // no full stop at the end, but the one of "U.S." stays
-    .replace(/(?<!\.\p{L}|\.)\.$/u, '');
-  return saysTwice(line) ? null : line;
+    .replace(FULL_STOP, '');
+  // punctuation alone says nothing
+  return wordsOf(line).length === 0 || saysTwice(line) ? null : line;
+}
+
+// A worded line ends as the user's own line does, which is how a copied line ends
+function endedAs(line: string, own: string): string {
+  return FULL_STOP.test(own.trimEnd()) && !/[.!?…]$/.test(line)
+    ? `${line.replace(/[,;:]$/, '')}.`
+    : line;
 }
 
 type Checked = { facts: ApprovedFact[]; skills: SkillEntry[]; now: Date };
@@ -274,7 +283,10 @@ export function linesFrom(
           known.map(({ index }) => index),
           source.labels,
         );
-        const parsed = words === null ? undefined : Unit.shape.text.safeParse(words);
+        const parsed =
+          words === null
+            ? undefined
+            : Unit.shape.text.safeParse(endedAs(words, first.fact.payload.text));
         written = parsed?.success
           ? {
               kind: 'bullet',

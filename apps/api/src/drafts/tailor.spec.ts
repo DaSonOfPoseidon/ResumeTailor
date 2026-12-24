@@ -291,7 +291,7 @@ describe('the lines made of a reply', () => {
       { facts: now, skills: dictionary, now: NOW },
     );
 
-  it('puts the wordings in, starts with a capital letter and ends without a full stop', () => {
+  it('puts the wordings in and starts with a capital letter', () => {
     expect(
       lines([
         { facts: ['F1'], text: '{M1a}  by rewriting the billing queries in SQL.' },
@@ -300,7 +300,7 @@ describe('the lines made of a reply', () => {
     ).toEqual([
       {
         kind: 'bullet',
-        text: 'Reduced page load time by 40% by rewriting the billing queries in SQL',
+        text: 'Reduced page load time by 40% by rewriting the billing queries in SQL.',
         supportingFactRevisionIds: [queries.revisionId],
         origin: 'worded',
       },
@@ -311,6 +311,44 @@ describe('the lines made of a reply', () => {
         origin: 'worded',
       },
     ]);
+  });
+
+  it.each([
+    ['adds a full stop, as the first cited fact has one', ['F1'], 'Rewrote queries', '.'],
+    ['writes no second full stop', ['F1'], 'Rewrote queries.', '.'],
+    ['puts the full stop in place of a comma', ['F1'], 'Rewrote queries,', '.'],
+    ['takes the full stop off, as the first cited fact has none', ['F2'], 'Wrote a tool.', ''],
+    ['goes by the first cited fact: without', ['F2', 'F1'], 'Wrote a tool.', ''],
+    ['goes by the first cited fact: with', ['F1', 'F2'], 'Wrote a tool', '.'],
+  ])('%s', (_, refs, text, stop) => {
+    expect(texts(lines([{ facts: refs, text }]))).toEqual([`${text.replace(/[.,]$/, '')}${stop}`]);
+  });
+
+  it('writes the original line for a text of a comma alone, not a full stop', () => {
+    expect(texts(lines([{ facts: ['F1'], text: ',' }]))).toEqual([
+      'Rewrote the billing queries, cutting page load time 40%.',
+    ]);
+  });
+
+  it('adds no full stop after one of an abbreviation or after a question mark', () => {
+    const ended = [
+      'Wrote tools for the U.S.',
+      'Asked why pages were slow?',
+      'Wrote tools and more…',
+    ];
+    for (const text of ended) {
+      expect(texts(lines([{ facts: ['F1'], text }]))).toEqual([text]);
+    }
+  });
+
+  it('takes the dot of an abbreviation at the end of a fact for no full stop', () => {
+    const own = [
+      { ...queries, payload: { ...queries.payload, text: 'Rewrote queries for the U.S.' } },
+    ] as TailorEntry['facts'];
+
+    expect(
+      texts(lines([{ facts: ['F1'], text: 'Rewrote queries' }], { own, now: [head, ...own] })),
+    ).toEqual(['Rewrote queries']);
   });
 
   it('copies a quote-only line byte for byte, whatever the model wrote for it', () => {
@@ -364,7 +402,7 @@ describe('the lines made of a reply', () => {
   ])('keeps an "-ing" verb right after "%s"', (word, text) => {
     expect(lines([{ facts: ['F1'], text }])).toEqual([
       expect.objectContaining({
-        text: text.replace('{M1b}', 'reducing page load time by 40%'),
+        text: `${text.replace('{M1b}', 'reducing page load time by 40%')}.`,
         origin: 'worded',
       }),
     ]);
@@ -372,11 +410,11 @@ describe('the lines made of a reply', () => {
 
   it('keeps a line with a word that only ends like "by", and one that repeats 3 words', () => {
     expect(texts(lines([{ facts: ['F1'], text: 'Rewrote queries, thereby {M1b}' }]))).toEqual([
-      'Rewrote queries, thereby reducing page load time by 40%',
+      'Rewrote queries, thereby reducing page load time by 40%.',
     ]);
     // a part of what the result is about, "page load time", is no restatement of it
     expect(texts(lines([{ facts: ['F1'], text: 'Rewrote the page cache, {M1b}' }]))).toEqual([
-      'Rewrote the page cache, reducing page load time by 40%',
+      'Rewrote the page cache, reducing page load time by 40%.',
     ]);
     const twice = 'Wrote a sample tool to test a sample tool';
     expect(texts(lines([{ facts: ['F2'], text: twice }]))).toEqual([twice]);

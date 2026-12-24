@@ -20,6 +20,7 @@ import {
   UpdateUnitRequest,
   type DraftPreviewResponse,
   type DraftResponse,
+  type DraftStatusResponse,
   type RunStartedResponse,
 } from '@resumetailor/shared';
 import { parseBody } from '../common/parse-body.js';
@@ -39,6 +40,11 @@ export class DraftsController {
   @Post('applications/:id/tailor')
   async tailor(@Param('id', ParseUUIDPipe) id: string): Promise<RunStartedResponse> {
     return { runId: await this.tailoring.start(id) };
+  }
+
+  @Get('applications/:id/draft-status')
+  status(@Param('id', ParseUUIDPipe) id: string): Promise<DraftStatusResponse> {
+    return this.tailoring.status(id);
   }
 
   @Get('applications/:id/draft')
