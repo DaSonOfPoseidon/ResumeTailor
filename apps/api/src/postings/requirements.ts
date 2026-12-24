@@ -5,13 +5,13 @@ import {
   type Requirement,
   type RequirementGroup,
 } from '@resumetailor/shared';
-import { contains } from '../common/words.js';
+import { contains, findWhole } from '../common/words.js';
 import { orNull } from '../llm/tasks/fields.js';
 import type { AnalyzedPosting } from '../llm/tasks/posting-analysis.js';
 import { type SkillEntry, termIndex } from '../scoring/terms.js';
 
 // Quotes are compared without case, spacing and the kind of quotation marks and dashes
-const comparable = (text: string) =>
+export const comparable = (text: string) =>
   text
     .toLowerCase()
     .replace(/[‘’‚′`]/g, "'")
@@ -30,20 +30,73 @@ function yearsOf({ kind, minYears }: Pick<Requirement, 'kind'> & { minYears: num
       { kind: kind === 'years' ? ('skill' as const) : kind, minYears: null };
 }
 
-const withIds = ({ title, company, groups }: AnalyzedPosting): PostingAnalysis => ({
+// Whether a quote offers the terms as a choice: each has a place of its own in it, and between the first and
+// the last there is nothing but them, commas, spaces and "or", at least once. Nothing cleverer: an "and", or
+// any other word, and each is asked for by itself.
+function offersChoice(quote: string, terms: readonly string[]): boolean {
+  const places: { from: number; to: number }[] = [];
+  // the longest first, so "Developer" doesn't take its place inside "Developer Tools"
+  for (const term of [...terms].sort((a, b) => b.length - a.length)) {
+    const free = (from: number) =>
+      places.every((place) => from + term.length <= place.from || from >= place.to);
+    const from = [...findWhole(quote, term)].find(free);
+    if (from === undefined) {
+      return false;
+    }
+    places.push({ from, to: from + term.length });
+  }
+  places.sort((a, b) => a.from - b.from);
+  const between = places
+    .slice(1)
+    .flatMap(({ from }, i) => quote.slice(places[i]!.to, from).split(/[\s,]+/))
+    .filter((word) => word !== '');
+  return between.length > 0 && between.every((word) => word === 'or');
+}
+
+type Found = AnalyzedPosting['required'][number];
+
+// The groups of one list: what a quote offers as a choice is one of them, and every other item its own
+function groupsOf(found: readonly Found[], importance: Requirement['importance']) {
+  const quoting = new Map<string, Found[]>();
+  for (const item of found) {
+    for (const quote of new Set(item.sourceQuotes.map(comparable))) {
+      quoting.set(quote, [...(quoting.get(quote) ?? []), item]);
+    }
+  }
+  const choices = new Map<Found, Found[]>();
+  for (const [quote, all] of quoting) {
+    const items = all.filter((item) => !choices.has(item));
+    const terms = [...new Set(items.map(({ term }) => comparable(term)))];
+    if (terms.length > 1 && offersChoice(quote, terms)) {
+      items.forEach((item) => choices.set(item, items));
+    }
+  }
+  return found.flatMap((item): RequirementGroup[] => {
+    const choice = choices.get(item);
+    // a choice stands where its first item does
+    if (choice && choice[0] !== item) {
+      return [];
+    }
+    return [
+      {
+        id: randomUUID(),
+        mode: choice ? 'any_of' : 'all_of',
+        items: (choice ?? [item]).map((side) => ({
+          ...side,
+          importance,
+          ...yearsOf(side),
+          id: randomUUID(),
+        })),
+      },
+    ];
+  });
+}
+
+// The duties are asked for only to keep them out of the two lists
+const withIds = ({ title, company, required, preferred }: AnalyzedPosting): PostingAnalysis => ({
   title: orNull(title),
   company: orNull(company),
-  groups: groups
-    .filter(({ items }) => items.length > 0)
-    .map((group) => ({
-      ...group,
-      id: randomUUID(),
-      items: group.items.map((item) => ({
-        ...item,
-        ...yearsOf(item),
-        id: randomUUID(),
-      })),
-    })),
+  groups: [...groupsOf(required, 'required'), ...groupsOf(preferred, 'preferred')],
   dropped: [],
 });
 
@@ -65,38 +118,6 @@ export function checkQuotes(analysis: PostingAnalysis, postingText: string): Pos
     return withItems(group, group.mode === 'any_of' && quoted.length > 0 ? items : quoted);
   });
   return { ...analysis, groups: groups.filter(({ items }) => items.length > 0), dropped };
-}
-
-// The items that a quote ties, directly or through another item
-function byQuote(items: readonly Requirement[]): Requirement[][] {
-  let parts: { quotes: Set<string>; items: Requirement[] }[] = [];
-  for (const item of items) {
-    const quotes = item.sourceQuotes.map(comparable);
-    const tied = parts.filter((part) => quotes.some((quote) => part.quotes.has(quote)));
-    const joined = {
-      quotes: new Set([...tied.flatMap((part) => [...part.quotes]), ...quotes]),
-      items: [...tied.flatMap((part) => part.items), item],
-    };
-    const at = tied.length > 0 ? parts.indexOf(tied[0]!) : parts.length;
-    parts = parts.filter((part) => !tied.includes(part));
-    parts.splice(at, 0, joined);
-  }
-  return parts.map((part) => part.items);
-}
-
-// Models lump separate requirements into one "all_of" group, which then counts as a single one, unknown as
-// soon as one of them is. What no quote ties is split. A choice stays: a part of it would be asked for more
-// strictly than the posting does.
-export function splitGroups(analysis: PostingAnalysis): PostingAnalysis {
-  const groups = analysis.groups.flatMap((group) =>
-    group.mode === 'any_of'
-      ? [group]
-      : byQuote(group.items).map((items, i) => ({
-          ...withItems(group, items),
-          id: i === 0 ? group.id : randomUUID(),
-        })),
-  );
-  return { ...analysis, groups };
 }
 
 function merge(a: Requirement, b: Requirement): Requirement {
@@ -179,5 +200,4 @@ export const readAnalysis = (
   output: AnalyzedPosting,
   postingText: string,
   skills: readonly SkillEntry[],
-): PostingAnalysis =>
-  dedupeRequirements(splitGroups(checkQuotes(withIds(output), postingText)), skills);
+): PostingAnalysis => dedupeRequirements(checkQuotes(withIds(output), postingText), skills);

@@ -355,9 +355,14 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
 ### 6. Applicant scoring
 
 - **`PostingAnalysis` returns requirement groups.** Each group is `{id, mode: all_of | any_of, items}`,
-  which handles alternatives like "BS in CS _or_ 4 years' experience" and "Java or C#". Each item has: kind
+  which handles alternatives like "Java or C#". Each item has: kind
   (skill / years / degree / certification / eligibility / other), required or preferred, hard or not, and
   a `source_quote`.
+  - The model returns no groups. It gives a required and a preferred list of single requirements, and the
+    duties apart from them, which are thrown away. Code makes one `any_of` group of the items of a list that
+    share a quote in which only commas, spaces and "or" stand between their terms. Every other item is a group
+    of its own, so an alternative with more words, such as "BS in CS or 4 years' experience", comes out as two
+    requirements.
   - Code checks that each `source_quote` really appears in the posting, which catches invented
     requirements.
   - A side of an `any_of` group whose quote is not found stays in it without a quote, so the other sides are not

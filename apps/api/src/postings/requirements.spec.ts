@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PostingAnalysis, Requirement, RequirementGroup } from '@resumetailor/shared';
-import { scoreApplication } from '../scoring/score.js';
-import { checkQuotes, dedupeRequirements, readAnalysis, splitGroups } from './requirements.js';
+import { checkQuotes, dedupeRequirements, readAnalysis } from './requirements.js';
 
 const item = (term: string, part: Partial<Requirement> = {}): Requirement => ({
   id: randomUUID(),
@@ -155,87 +154,90 @@ describe('dedupeRequirements', () => {
   });
 });
 
-describe('splitGroups', () => {
-  const quoting = (term: string, ...sourceQuotes: string[]) => item(term, { sourceQuotes });
-
-  it('splits an "all_of" group into the items that share a quote', () => {
-    const together = group(
-      'all_of',
-      quoting('Docker', 'Docker and monitoring'),
-      quoting('Terraform', 'Terraform'),
-      quoting('monitoring', 'docker  AND monitoring'),
-      quoting('SQL', 'SQL'),
-    );
-    const split = splitGroups(analysis(together));
-
-    expect(shape(split)).toEqual([
-      ['Docker:required', 'monitoring:required'],
-      ['Terraform:required'],
-      ['SQL:required'],
-    ]);
-    expect(split.groups.map(({ mode }) => mode)).toEqual(['all_of', 'all_of', 'all_of']);
-    expect(split.groups[0]!.id).toBe(together.id);
-    expect(new Set(split.groups.map(({ id }) => id)).size).toBe(3);
-  });
-
-  it('keeps together what a chain of quotes ties', () => {
-    const split = splitGroups(
-      analysis(group('all_of', quoting('A', 'x'), quoting('B', 'y'), quoting('C', 'x', 'y'))),
-    );
-    expect(shape(split)).toEqual([['A:required', 'B:required', 'C:required']]);
-  });
-
-  it('leaves a choice as it is, also one whose sides share no quote', () => {
-    const choice = group('any_of', quoting('Kafka', 'Kafka'), quoting('RabbitMQ', 'RabbitMQ'));
-    expect(splitGroups(analysis(choice))).toEqual(analysis(choice));
-  });
-
-  it('scores each requirement of a lumped group on its own', () => {
-    const items = [
-      quoting('Go', 'Go'),
-      quoting('SQL', 'SQL'),
-      item('Rust', { importance: 'preferred' }),
-    ];
-    const lumped = analysis(group('all_of', ...items));
-    const met = items.slice(0, 2).map(({ id }) => ({ itemId: id, status: 'met' as const }));
-    const weights = { required: 3, preferred: 1, partial: 0.5, threshold: 50 };
-
-    expect(scoreApplication(lumped, met, weights)).toMatchObject({ fit: null, unknownCount: 1 });
-    expect(scoreApplication(splitGroups(lumped), met, weights)).toMatchObject({
-      fit: 100,
-      completeness: 85.7,
-      unknownCount: 1,
-    });
-  });
-});
-
 describe('readAnalysis', () => {
-  const found = (term: string) => ({
+  const found = (term: string, quote = term) => ({
     kind: 'skill' as const,
     term,
-    importance: 'required' as const,
     hard: false,
     minYears: 0,
-    sourceQuotes: [term],
+    sourceQuotes: [quote],
   });
-
-  it('checks, splits and merges what the model returned', () => {
-    const read = readAnalysis(
-      {
-        title: '',
-        company: 'Example Works',
-        groups: [
-          { mode: 'all_of', items: [found('JavaScript'), found('SQL'), found('Cobol')] },
-          { mode: 'all_of', items: [found('JS')] },
-        ],
-      },
-      'We ask for JavaScript (JS) and SQL',
+  type Found = ReturnType<typeof found>;
+  const read = (required: Found[], preferred: Found[], text: string) =>
+    readAnalysis(
+      { title: '', company: 'Example Works', duties: ['run servers'], required, preferred },
+      text,
       skills,
     );
+  const modes = ({ groups }: PostingAnalysis) =>
+    groups.map(({ mode, items }) => [mode, ...items.map(({ term }) => term)]);
 
-    expect(read).toMatchObject({ title: null, company: 'Example Works' });
-    expect(shape(read)).toEqual([['JavaScript:required'], ['SQL:required']]);
-    expect(read.groups[0]!.items[0]!.sourceQuotes).toEqual(['JavaScript', 'JS']);
-    expect(read.dropped).toEqual([{ term: 'Cobol', quotes: ['Cobol'] }]);
+  it.each([
+    ['Java or C#', ['Java', 'C#']],
+    ['experience with Java, C# or Go', ['Java', 'C#', 'Go']],
+    ['Java, C#, or Go', ['Java', 'C#', 'Go']],
+    ['3 years of experience in Java OR Kotlin', ['Java', 'Kotlin']],
+    ['TypeScript,  Python or\nC#', ['TypeScript', 'Python', 'C#']],
+    ['C# or C', ['C', 'C#']],
+    ['Embedded devices or networking', ['Embedded devices', 'networking']],
+  ])('makes one choice of the terms that "%s" offers', (quote, terms) => {
+    const analysis = read(
+      terms.map((term) => found(term, quote)),
+      [],
+      quote,
+    );
+    expect(modes(analysis)).toEqual([['any_of', ...terms]]);
+  });
+
+  it.each([
+    ['Linux and Git', ['Linux', 'Git']],
+    ['C++, Python, and C#', ['C++', 'Python', 'C#']],
+    ['Java, C#', ['Java', 'C#']],
+    ['Docker and monitoring tools such as Grafana', ['Docker', 'Grafana']],
+    // only commas, spaces and "or" may stand between the terms
+    ['Java and/or C#', ['Java', 'C#']],
+    ['Java or C# and Go', ['Java', 'C#', 'Go']],
+    ['Java or similar, such as C#', ['Java', 'C#']],
+    ['Java for C#', ['Java', 'C#']],
+    // a term that the quote doesn't say, and one that has no place of its own
+    ['Java or a related language', ['Java', 'Kotlin']],
+    ['Developer Tools or Rust', ['Developer', 'Developer Tools', 'Rust']],
+  ])('asks for each term of "%s" by itself', (quote, terms) => {
+    const analysis = read(
+      terms.map((term) => found(term, quote)),
+      [],
+      quote,
+    );
+    expect(modes(analysis)).toEqual(terms.map((term) => ['all_of', term]));
+  });
+
+  it('makes no choice across two quotes, nor across the two lists', () => {
+    const text = 'Java or Rust. Kafka or SQL.';
+    expect(modes(read([found('Java'), found('Rust')], [], text))).toEqual([
+      ['all_of', 'Java'],
+      ['all_of', 'Rust'],
+    ]);
+    const lists = read([found('Java', 'Java or Rust')], [found('Rust', 'Java or Rust')], text);
+    expect(modes(lists)).toEqual([
+      ['all_of', 'Java'],
+      ['all_of', 'Rust'],
+    ]);
+  });
+
+  it('takes the importance from the list, checks the quotes and merges', () => {
+    const analysis = read(
+      [found('JavaScript'), found('Cobol')],
+      [found('Kafka', 'Kafka or RabbitMQ'), found('JS'), found('RabbitMQ', 'Kafka or RabbitMQ')],
+      'We ask for JavaScript (JS). Kafka or RabbitMQ is a plus.',
+    );
+
+    expect(analysis).toMatchObject({ title: null, company: 'Example Works' });
+    expect(analysis).not.toHaveProperty('duties');
+    expect(shape(analysis)).toEqual([
+      ['JavaScript:required'],
+      ['Kafka:preferred', 'RabbitMQ:preferred'],
+    ]);
+    expect(analysis.groups[0]!.items[0]!.sourceQuotes).toEqual(['JavaScript', 'JS']);
+    expect(analysis.dropped).toEqual([{ term: 'Cobol', quotes: ['Cobol'] }]);
   });
 });

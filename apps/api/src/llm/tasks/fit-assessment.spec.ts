@@ -1,6 +1,6 @@
 import { redactContacts } from '../redact.js';
 import { fitAssessmentTask } from './fit-assessment.js';
-import { postingAnalysisTask } from './posting-analysis.js';
+import { MAX_LIST_ITEMS } from './posting-analysis.js';
 
 const times = <T>(count: number, value: T) => Array<T>(count).fill(value);
 const assessed = (evidence: string[]) => ({
@@ -9,20 +9,6 @@ const assessed = (evidence: string[]) => ({
   evidence,
   reason: 'Shown',
 });
-const item = {
-  kind: 'skill',
-  term: 'Go',
-  importance: 'required',
-  hard: false,
-  minYears: 0,
-  sourceQuotes: ['Go'],
-};
-const posting = (groups: number, items: number) => ({
-  title: '',
-  company: '',
-  groups: times(groups, { mode: 'any_of', items: times(items, item) }),
-});
-
 describe('the limits of the scoring tasks', () => {
   // the number of approved facts has no limit, and the prompt asks for every one about such work
   it('takes any amount of evidence for a requirement', () => {
@@ -31,19 +17,11 @@ describe('the limits of the scoring tasks', () => {
   });
 
   it('takes an answer for the most requirements that a posting can have', () => {
-    expect(postingAnalysisTask.schema.safeParse(posting(100, 40)).success).toBe(true);
-    const all = { items: times(100 * 40, assessed([])) };
+    const most = 2 * MAX_LIST_ITEMS;
+    const all = { items: times(most, assessed([])) };
     expect(fitAssessmentTask.schema.safeParse(all).success).toBe(true);
-    const more = { items: times(100 * 40 + 1, assessed([])) };
+    const more = { items: times(most + 1, assessed([])) };
     expect(fitAssessmentTask.schema.safeParse(more).success).toBe(false);
-  });
-
-  it('tells the model every limit on the number of things in a posting', () => {
-    expect(postingAnalysisTask.schema.safeParse(posting(101, 1)).success).toBe(false);
-    expect(postingAnalysisTask.schema.safeParse(posting(1, 41)).success).toBe(false);
-    expect(postingAnalysisTask.system).toContain(
-      'at most 100 groups, 40 items in a group and 40 quotes for an item',
-    );
   });
 });
 

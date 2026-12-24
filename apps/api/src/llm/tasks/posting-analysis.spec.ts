@@ -1,28 +1,55 @@
-import { postingAnalysisTask } from './posting-analysis.js';
+import { readAnalysis } from '../../postings/requirements.js';
+import { MAX_LIST_ITEMS, postingAnalysisTask } from './posting-analysis.js';
 
 const { system, schema } = postingAnalysisTask;
-const posting = /An example\. The posting "(.+?)" gives four groups:/.exec(system)![1]!;
-const lines = system.split('gives four groups:\n')[1]!.split('\n');
+const [, posting, reply] = /An example\. For the posting "(.+?)", the reply is:\n(.+)$/.exec(
+  system,
+)!;
+const item = { kind: 'skill', term: 'Go', hard: false, minYears: 0, sourceQuotes: ['Go'] };
+const answer = (required: number, preferred: number) => ({
+  title: '',
+  company: '',
+  duties: [],
+  required: Array(required).fill(item),
+  preferred: Array(preferred).fill(item),
+});
 
 describe('postingAnalysisTask', () => {
-  it('asks for the preferred points as much as the required ones', () => {
-    expect(system).toContain('Go through the whole posting to its end.');
-    expect(postingAnalysisTask.promptVersion).toBe(2);
+  it('asks for two plain lists, with the duties apart from them', () => {
+    expect(system).toContain('Read the posting to its end');
+    expect(system).not.toContain('any_of');
+    expect(Object.keys(schema.shape)).toEqual([
+      'title',
+      'company',
+      'duties',
+      'required',
+      'preferred',
+    ]);
+    expect(postingAnalysisTask).toMatchObject({ promptVersion: 3, schemaVersion: 2 });
   });
 
-  it('shows an example that its own schema takes, with every field written out', () => {
-    const groups = lines.map((line) => JSON.parse(line) as unknown);
-    const { groups: parsed } = schema.parse({ title: '', company: '', groups });
+  it('shows an example that its own schema takes, and that reads as the posting means it', () => {
+    const output = schema.parse(JSON.parse(reply!));
+    const { groups } = readAnalysis(output, posting!, []);
 
-    expect(parsed.map(({ items }) => items.map(({ term }) => term))).toEqual([
-      ['Java', 'Kotlin'],
-      ['Terraform'],
-      ['Kafka', 'RabbitMQ'],
-      ['Public speaking'],
+    expect(
+      groups.map(({ mode, items }) => [
+        mode,
+        ...items.map(({ term, importance }) => `${term}:${importance}`),
+      ]),
+    ).toEqual([
+      ['any_of', 'Java:required', 'Kotlin:required'],
+      ['all_of', 'Terraform:required'],
+      ['all_of', 'Kafka:preferred'],
     ]);
-    for (const { sourceQuotes } of parsed.flatMap(({ items }) => items)) {
-      expect(sourceQuotes).toHaveLength(1);
-      expect(posting).toContain(sourceQuotes[0]);
-    }
+  });
+
+  it('tells the model every limit on the number of things in a posting', () => {
+    expect(schema.safeParse(answer(MAX_LIST_ITEMS, MAX_LIST_ITEMS)).success).toBe(true);
+    expect(schema.safeParse(answer(MAX_LIST_ITEMS + 1, 0)).success).toBe(false);
+    expect(schema.safeParse(answer(0, MAX_LIST_ITEMS + 1)).success).toBe(false);
+    expect(system).toContain(
+      '100 items in "required", as many in "preferred", and 40 quotes for an item',
+    );
   });
 });
