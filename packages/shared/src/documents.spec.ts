@@ -7,7 +7,6 @@ const unit = (part: Record<string, unknown> = {}) => ({
   kind: 'bullet',
   text: 'Cut page load time by 30%',
   supportingFactRevisionIds: [randomUUID()],
-  metricRefs: [{ quote: '30%', factRevisionId: randomUUID(), metricId: randomUUID() }],
   ...part,
 });
 const entry = (part: Record<string, unknown> = {}) => ({
@@ -61,8 +60,6 @@ describe('Unit', () => {
       { revision: 2_147_483_648 },
       { id: 'one' },
       { supportingFactRevisionIds: uuids(MAX_UNIT_FACTS + 1) },
-      { metricRefs: Array.from({ length: 21 }, () => unit().metricRefs[0]) },
-      { metricRefs: [{ quote: '', factRevisionId: randomUUID(), metricId: randomUUID() }] },
     ]) {
       expect(Unit.safeParse(unit(bad)).success, JSON.stringify(bad).slice(0, 80)).toBe(false);
     }

@@ -80,7 +80,9 @@ const NUMBER_WORDS = new Set(
     'two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen',
     'seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety',
     'dozen dozens hundred hundreds thousand thousands million millions billion billions',
-    'half twice doubled tripled halved percent',
+    'zero half halve halved halves halving thirds quarters fifths tenths decade decades percent',
+    'twice double doubled doubles doubling triple tripled triples tripling twofold threefold tenfold',
+    'quadruple quadrupled quadruples quadrupling hundredfold',
   ]
     .join(' ')
     .split(' '),
@@ -115,6 +117,17 @@ export function numbersIn(text: string): string[] {
     );
 }
 
+// A number or number word, a hyphen and words, such as "four-person" or "5,000-seat". It can be used where
+// it stands in a fact. "two-thirds", "30-percent" and "10-fold" are amounts.
+export function isCompound(word: string): boolean {
+  const [first = '', ...rest] = word.split('-');
+  return (
+    rest.length > 0 &&
+    (/^\d[\d,.]*$/.test(first) || (/^\p{L}+$/u.test(first) && numbersIn(first).length > 0)) &&
+    rest.every((part) => /^\p{L}+$/u.test(part) && part !== 'fold' && numbersIn(part).length === 0)
+  );
+}
+
 // "40 hours+" is read as "40+ hours", and "30 percent" as "30%"
 const numbersOf = (text: string) =>
   numbersIn(
@@ -144,8 +157,8 @@ function textsOf(metric: Metric): string[] {
   return [...amountsOf(metric), ...words, metric.period ?? ''];
 }
 
-// The numbers of an accomplishment's line that no result or skill of it holds. It is a hint for the user, and
-// anything doubtful counts as not held.
+// The numbers of an accomplishment's line that no result or skill of it holds, compounds aside. It is a hint
+// for the user, and anything doubtful counts as not held.
 export function uncoveredNumbers({
   text,
   metrics,
@@ -155,5 +168,5 @@ export function uncoveredNumbers({
   'text' | 'metrics' | 'skills'
 >): string[] {
   const held = new Set([...metrics.flatMap(textsOf), ...skills].flatMap(numbersOf).map(same));
-  return [...new Set(numbersOf(text).filter((word) => !held.has(same(word))))];
+  return [...new Set(numbersOf(text).filter((word) => !held.has(same(word)) && !isCompound(word)))];
 }

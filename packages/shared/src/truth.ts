@@ -3,8 +3,8 @@ import { z } from 'zod';
 // What the code checks of a unit's text can find
 export const CodeCheckCode = z.enum([
   'evidence_invalid',
-  'number_unreferenced',
-  'metric_mismatch',
+  'quote_changed',
+  'number_unsupported',
   'name_mismatch',
   'skill_unsupported',
   'strong_verb',

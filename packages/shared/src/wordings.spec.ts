@@ -191,6 +191,41 @@ describe('numbersIn', () => {
     expect(numbersIn('Someone often wrote a network of tensors')).toEqual([]);
   });
 
+  it.each([
+    'zero',
+    'halve',
+    'halves',
+    'halving',
+    'double',
+    'doubles',
+    'doubling',
+    'triple',
+    'triples',
+    'tripling',
+    'quadruple',
+    'quadruples',
+    'quadrupled',
+    'quadrupling',
+    'twofold',
+    'threefold',
+    'tenfold',
+    'hundredfold',
+    'thirds',
+    'quarters',
+    'fifths',
+    'tenths',
+    'decade',
+    'Decades',
+  ])('finds %s', (word) => {
+    expect(numbersIn(`Then ${word}, again`)).toEqual([word]);
+  });
+
+  it('leaves "once", and the singular of a fraction that is also an ordinary word', () => {
+    expect(numbersIn('Once ran a third-party tool in the last quarter at headquarters')).toEqual(
+      [],
+    );
+  });
+
   it('takes no time over a long run of punctuation', () => {
     const started = Date.now();
     expect(numbersIn(`1${'.'.repeat(200_000)}x ${'('.repeat(200_000)}`)).toHaveLength(1);
@@ -293,6 +328,16 @@ describe('uncoveredNumbers', () => {
       what: 'sites in 2 regions',
     } as Metric;
     expect(uncovered('Opened 5 sites in 2 regions, open 24/7', [sites])).toEqual([]);
+  });
+
+  it('leaves out a compound, which can be used as it stands', () => {
+    expect(uncovered('Moved a four-person team to a 5,000-seat, zero-downtime tenant')).toEqual([]);
+    expect(uncovered('Grew it 10-fold, or two-thirds, or 30-percent, or twenty-five')).toEqual([
+      '10-fold',
+      'two-thirds',
+      '30-percent',
+      'twenty-five',
+    ]);
   });
 
   it('knows the numbers of a time span and of a skill', () => {

@@ -4,15 +4,6 @@ import { line, list } from './text.js';
 
 // A summary or a skills item can rest on many facts
 export const MAX_UNIT_FACTS = 100;
-export const MAX_UNIT_METRIC_REFS = 20;
-
-// `quote` is the place in the unit's text that states the number
-export const MetricRef = z.object({
-  quote: line(200),
-  factRevisionId: z.uuid(),
-  metricId: z.uuid(),
-});
-export type MetricRef = z.infer<typeof MetricRef>;
 
 export const UnitKind = z.enum(['bullet', 'summary', 'skill_item']);
 export type UnitKind = z.infer<typeof UnitKind>;
@@ -28,7 +19,6 @@ export const Unit = z.object({
   kind: UnitKind,
   text: line(1000),
   supportingFactRevisionIds: list(z.uuid(), MAX_UNIT_FACTS),
-  metricRefs: list(MetricRef, MAX_UNIT_METRIC_REFS),
 });
 export type Unit = z.infer<typeof Unit>;
 

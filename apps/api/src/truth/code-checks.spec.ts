@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { FactPayload, Metric, ResumeEntry, Unit } from '@resumetailor/shared';
+import {
+  type FactPayload,
+  type Metric,
+  type ResumeEntry,
+  type Unit,
+  wordingsOf,
+} from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
 import { checkEntry, checkUnit } from './code-checks.js';
 
@@ -29,26 +35,59 @@ const fact = (containerId: string | null, payload: FactPayload): ApprovedFact =>
   containerId,
   payload,
 });
-const metric = (
-  value: number,
+type Accomplishment = Extract<FactPayload, { kind: 'accomplishment' }>;
+const change = (
+  direction: 'increase' | 'decrease',
+  subject: string,
+  by: number,
+  unit: string | null = '%',
+  period: string | null = null,
+): Metric => ({ id: randomUUID(), type: 'change', direction, subject, by, unit, period });
+const range = (
+  subject: string,
+  from: number,
+  to: number,
   unit: string | null,
-  direction: Metric['direction'],
-  subject: string | null,
-): Metric => ({ id: randomUUID(), value, unit, direction, subject, period: null, scope: null });
+  period: string | null = null,
+): Metric => ({ id: randomUUID(), type: 'from_to', subject, from, to, unit, period });
+const count = (
+  lead: string,
+  value: number,
+  what: string,
+  rest: { unit?: string; atLeast?: boolean; period?: string } = {},
+): Metric => ({
+  id: randomUUID(),
+  type: 'count',
+  lead,
+  value,
+  what,
+  unit: null,
+  atLeast: false,
+  period: null,
+  ...rest,
+});
 const did = (
   text: string,
   metrics: Metric[] = [],
   used: string[] = [],
   containerId: string | null = job,
+  parts: Partial<Accomplishment> = {},
 ) =>
   fact(containerId, {
     kind: 'accomplishment',
     schemaVersion: 1,
     text,
+    use: 'free',
+    action: null,
+    object: null,
+    method: null,
+    context: null,
     skills: used,
     period: null,
     metrics,
+    ...parts,
   });
+const quoted = (text: string) => did(text, [], [], job, { use: 'quote_only' });
 const employment = (
   containerId: string,
   employer: string | null,
@@ -77,40 +116,33 @@ const studied = fact(school, {
   field: 'Physics',
   period: { start: '2008', end: '2012' },
 });
-const latency = metric(30, '%', 'decrease', 'page load latency');
-const throughput = metric(30, '%', 'increase', 'request throughput');
-const users = metric(1200, 'users', 'absolute', 'active users');
-const uptime = metric(99.9, '%', 'absolute', 'uptime');
-const conversion = metric(20, '%', 'increase', 'signup conversion');
-const speed = metric(2, 'x', 'increase', 'build throughput');
-const saved = metric(1200, 'USD', 'decrease', 'hosting cost');
+const latency = change('decrease', 'page load latency', 30);
+const signups = change('increase', 'signup conversion', 20);
+const users = count('serving', 1200, 'active users');
 const work = did(
   'Contributed to faster pages in TypeScript',
-  [latency, throughput, users, uptime, conversion, speed, saved],
+  [latency, signups, users],
   ['TypeScript'],
 );
 const facts = [here, there, studied, work];
 
-type Ref = [quote: string, of?: Metric, from?: ApprovedFact];
-const unit = (text: string, refs: Ref[] = [], evidence: ApprovedFact[] = [work]): Unit => ({
+const unit = (text: string, evidence: ApprovedFact[] = [work]): Unit => ({
   id: randomUUID(),
   revision: 1,
   kind: 'bullet',
   text,
   supportingFactRevisionIds: evidence.map(({ revisionId }) => revisionId),
-  metricRefs: refs.map(([quote, of = latency, from = work]) => ({
-    quote,
-    factRevisionId: from.revisionId,
-    metricId: of.id,
-  })),
 });
-const check = (
-  text: string,
-  refs: Ref[] = [],
-  evidence: ApprovedFact[] = [work],
-  all: ApprovedFact[] = facts,
-) => checkUnit(unit(text, refs, evidence), all, skills, now);
+const check = (text: string, evidence: ApprovedFact[] = [work], all: ApprovedFact[] = facts) =>
+  checkUnit(unit(text, evidence), all, skills, now);
 const codes = (...args: Parameters<typeof check>) => check(...args).map(({ code }) => code);
+// the words that are reported as numbers
+const loose = (...args: Parameters<typeof check>) =>
+  check(...args)
+    .filter(({ code }) => code === 'number_unsupported')
+    .map(({ quote }) => quote);
+// facts of their own beside the usual ones
+const only = (...own: ApprovedFact[]) => [own, [...facts, ...own]] as const;
 
 describe('evidence_invalid', () => {
   it('passes a unit with approved evidence', () => {
@@ -118,10 +150,10 @@ describe('evidence_invalid', () => {
   });
 
   it('refuses a unit without evidence, and a retired or pending fact', () => {
-    expect(codes('Wrote pages', [], [])).toEqual(['evidence_invalid']);
+    expect(codes('Wrote pages', [])).toEqual(['evidence_invalid']);
     // a retired or pending fact is not among the approved ones
     const gone = did('Wrote pages');
-    expect(check('Wrote pages', [], [work, gone])).toMatchObject([
+    expect(check('Wrote pages', [work, gone])).toMatchObject([
       { code: 'evidence_invalid', severity: 'error', quote: null },
     ]);
   });
@@ -131,502 +163,383 @@ describe('evidence_invalid', () => {
     const over = certification('Certified Cloud Practitioner', '2020-01', '2023-01');
     const later = certification('Certified Cloud Practitioner', '2027-03', null);
     const text = 'Certified Cloud Practitioner';
-    expect(codes(text, [], [held], [held])).toEqual([]);
-    expect(codes(text, [], [over], [over])).toContain('evidence_invalid');
-    expect(codes(text, [], [later], [later])).toContain('evidence_invalid');
-  });
-
-  it('refuses a metric reference that the evidence does not carry', () => {
-    const other = did('Cut page load latency', [metric(30, '%', 'decrease', 'latency')]);
-    const all = [...facts, other];
-    const text = 'Cut page load latency by 30%';
-    expect(codes(text, [['30%']], [work], all)).toEqual([]);
-    for (const bad of [
-      ['30%', latency, other],
-      ['30%', metric(30, '%', 'decrease', 'latency')],
-      ['31%', latency],
-    ] as Ref[]) {
-      expect(codes(text, [bad], [work], all)).toEqual(['evidence_invalid', 'number_unreferenced']);
-    }
+    expect(codes(text, [held], [held])).toEqual([]);
+    expect(codes(text, [over], [over])).toContain('evidence_invalid');
+    expect(codes(text, [later], [later])).toContain('evidence_invalid');
   });
 });
 
-describe('number_unreferenced', () => {
-  it.each([
-    'Cut page load latency by 30%',
-    'Cut page load latency by thirty percent',
-    'Cut page load latency to 1.5s',
-    'Kept a 24/7 rota',
-    'Halved page load latency',
-    'Served thousands of users',
-    'Cut page load latency by a third',
-    'Cut page load latency by one-third',
-    'Cut page load latency by two thirds',
-    'Cut page load latency to zero',
-    'A decade of building pages',
-    'Decades of building pages',
-    'Migrated the 2024 legacy servers',
-    'resulting in 2000 paying customers',
-  ])('refuses an amount without a reference: %j', (text) => {
-    expect(codes(text)).toEqual(['number_unreferenced']);
-  });
+// about twenty invented results, one of each shape
+const RESULTS: Metric[] = [
+  change('decrease', 'page load time', 30),
+  change('increase', 'signup conversion', 20),
+  change('decrease', 'build time', 2.5, 'min'),
+  change('increase', 'throughput', 3, 'x'),
+  change('decrease', 'hosting cost', 5000, 'USD'),
+  change('increase', 'revenue', 1200000, '$', 'in 6 months'),
+  change('decrease', 'memory use', 512, null, 'within 2 weeks'),
+  change('increase', 'test coverage', 0.5, 'percent'),
+  change('decrease', 'response time', 40, 'ms', 'in 2019'),
+  range('build time', 40, 5, 'min'),
+  range('uptime', 99, 99.9, '%'),
+  range('frame rate', 30, 60, 'fps', 'over 3 months'),
+  range('error count', 1500, 0, null),
+  range('monthly spend', 9000, 7000, '€'),
+  count('serving', 1200, 'active users'),
+  count('mentoring', 100, 'developers', { atLeast: true }),
+  count('securing', 50000, 'in grants', { unit: 'USD' }),
+  count('reaching', 90, 'test coverage', { unit: '%' }),
+  count('hosting', 40, 'meetups', { period: 'in 2 years' }),
+  count('across', 3, 'regions', { unit: 'x', atLeast: true }),
+  count('answering within', 40, 'at the peak', { unit: 'ms' }),
+];
+const AROUND: ((words: string) => string)[] = [
+  (words) => words,
+  (words) => `${words[0]!.toUpperCase()}${words.slice(1)} by adding a cache.`,
+  (words) => `Rewrote the service, ${words} for the team`,
+  (words) => `Rewrote the service and ${words}.`,
+  (words) => words.toUpperCase(),
+  (words) => `Rewrote it (${words}), then left`,
+  (words) => `"${words}"; kept it`,
+  (words) => `Rewrote it: ${words}!`,
+  (words) => `Rewrote it, ${words}\u2014and kept it`,
+  (words) => `Rewrote it\u2014${words}`,
+  (words) => `Rewrote  the\nservice,\n${words.replaceAll(' ', '  ')}`,
+];
 
-  it('wants a reference for each amount', () => {
-    expect(check('Cut page load latency by 30% for 1,200 active users', [['30%']])).toMatchObject([
-      { code: 'number_unreferenced', quote: '1,200' },
-    ]);
-    expect(
-      codes('Cut page load latency by 30% for 1,200 active users', [
-        ['30%'],
-        ['1,200 active users', users],
-      ]),
-    ).toEqual([]);
-  });
-
-  it.each([
-    'Shipped the editor in 2021',
-    'Shipped the editor in March 2018',
-    'Shipped the editor in Q3 2021',
-    'Ran the editor 2019-2021',
-    'Ran the editor since 2019',
-    '8 years of experience',
-    'Wrote one of the first editors',
-    'Watched p95 and p99 in 1:1 reviews',
-    'Shipped zero-downtime deploys with a third-party tool',
-  ])('takes a date or a length of time that the evidence has: %j', (text) => {
-    expect(codes(text)).toEqual([]);
-  });
-
-  it.each([
-    'Shipped the editor in 2017',
-    'Shipped the editor in February 2018',
-    'Shipped the editor in 2027',
-    'Ran the editor 2016-2021',
-    '9 years of experience',
-    'Cut review time by 2 months',
-    'Built editors for over 8 years',
-    'Worked on a 5-year contract',
-    'Retained audit logs for 7 years',
-    'Signed the client for 5 years',
-    'Eliminated 2 months of manual testing',
-    'Trimmed 2 months in lead time',
-    'Slashed 2 months with automation',
-    'Delivered with 2 months to spare',
-  ])('refuses one that it does not have: %j', (text) => {
-    expect(codes(text)).toEqual(['number_unreferenced']);
-  });
-
-  it.each([
-    'from 2013 to present',
-    '2013 to the present',
-    'from March 2013 to now',
-    '2013 onwards',
-    'since early 2013',
-    'since 2013-03',
-    'since Q3 2013',
-    'since March 3, 2013',
-    'since the summer of 2013',
-    'since 03/2013',
-    '2013-present',
-    'from 2013 through present',
-    '2013 thru today',
-    '2013 up to now',
-    '2013 - ongoing',
-    '2013 and continuing',
-    'from 2013 to this day',
-    'between 2013 and now',
-    'from 2013 on',
-  ])('does not take a job that has ended as going on: %j', (when) => {
-    const ran = did('Ran the editor', [], [], otherJob);
-    const all = [there, ran];
-    expect(codes(`Ran the editor ${when}`, [], [ran], all)).toEqual(['number_unreferenced']);
-  });
-
-  it.each(['from 2019 to present', 'since early 2019', 'since Q3 2019', '2019 onwards'])(
-    'takes a job that goes on: %j',
-    (when) => {
-      expect(codes(`Ran the editor ${when}`)).toEqual([]);
+describe('numbers: a wording of a result', () => {
+  it.each(RESULTS.map((result) => [wordingsOf(result).at(-1)!, result] as const))(
+    'passes every wording wherever it stands: %j',
+    (_, result) => {
+      const [own, all] = only(did('Rewrote the service', [result]));
+      for (const words of wordingsOf(result)) {
+        for (const place of AROUND) {
+          const text = place(words);
+          expect(check(text, own, all), JSON.stringify(text)).toEqual([]);
+        }
+      }
     },
   );
 
-  it.each([
-    'February 2018-2021',
-    'Feb 2018 - 2021',
-    'Q1 2017-2021',
-    'Jan-Jun 2018',
-    'early 2018',
-    'the start of 2018',
-    'March and November 2018',
-    'Q1-Q4 2018',
-  ])('keeps the month or part of a year that is written: %j', (when) => {
-    const late = employment(job, 'Example Works', null, '2018-09', 'present');
-    const ran = did('Ran the editor');
-    expect(codes(`Ran the editor ${when}`, [], [ran], [late, ran])).toContain(
-      'number_unreferenced',
+  it('takes two results, and a name of the record before one', () => {
+    expect(check('Reduced page load latency by 30%, serving 1,200 active users')).toEqual([]);
+  });
+
+  it('takes the longer of two wordings that hold each other', () => {
+    const [own, all] = only(
+      did('Grew it', [
+        count('serving', 1200, 'users'),
+        count('serving', 1200, 'users in 2 regions'),
+        change('decrease', 'latency', 30, '%', 'in 6 months'),
+      ]),
     );
-  });
-
-  it('knows nothing of a time that the fact does not state', () => {
-    const vague = employment(otherJob, 'Northwind Labs', null, '2012', null);
-    const old = did('Ran the editor', [], [], otherJob);
-    const at = (text: string) => codes(text, [], [old], [vague, old]);
-    expect(at('Ran the editor in 2012')).toEqual([]);
-    expect(at('Ran the editor in 2013')).toEqual(['number_unreferenced']);
-    expect(at('Ran the editor since 2012')).toEqual(['number_unreferenced']);
-    expect(at('Ran the editor for 2 years')).toEqual(['number_unreferenced']);
+    expect(codes('Serving 1,200 users in 2 regions', own, all)).toEqual([]);
+    expect(codes('Cut latency by 30% in 6 months', own, all)).toEqual([]);
   });
 
   it.each([
-    "8+ years' professional experience",
-    'Over 8 years of hands-on industry experience',
-    '8 years of TypeScript experience',
-    '8 years of professional TypeScript experience',
-    '8 years of experience with TypeScript',
-    '8 years of experience using TypeScript and JavaScript.',
-    'With over 8 years of TypeScript experience',
-    'Software Engineer with 8 years of experience, mainly in TypeScript.',
-    'software engineer with over 8 years of experience (TypeScript).',
-    'Software Engineer with 8 years of experience - including TypeScript',
-    'Builds editors. With 8 years of experience.',
-    '8 years of experience, with TypeScript',
-    '8 years of experience. Builds web applications.',
-    '8 years of experience: TypeScript.',
-    '8 years of experience (TypeScript); builds editors',
-    '8 years of experience; a builder of editors',
-  ])('takes a length of experience that the dates show: %j', (text) => {
-    const own = did('Built editors in TypeScript and JavaScript', [], ['TypeScript', 'JavaScript']);
-    expect(codes(text, [], [work, own], [...facts, own])).toEqual([]);
-  });
-
-  it.each([
-    '8 years of experience building editors',
-    '8 years of experience leading teams',
-    '8 years of experience working in payments',
-    '8 years of experience as a Software Engineer',
-    '8 years of experience at Example Works',
-    '8 years of experience in software development',
-    '8 years of software development experience',
-    '8 years of experience with TypeScript in production',
-    '8 years of experience with TypeScript since 2019',
-    '8 years of experience with TypeScript, embedded systems',
-    '8 years of experience, mainly payments',
-    '8 years of experience, including in payments',
-    '8 years of experience - in payments',
-    '8 years of experience (in payments)',
-    '8 years of experience (TypeScript) building editors',
-    '(8 years of experience) in payments',
-    '8 years of experience-led design',
-    '8 years of experience!',
-    '8 years of experience and payments',
-    '8 years of experience with TypeScript at Example Works',
-    '8 years of experience with TypeScript, building editors',
-    '8 years of experience across TypeScript in production',
-    '8 years of experience as an Engineering Manager',
-    '8 years of experience, working in payments',
-    '8 years of experience, building services',
-    '8 years of experience: editors and their tests',
-    '8 years of experience - a builder of editors',
-    '8 years of experience (2019-present)',
-    '8 years of experience with TypeScript - building editors',
-    '8 years of experience,',
-    'Mentored engineers with 8 years of experience',
-    'Mentored interns with 5 years of experience.',
-    'Hired engineers with 5 years of experience.',
-    'Payments engineer with 8 years of experience',
-    'Mentored a Software Engineer with 8 years of experience',
-    'Led a team averaging 8 years of experience',
-    'Builds editors; 8 years of experience.',
-    'Developer (8 years of experience).',
-    'Hired peers, e.g. 8 years of experience.',
-  ])('needs a metric for anything more than a length of experience: %j', (text) => {
-    expect(codes(text)).toContain('number_unreferenced');
-  });
-
-  it('says how a length of experience can pass', () => {
-    const [result] = check('8 years of experience building editors');
-    expect(result!.message).toContain(
-      'a sentence that starts with it (or with "<job title> with")',
-    );
-  });
-
-  it('takes the longer of two skill names', () => {
-    const own = did('Built services with Spring Boot', [], ['Spring Boot']);
-    expect(codes('8 years of Spring Boot experience', [], [work, own], [...facts, own])).toEqual(
-      [],
-    );
-  });
-
-  it.each([
-    '8 years of payments experience',
-    '8 years of experience in payments',
-    '8 years of experience with TypeScript and payments',
-    'Over the past 3 years of experience',
-    '8 years of experience across payments',
-    '8 years of experience on embedded systems',
-    '8 years of experience for banks',
-    '8 years of experience with TypeScript and distributed systems',
-    '8 years of experience with TypeScript, embedded systems',
-    '8 years of experience with TypeScript in payments',
-    '8 years of experience as a payments architect',
-    '8 years of experience at Initech',
-  ])('cannot check an experience in something it does not know: %j', (text) => {
-    expect(codes(text)).toEqual(['number_unreferenced']);
-  });
-
-  it.each([
-    '8 years of Kubernetes experience',
-    '8 years of experience with Kubernetes',
-    '8 years of TypeScript and Kubernetes experience',
-    '8 years of experience building Kubernetes tools',
-  ])('counts only the facts that name the skill: %j', (text) => {
-    const recent = fact(job, {
-      kind: 'accomplishment',
-      schemaVersion: 1,
-      text: 'Ran the Kubernetes clusters',
-      skills: ['K8s'],
-      period: { start: '2026-01', end: 'present' },
-      metrics: [],
-    });
-    const all = [...facts, recent];
-    const at = (claim: string) => codes(claim, [], [work, recent], all);
-    expect(at(text)).toEqual(['number_unreferenced']);
-    expect(at('8 years of experience')).toEqual([]);
-    expect(at('11 months of Kubernetes experience')).toEqual([]);
-  });
-
-  it('reads a skill with a dot in its name in a length of experience', () => {
-    const own = did('Ran the Node.js services', [], ['Node.js', 'TypeScript']);
-    const at = (text: string) => codes(text, [], [work, own], [...facts, own]);
-    for (const text of [
-      '8 years of Node.js experience',
-      '8 years of experience with Node.js and TypeScript.',
-      '8 years of experience with TypeScript. Built services',
-    ]) {
-      expect(at(text), text).toEqual([]);
-    }
-    expect(at('8 years of experience with Node.js and payments')).toEqual(['number_unreferenced']);
-  });
-
-  it('takes a certificate to hold from its issue to its expiry', () => {
-    const held = certification('Certified Cloud Practitioner', '2024-01', '2027-01');
-    const at = (text: string, cert = held) => codes(text, [], [cert], [cert]);
-    for (const text of ['valid until 2027', '2024-2027', 'since 2024', 'held in 2025']) {
-      expect(at(`Certified Cloud Practitioner, ${text}`), text).toEqual([]);
-    }
-    expect(at('Certified Cloud Practitioner, valid until 2028')).toEqual(['number_unreferenced']);
-    const open = certification('Certified Cloud Practitioner', '2024-01', null);
-    expect(at('Certified Cloud Practitioner, 2024', open)).toEqual([]);
-    expect(at('Certified Cloud Practitioner, valid until 2027', open)).toEqual([
-      'number_unreferenced',
-    ]);
-  });
-
-  it('keeps to the dates of an accomplishment that has its own', () => {
-    const rewrite = fact(job, {
-      kind: 'accomplishment',
-      schemaVersion: 1,
-      text: 'Rewrote the editor',
-      skills: [],
-      period: { start: '2020', end: '2020' },
-      metrics: [],
-    });
-    const at = (text: string) => codes(text, [], [rewrite], [...facts, rewrite]);
-    expect(at('Rewrote the editor in 2020')).toEqual([]);
-    expect(at('Rewrote the editor in 2021')).toEqual(['number_unreferenced']);
-  });
-
-  it('says each thing once', () => {
-    expect(check('Cut it by 40% and by 40%', [], [work, work])).toHaveLength(1);
-  });
-
-  it('takes digits in a name of the evidence', () => {
-    const moved = did('Moved files to S3 and Office 365 with Python 3', [], ['Python 3']);
-    const all = [...facts, moved];
-    expect(codes('Moved S3, Office 365 and Python 3 work', [], [moved], all)).toEqual([]);
-    expect(codes('Moved EC2 work', [], [moved], all)).toEqual(['number_unreferenced']);
-  });
-});
-
-describe('metric_mismatch', () => {
-  const mismatch = ['metric_mismatch'];
-
-  it.each<[string, Metric, string]>([
-    ['Raised signup conversion by 20%', conversion, '20%'],
-    ['Raised signup conversion by 20 percent', conversion, '20 percent'],
-    ['Signup conversion up twenty percent', conversion, 'twenty percent'],
-    ['Cut page load latency by 30%', latency, '30%'],
-    ['30% lower page load latency', latency, '30%'],
-    ['Delivered a 30% reduction in latency', latency, '30%'],
-    ['Cut page loads and the latency of search by 30%', latency, '30%'],
-    ['Grew request throughput 30%', throughput, '30%'],
-    ['Served 1,200 active users', users, '1,200'],
-    ['Served 1.2k active users', users, '1.2k'],
-    ['Kept 99.9% uptime', uptime, '99.9%'],
-    ['Improved uptime to 99.9%', uptime, '99.9%'],
-    ['Doubled build throughput', speed, 'Doubled'],
-    ['Made 2x the build throughput', speed, '2x'],
-    ['Saved $1.2k in hosting cost', saved, '$1.2k'],
-    ['Cut latency by 30%, from a slow start', latency, '30%'],
-    ['Built pages used by 1,200 active users', users, '1,200'],
-    ['Made page load latency 30% lower', latency, '30%'],
-    ['Page load latency: down 30%', latency, '30%'],
-    ['Cut hosting costs for 1,200 active users', users, '1,200'],
-    ['Cut the number of active users to 1,200', users, '1,200'],
-    ['Reduced load on 1,200 active users', users, '1,200'],
-    ['Improved page load latency by 30%', latency, '30%'],
-  ])('passes %j', (text, of, quote) => {
-    expect(check(text, [[quote, of]])).toEqual([]);
-  });
-
-  it.each<[string, Metric, string]>([
     // 20% written as 40%
-    ['Raised signup conversion by 40%', conversion, '40%'],
-    // +30% throughput written as a cut of latency
-    ['Cut latency 30%', throughput, '30%'],
-    ['Cut request throughput by 30%', throughput, '30%'],
-    ['Raised page load latency by 30%', latency, '30%'],
-    ['Cut page load latency to 30%', latency, '30%'],
-    ['Increased uptime by 99.9%', uptime, '99.9%'],
-    ['Delivered a 99.9% improvement in uptime', uptime, '99.9%'],
-    ['Increased uptime 99.9%', uptime, '99.9%'],
-    ['Cut build costs by 30%', latency, '30%'],
-    ['Cut build time by 30%', latency, '30%'],
-    ['Cut costs 30% and improved page load latency', latency, '30%'],
-    ['Served 1,200 servers', users, '1,200'],
-    ['Served $1,200 active users', users, '$1,200'],
-    ['Saved $1.2M in hosting cost', saved, '$1.2M'],
-    ['Cut 1,200 active users', users, '1,200'],
-    ['Eliminated 1,200 active users', users, '1,200'],
-    ['Removed all 1,200 active users', users, '1,200'],
-    ['1,200 active users removed', users, '1,200'],
-    ['Reduced uptime 99.9%', uptime, '99.9%'],
-    // a level, and the metric is a change
-    ['Achieved 30% request throughput', throughput, '30%'],
-    ['Request throughput of 30%', throughput, '30%'],
-  ])('refuses %j', (text, of, quote) => {
-    expect(codes(text, [[quote, of]])).toEqual(mismatch);
+    ['increased signup conversion by 40%', '40%'],
+    ['increased signup conversion by thirty percent', 'thirty'],
+    ['reduced page load latency by 130%', '130%'],
+    ['reduced page load latency by 30%5', '30%5'],
+    ['reduced page load latency by 30%+', '30%+'],
+    ['reduced page load latency by 30%-40%', '30%-40%'],
+    ['reduced page load latency by 30%\u201340%', '30%-40%'],
+    ['reduced page load latency by 30 %', '30'],
+    ['reduced page load latency by 3\u200b0\u0660%', '30\u0660%'],
+    ['serving 1.2k active users', '1.2k'],
+    ['serving 1,200,000 active users', '1,200,000'],
+    ['serving $1,200 active users', '$1,200'],
+    ['serving 1,200+ active users', '1,200+'],
+    ['serving 1200 active users', '1200'],
+    ['Cut 1,200 active users', '1,200'],
+    ['Cut page load latency for 30% of users', '30%'],
+    ['Raised the frame rate to 30fps', '30fps'],
+    ['Held 30fps', '30fps'],
+    ['Hired engineers with min. 5 years of experience.', '5'],
+    ['Reduced page load latency by 30% in 2021', '2021'],
+    ['Doubled signup conversion', 'Doubled'],
+    ['Kept it for a decade', 'decade'],
+    ['Cut incidents to zero', 'zero'],
+    ['Cut it by two thirds', 'two'],
+    ['Shipped in March 2018', '2018'],
+    ['Ran the editor 2019-2021', '2019-2021'],
+    ['Wrote \u0663 editors', '\u0663'],
+    ['Wrote \uff13 editors', '3'],
+    ['Wrote m\u00b2 editors', 'm2'],
+  ])('refuses %j', (text, quote) => {
+    expect(loose(text)).toContain(quote);
+    expect(codes(text)).toContain('number_unsupported');
   });
 
-  it('reads a part of a million as that part', () => {
-    const served = metric(500_000, 'users', 'absolute', 'active users');
-    const many = metric(1_000_000, 'users', 'absolute', 'active users');
-    const own = did('Served active users', [served, many]);
-    const at = (text: string, quote: string, of: Metric) =>
-      codes(text, [[quote, of, own]], [own], [...facts, own]);
-    expect(at('Served half a million active users', 'half a million', served)).toEqual([]);
-    expect(at('Served half a million active users', 'half a million', many)).toEqual(mismatch);
-    expect(at('Served a quarter of a million active users', 'a million', many)).toEqual(mismatch);
+  it('does not take a change of one thing for a change of another', () => {
+    const [own, all] = only(did('Raised it', [change('increase', 'request throughput', 30)]));
+    expect(loose('Cut latency by 30%', own, all)).toEqual(['30%']);
   });
 
-  it('takes a level that was reached by removing, and counts of what was added', () => {
-    const removed = metric(300, null, 'absolute', 'manual steps');
-    const tests = metric(40, null, 'absolute', 'tests');
-    const own = did('Removed 300 manual steps and wrote tests', [removed, tests]);
-    const at = (text: string, quote: string, of: Metric) =>
-      codes(text, [[quote, of, own]], [own], [...facts, own]);
-    expect(at('300 manual steps removed', '300', removed)).toEqual([]);
-    expect(at('Removed 300 manual steps', '300', removed)).toEqual([]);
-    expect(at('Added 40 tests', '40', tests)).toEqual([]);
-  });
-
-  it('looks at each use of a number', () => {
-    expect(codes('Cut page load latency by 30% and cut costs by 30%', [['30%']])).toEqual(mismatch);
-    expect(
-      codes('Cut page load latency by 30% and grew request throughput by 30%', [
-        ['30%'],
-        ['30%', throughput],
+  it('refuses a result that goes on where its own words end', () => {
+    const [own, all] = only(
+      did('Grew it', [
+        change('increase', 'sales', 30, null),
+        change('increase', 'reach', 5),
+        count('mentoring', 100, 'developers', { atLeast: true }),
+        count('coaching', 100, 'interns'),
       ]),
-    ).toEqual([]);
-  });
-
-  it('knows what a metric measures by the fact when it has no subject', () => {
-    const bare = metric(30, '%', 'decrease', null);
-    const fix = did('Sped up the invoice export', [bare]);
-    const all = [...facts, fix];
-    expect(codes('Cut invoice export time by 30%', [['30%', bare, fix]], [fix], all)).toEqual([]);
-    expect(codes('Cut memory use by 30%', [['30%', bare, fix]], [fix], all)).toEqual(mismatch);
-  });
-
-  it('takes no number or unit word for the thing that was measured', () => {
-    for (const [text, value] of [
-      ['Cut it by 30%', '30%'],
-      ['Cut it by thirty percent', 'thirty percent'],
-      ['Cut it by 30 percent', '30 percent'],
-      ['Improved it by 30%', '30%'],
-      ['Made it 30% lower', '30%'],
+    );
+    for (const text of [
+      'increased sales by 30 %',
+      'increased sales by 30 k',
+      'increased sales by 30 M',
+      'increased sales by 30 bn',
+      'increased sales by 30 percent',
+      'increased sales by 30 million',
+      'increased sales by 30 000',
+      'increased sales by 30,000',
+      'increased sales by 30.5',
+      'increased reach by 5%.0',
+      'mentoring 100 developers',
+      'coaching 100+ interns',
+      'recoaching 100 interns',
+      '-coaching 100 interns',
     ]) {
-      const bare = metric(30, '%', 'decrease', null);
-      const fix = did(text!, [bare]);
-      const claim = `${text!.split(' ')[0]} memory use by ${value}`;
-      expect(codes(claim, [[value!, bare, fix]], [fix], [...facts, fix]), text).toEqual(mismatch);
+      expect(codes(text, own, all), text).toContain('number_unsupported');
     }
-    const percent = metric(30, 'percent', 'decrease', 'page load latency');
-    const own = did('Cut page load latency', [percent]);
-    const all = [...facts, own];
-    expect(
-      codes('Cut memory use by 30 percent', [['30 percent', percent, own]], [own], all),
-    ).toEqual(mismatch);
-    const hours = metric(3, 'hours', 'decrease', 'release work');
-    const released = did('Cut release work', [hours]);
-    expect(
-      codes(
-        'Cut review by 3 hours',
-        [['3 hours', hours, released]],
-        [released],
-        [...facts, released],
-      ),
-    ).toEqual(mismatch);
+  });
+
+  it('takes no wording of a fact that is not cited, or not approved or in use', () => {
+    const [own, all] = only(did('Sped up search', [change('decrease', 'search time', 45)]));
+    const text = 'cut search time by 45%';
+    expect(codes(text, own, all)).toEqual([]);
+    expect(codes(text, [work], all)).toEqual(['number_unsupported']);
+    // a retired or pending fact is not among the approved ones
+    expect(codes(text, own, facts)).toEqual(['evidence_invalid', 'number_unsupported']);
+    const [later, soon] = only(
+      did('Sped up search', [change('decrease', 'search time', 45)], [], null, {
+        period: { start: '2027-03', end: null },
+      }),
+    );
+    expect(codes(text, later, soon)).toEqual(['evidence_invalid', 'number_unsupported']);
+  });
+});
+
+describe('numbers: the exact line', () => {
+  const line =
+    'Led the move of 40 Kubernetes services at Northwind Labs, cutting costs 25% in 2019.';
+  const [own, all] = only(did(line, []));
+
+  it.each([line, line.slice(0, -1), `  ${line.replaceAll(' ', ' \n ')}  `])(
+    'passes the number, name, skill and verb checks: %j',
+    (text) => {
+      expect(check(text, own, all)).toEqual([]);
+      expect(check(text, [work, ...own], all)).toEqual([]);
+    },
+  );
+
+  it.each([
+    line.replace('40', '41'),
+    line.replace('Led', 'Lead'),
+    line.toUpperCase(),
+    `${line}.`,
+    line.replace(', cutting costs 25% in 2019', ''),
+  ])('does not pass a line that is changed: %j', (text) => {
+    expect(codes(text, own, all)).toContain('number_unsupported');
+  });
+
+  it('still checks the evidence', () => {
+    const gone = did('Wrote pages');
+    expect(codes(line, [...own, gone], all)).toEqual(['evidence_invalid']);
+    expect(codes(line, own, facts)).toContain('number_unsupported');
+    expect(codes(line, [work], all)).toContain('number_unsupported');
+  });
+});
+
+describe('quote_changed', () => {
+  const line = 'Head hunted to help start a new department within Example Fiber in 2021.';
+  const [own, all] = only(quoted(line));
+
+  it.each([line, line.slice(0, -1), line.replaceAll(' ', '  ')])('takes the line: %j', (text) => {
+    expect(check(text, own, all)).toEqual([]);
   });
 
   it.each([
-    'Made page loads 30% slower in latency',
-    'Made page load latency 30% worse',
-    'Made page load latency 30% longer',
-    'Made page load latency 30% larger',
-  ])('refuses a comparison that says the opposite: %j', (text) => {
-    expect(codes(text, [['30%']])).toEqual(mismatch);
+    ['one word changed', line.replace('help', 'helped')],
+    ['shortened', 'Head hunted to help start a new department.'],
+    ['merged with another line', `${line} Contributed to faster pages in TypeScript.`],
+    ['other case', line.toUpperCase()],
+  ])('refuses a line with %s', (_, text) => {
+    expect(check(text, own, all)).toContainEqual({
+      code: 'quote_changed',
+      severity: 'error',
+      quote: null,
+      message: expect.any(String),
+    });
   });
 
-  it.each(['Made page loads 30% faster', 'Made page load latency 30% shorter'])(
-    'takes a comparison that says the same: %j',
+  it('refuses the line beside any other fact', () => {
+    expect(codes(line, [...own, work], all)).toEqual(['quote_changed']);
+    expect(codes(line, [...own, here], all)).toEqual(['quote_changed']);
+    expect(codes(line, [...own, quoted('Ran the desk')], all)).toContain('quote_changed');
+    expect(codes(line, [...own, ...own], all)).toEqual([]);
+  });
+});
+
+describe('numbers: compounds of the evidence', () => {
+  const [own, all] = only(
+    did('Moved a four-person team to a 5,000-seat tenant', [], [], job, {
+      method: 'with a three-stage rollout',
+      context: 'for a Twenty-bed ward',
+    }),
+  );
+
+  it.each([
+    'Built tools for a four-person team',
+    'Four-person teams: built their tools',
+    'Ran the 5,000-seat tenant.',
+    'Planned a three-stage rollout',
+    'Wrote the (twenty-bed) rota',
+  ])('takes %j', (text) => {
+    expect(codes(text, own, all)).toEqual([]);
+  });
+
+  it.each([
+    'Built tools for a five-person team',
+    'Built tools for a 4-person team',
+    'Built tools for a four person team',
+    'Ran the 5000-seat tenant',
+    'Ran the 15,000-seat tenant',
+    'Ran the $5,000-seat tenant',
+    'Ran a four-person-year effort',
+  ])('refuses %j', (text) => {
+    expect(codes(text, own, all)).toEqual(['number_unsupported']);
+  });
+
+  it('takes a compound only from a cited fact', () => {
+    expect(codes('Built tools for a four-person team', [work], all)).toEqual([
+      'number_unsupported',
+    ]);
+  });
+
+  it.each([
+    ['Grew the team by twenty-five', 'Hired twenty-five engineers'],
+    ['Cut it by two-thirds', 'Cut latency by two-thirds'],
+    ['Grew it by 30-percent', 'Cut costs by 30-percent'],
+    ['Grew it 10-fold', 'Grew revenue 10-fold'],
+    ['Grew it 30-40', 'Hired 30-40 engineers'],
+  ])('does not take an amount of %j for a compound', (written, claim) => {
+    const [cited, held] = only(did(written));
+    expect(codes(claim, cited, held)).toContain('number_unsupported');
+  });
+});
+
+describe('numbers: names of the evidence', () => {
+  const [own, all] = only(
+    did('Moved files to S3 and Office 365 with Python 3', [], ['Office 365', 'Python 3', 'S3']),
+  );
+
+  it.each(['Moved S3, Office 365 and Python 3 work', 'Moved office 365 files (S3).'])(
+    'takes digits in a name of the evidence: %j',
     (text) => {
-      expect(codes(text, [['30%']])).toEqual([]);
+      expect(codes(text, own, all).filter((code) => code === 'number_unsupported')).toEqual([]);
     },
   );
 
-  it('takes "faster" and "cheaper" only for what has a speed or a price', () => {
-    const spend = metric(30, '%', 'decrease', 'build costs');
-    const own = did('Cut build costs', [spend]);
-    const at = (text: string) => codes(text, [['30%', spend, own]], [own], [...facts, own]);
-    expect(at('Made builds 30% cheaper')).toEqual([]);
-    expect(at('Made builds 30% faster')).toEqual(mismatch);
-    expect(codes('Made page loads 30% cheaper', [['30%']])).toEqual(mismatch);
+  it.each([
+    ['Moved EC2 work', 'EC2'],
+    ['Moved 365 users to Office', '365'],
+    ['Moved S3.5 work', 'S3.5'],
+    ['Moved $365 to Office 365,000', '$365'],
+  ])('refuses %j', (text, quote) => {
+    expect(loose(text, own, all)).toContain(quote);
   });
 
-  it.each(['5MM', '5mn', '5 MM', '5us', '5 grand in'])(
-    'does not read %j as the bare number',
-    (written) => {
-      const served = metric(5, 'users', 'absolute', 'active users');
-      const own = did('Served active users', [served]);
-      const all = [...facts, own];
-      expect(
-        codes(`Served ${written} active users`, [[written, served, own]], [own], all),
-      ).toContain('metric_mismatch');
-    },
+  it('takes digits in the name of an employer of the evidence, and of no other', () => {
+    const at = employment(job, 'Studio 54', 'Analyst', '2018', 'present');
+    const made = did('Built reports');
+    const all54 = [at, made, there];
+    expect(codes('Built reports at Studio 54', [made], all54)).toEqual([]);
+    const elsewhere = employment(otherJob, '7 Layers', 'Analyst', '2012', '2015');
+    expect(codes('Built reports at 7 Layers', [made], [...all54, elsewhere])).toEqual([
+      'number_unsupported',
+      'name_mismatch',
+    ]);
+  });
+
+  it('counts a skill and a name of a part of the fact as shown', () => {
+    const [cited, held] = only(
+      did('Sped up the pages', [change('decrease', 'Kubernetes spend', 30)], [], job, {
+        method: 'by adding a Spring Boot cache',
+      }),
+    );
+    expect(codes('Cut Kubernetes spend by 30% with Spring Boot', cited, held)).toEqual([]);
+  });
+});
+
+describe('numbers: a length of experience', () => {
+  // the job runs from March 2018 to December 2026: 106 months
+  const [own, all] = only(
+    did('Built editors in TypeScript and JavaScript', [], ['TypeScript', 'JavaScript']),
   );
+  const at = (text: string) => codes(text, [work, ...own], all);
 
-  it('takes a unit that is written onto its number', () => {
-    const frames = metric(60, 'fps', 'absolute', 'frame rate');
-    const own = did('Held the frame rate', [frames]);
-    const all = [...facts, own];
-    expect(codes('Held a frame rate of 60fps', [['60fps', frames, own]], [own], all)).toEqual([]);
+  it.each([
+    '8 years of experience',
+    '8 years of experience.',
+    '8+ years of experience',
+    '106 months of experience',
+    '1 year of experience',
+    'With 8 years of experience. Builds editors.',
+    'Over 8 years of experience with TypeScript',
+    '8 years of experience in TypeScript. Builds editors',
+    'Software Engineer with 8 years of experience.',
+    'software engineer with 8+ years of experience in javascript',
+    '8 years  of experience with\nTS',
+  ])('takes what the dates show: %j', (text) => {
+    expect(at(text)).toEqual([]);
   });
 
-  it('knows a subject by another name of its skill', () => {
-    const pods = metric(30, '%', 'decrease', 'Kubernetes spend');
-    const tuned = did('Tuned Kubernetes', [pods], ['Kubernetes']);
-    const all = [...facts, tuned];
-    expect(codes('Cut K8s bills by 30%', [['30%', pods, tuned]], [tuned], all)).toEqual([]);
+  it.each([
+    '9 years of experience',
+    '107 months of experience',
+    '8 years of experience building editors',
+    '8 years of TypeScript experience',
+    '8 years of experience with TypeScript and JavaScript',
+    '8 years of experience with TypeScript, JavaScript',
+    '8 years of experience in payments',
+    '8 years of experience-led design',
+    '8 years of experience, with TypeScript',
+    'Mentored engineers with 8 years of experience',
+    'Builds editors with 8 years of experience',
+    'Builds editors. 8 years of experience.',
+    'Engineering Manager with 8 years of experience',
+    'With over 8 years of experience',
+    'Eight years of experience',
+    '8 years experience',
+    '8.5 years of experience',
+    '8-year experience',
+  ])('refuses %j', (text) => {
+    expect(at(text)).toContain('number_unsupported');
+  });
+
+  it('is refused one month short', () => {
+    const other = randomUUID();
+    const short = employment(other, 'Initech', 'Analyst', '2019-01', '2026-11');
+    const made = did('Built reports', [], [], other);
+    const at95 = (text: string) => codes(text, [made], [short, made]);
+    expect(at95('95 months of experience')).toEqual([]);
+    expect(at95('8 years of experience')).toEqual(['number_unsupported']);
+  });
+
+  it('counts for a skill only the facts that name it', () => {
+    const recent = did('Ran the Kubernetes clusters', [], ['K8s'], job, {
+      period: { start: '2026-01', end: 'present' },
+    });
+    const held = [...facts, recent];
+    const claim = (text: string) => codes(text, [work, recent], held);
+    expect(claim('8 years of experience with Kubernetes')).toEqual(['number_unsupported']);
+    expect(claim('8 years of experience')).toEqual([]);
+    expect(claim('12 months of experience with Kubernetes')).toEqual([]);
+    expect(claim('13 months of experience with Kubernetes')).toEqual(['number_unsupported']);
   });
 });
 
@@ -646,7 +559,7 @@ describe('name_mismatch', () => {
     'Holds a Bachelor of Science',
   ])('refuses a name of another part of the record: %j', (text) => {
     expect(codes(text)).toEqual(['name_mismatch']);
-    expect(codes(text, [], [work, there, studied])).toEqual([]);
+    expect(codes(text, [work, there, studied])).toEqual([]);
   });
 
   it.each([
@@ -658,25 +571,25 @@ describe('name_mismatch', () => {
     const own = did('Ran the services', [], [used]);
     const bare = did('Ran the services');
     const all = [here, elsewhere, own, bare];
-    expect(codes(text, [], [own], all)).toEqual([]);
-    expect(codes(text, [], [bare], all)).toContain('name_mismatch');
+    expect(codes(text, [own], all)).toEqual([]);
+    expect(codes(text, [bare], all)).toContain('name_mismatch');
     // "at" and "for" name the employer, whatever the skills are
-    expect(codes(`Ran services at ${used}`, [], [own], all)).toContain('name_mismatch');
-    expect(codes(`Ran services for ${employer}`, [], [own], all)).toContain('name_mismatch');
+    expect(codes(`Ran services at ${used}`, [own], all)).toContain('name_mismatch');
+    expect(codes(`Ran services for ${employer}`, [own], all)).toContain('name_mismatch');
   });
 
   it('takes a longer name of the evidence that holds another one', () => {
     const senior = employment(job, 'Example Works', 'Senior Software Engineer', '2018', 'present');
     const junior = employment(otherJob, 'Northwind Labs', 'Software Engineer', '2012', '2015');
     const all = [senior, junior, work];
-    expect(codes('Hired as Senior Software Engineer', [], [work], all)).toEqual([]);
+    expect(codes('Hired as Senior Software Engineer', [work], all)).toEqual([]);
   });
 });
 
 describe('skill_unsupported', () => {
   const made = (text: string, used: string[] = []) => {
     const own = did(text, [], used);
-    return (claim: string) => codes(claim, [], [own], [...facts, own]);
+    return (claim: string) => codes(claim, [own], [...facts, own]);
   };
 
   it('refuses an added technology, and takes synonyms', () => {
@@ -690,7 +603,7 @@ describe('skill_unsupported', () => {
 
   it('knows the skills that only the record names', () => {
     const other = did('Tuned queries', [], ['PostgreSQL'], otherJob);
-    expect(codes('Tuned PostgreSQL', [], [work], [...facts, other])).toEqual(['skill_unsupported']);
+    expect(codes('Tuned PostgreSQL', [work], [...facts, other])).toEqual(['skill_unsupported']);
   });
 
   it.each([
@@ -746,12 +659,12 @@ describe('skill_unsupported', () => {
     const at = employment(job, 'Oracle', 'Analyst', '2018', 'present');
     const own = did('Built reports');
     const all = [at, own, did('Tuned it', [], ['Oracle'], null)];
-    expect(codes('Built reports at Oracle', [], [own], all)).toEqual([]);
-    expect(codes('Tuned Oracle reports', [], [own], all)).toEqual(['skill_unsupported']);
+    expect(codes('Built reports at Oracle', [own], all)).toEqual([]);
+    expect(codes('Tuned Oracle reports', [own], all)).toEqual(['skill_unsupported']);
   });
 
   it('works without a dictionary and without facts', () => {
-    expect(checkUnit(unit('Wrote code', [], []), [], [], now)).toMatchObject([
+    expect(checkUnit(unit('Wrote code', []), [], [], now)).toMatchObject([
       { code: 'evidence_invalid' },
     ]);
   });
@@ -792,9 +705,9 @@ describe('strong_verb', () => {
 
   it('takes the same verb in the evidence, or a title that backs it', () => {
     const own = did('Led the migration');
-    expect(codes('Leading the migration', [], [own], [...facts, own])).toEqual([]);
+    expect(codes('Leading the migration', [own], [...facts, own])).toEqual([]);
     const managed = did('Ran the team', [], [], otherJob);
-    expect(codes('Managed and led the team', [], [managed], [...facts, managed])).toEqual([]);
+    expect(codes('Managed and led the team', [managed], [...facts, managed])).toEqual([]);
   });
 });
 
@@ -803,28 +716,42 @@ describe('edge cases', () => {
     expect(codes(text)).toEqual([]);
   });
 
-  it('reads an amount that a line break splits', () => {
-    expect(codes('Cut page load latency by 30\n%', [['30 %']])).toEqual([]);
-    expect(codes('Cut page load latency by\n30%', [['by 30%']])).toEqual([]);
+  it('refuses a text that is only a number', () => {
+    expect(loose('30%')).toEqual(['30%']);
+    expect(loose('2021.')).toEqual(['2021']);
   });
 
-  it('runs in linear time on hostile text', () => {
-    const size = 200_000;
-    for (const part of [
-      '30% ',
-      '1,200 and ',
-      'and cut ',
-      ', ',
-      'Example Works ',
-      'Go ',
-      'led to ',
-      '2021 ',
-    ]) {
-      const text = part.repeat(Math.ceil(size / part.length)).slice(0, size);
-      const started = performance.now();
-      check(text, [['30%'], ['1,200', users]]);
-      expect(performance.now() - started, JSON.stringify(part)).toBeLessThan(5000);
-    }
+  it('says each thing once', () => {
+    expect(check('Cut it by 40% and by 40%', [work, work])).toHaveLength(1);
+  });
+
+  it('takes a wording that a line break splits', () => {
+    expect(codes('Reduced page load latency by\n30%')).toEqual([]);
+  });
+
+  it.each(['1', '1,', '1.', '.', ',', '$', '%', '-', '+', '(', ' 1', '30% ', '8 years of '])(
+    'takes no time over 1000 and over 200,000 characters of %j',
+    (part) => {
+      for (const size of [1000, 200_000]) {
+        const text = part.repeat(Math.ceil(size / part.length)).slice(0, size);
+        const started = performance.now();
+        check(text);
+        expect(performance.now() - started, String(size)).toBeLessThan(5000);
+      }
+    },
+  );
+
+  it.each([
+    'reduced page load latency by 30% ',
+    'serving 1,200 active users and ',
+    'Example Works ',
+    'Go ',
+    'led to ',
+  ])('takes no time over a long run of %j', (part) => {
+    const text = part.repeat(Math.ceil(200_000 / part.length));
+    const started = performance.now();
+    check(text);
+    expect(performance.now() - started).toBeLessThan(5000);
   });
 });
 
