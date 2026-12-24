@@ -204,6 +204,8 @@ export type FactKind = z.infer<typeof FactKind>;
 
 export const ContainerKind = z.enum(['job', 'project', 'school']);
 export type ContainerKind = z.infer<typeof ContainerKind>;
+// what an import calls a project that the resume doesn't name
+export const UNTITLED_PROJECT = 'Untitled project';
 
 export const FactSource = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('imported'), fileId: z.uuid(), runId: z.uuid() }),

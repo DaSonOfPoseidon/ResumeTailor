@@ -1,9 +1,10 @@
-import type {
-  ContainerKind,
-  ContainerResponse,
-  FactKind,
-  FactPayload,
-  FactResponse,
+import {
+  type ContainerKind,
+  type ContainerResponse,
+  type FactKind,
+  type FactPayload,
+  type FactResponse,
+  UNTITLED_PROJECT,
 } from '@resumetailor/shared';
 import { periodText } from './fact-text';
 
@@ -11,7 +12,7 @@ import { periodText } from './fact-text';
 export const KIND_NAMES: Record<FactKind, string> = {
   accomplishment: 'Something I achieved',
   skill_claim: 'A skill',
-  employment: 'A job',
+  employment: 'A job and its dates',
   education: 'A degree or course',
   certification: 'A certification',
   eligibility: 'Work eligibility',
@@ -90,6 +91,28 @@ export const headOf = (container: ContainerResponse, facts: FactResponse[]) =>
     (fact) =>
       fact.containerId === container.id && fact.kind === HEADS[container.kind] && isLive(fact),
   );
+
+// The container's name, where it is that of its employer, school or project. Null where an import or a form
+// had to name it after something else: a degree, a title, or nothing at all.
+export function ownName(container: ContainerResponse, facts: FactResponse[]): string | null {
+  const standsIn =
+    (container.kind === 'project' && container.name === UNTITLED_PROJECT) ||
+    facts.some((fact) => {
+      const payload = (fact.current ?? fact.newest).payload;
+      const other =
+        payload.kind === 'employment'
+          ? payload.title
+          : payload.kind === 'education'
+            ? payload.credential
+            : null;
+      return (
+        fact.containerId === container.id &&
+        other !== null &&
+        nameKey(other) === nameKey(container.name)
+      );
+    });
+  return standsIn ? null : container.name;
+}
 
 function detailOf(container: ContainerResponse, facts: FactResponse[]): string {
   const head = headOf(container, facts);

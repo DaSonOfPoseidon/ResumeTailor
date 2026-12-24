@@ -513,6 +513,123 @@ describe('adding a fact by hand', () => {
     await page.answer(RECORD);
   });
 
+  // a job made for an achievement, one whose job fact is retired, and two entries that an import had to
+  // name after something else
+  const [WRITING, SHOP, UNTITLED, DIPLOMA] = [id(6), id(7), id(8), id(9)];
+  const HEADLESS: FactsResponse = {
+    containers: [
+      { id: SHOP, kind: 'job', name: 'Corner Shop' },
+      { id: WRITING, kind: 'job', name: 'Freelance writer' },
+      { id: UNTITLED, kind: 'project', name: 'Untitled project' },
+      { id: DIPLOMA, kind: 'school', name: 'Welding diploma' },
+    ],
+    facts: [
+      fact('a1', SHOP, line('Ran the till')),
+      {
+        ...fact('e1', WRITING, {
+          kind: 'employment',
+          schemaVersion: 1,
+          employer: null,
+          title: 'Freelance writer',
+          location: null,
+          period: { start: null, end: null },
+        }),
+        status: 'retired',
+      },
+      fact('a2', WRITING, line('Wrote a column')),
+      fact('a3', UNTITLED, line('Built a kite')),
+      fact('d1', DIPLOMA, {
+        kind: 'education',
+        schemaVersion: 1,
+        institution: null,
+        credential: 'Welding diploma',
+        field: null,
+        period: { start: null, end: null },
+      }),
+    ],
+  };
+
+  it('adds the title and dates of a job that lacks them', async () => {
+    const page = await render(HEADLESS);
+    await page.openIn('Corner Shop');
+    expect(page.options('what')).toEqual(['Something I achieved', 'A job and its dates']);
+    await page.choose('what', 'employment');
+    expect(page.inForm('[name="employer"]')!.value).toBe('Corner Shop');
+    await page.type('title', 'Cashier');
+    const request = await page.save();
+    expect(request.request.body).toMatchObject({
+      containerId: SHOP,
+      payload: { kind: 'employment', employer: 'Corner Shop', title: 'Cashier' },
+    });
+    expect(request.request.body).not.toHaveProperty('newContainer');
+    request.flush(added('e9'));
+    await settle(page.fixture);
+    await page.answer(HEADLESS);
+  });
+
+  it('fills in no name where the entry was named after something else', async () => {
+    const page = await render(HEADLESS);
+    for (const [heading, kind, field] of [
+      ['Freelance writer', 'employment', 'employer'],
+      ['Untitled project', 'project', 'name'],
+      ['Welding diploma', 'education', 'institution'],
+    ] as const) {
+      await page.openIn(heading);
+      if (page.inForm('select[name="what"]')) {
+        await page.choose('what', kind);
+      }
+      expect(page.inForm(`[name="${field}"]`)!.value).toBe('');
+      await page.click(page.inForm<HTMLButtonElement>('[data-test="discard"]')!);
+    }
+  });
+
+  it('fills in the name of the school or project that is chosen at the top', async () => {
+    const page = await render();
+    await page.open();
+    await page.choose('what', 'education');
+    await page.type('credential', 'MSc');
+    await page.choose('where', COLLEGE);
+    expect(page.inForm('[name="institution"]')!.value).toBe('Sample College');
+    expect(page.inForm('[name="credential"]')!.value).toBe('MSc');
+    await page.choose('where', '');
+    expect(page.inForm('[name="institution"]')!.value).toBe('');
+
+    await page.choose('what', 'project');
+    await page.choose('where', OLD_SITE);
+    expect(page.inForm('[name="name"]')!.value).toBe('Old Site');
+    const request = await page.save();
+    expect(request.request.body).toMatchObject({
+      containerId: OLD_SITE,
+      payload: { kind: 'project', name: 'Old Site' },
+    });
+    request.flush(added('p2'));
+    await settle(page.fixture);
+    await page.answer(RECORD);
+  });
+
+  it('asks which one is meant when two schools or projects have the typed name', async () => {
+    const page = await render({
+      containers: [
+        { id: TOOL, kind: 'project', name: 'Kite' },
+        { id: OLD_SITE, kind: 'project', name: 'Kite' },
+        { id: COLLEGE, kind: 'school', name: 'Sample College' },
+        { id: DIPLOMA, kind: 'school', name: 'Sample College' },
+      ],
+      facts: [],
+    });
+    await page.open();
+    for (const [kind, field, name] of [
+      ['project', 'name', 'kite'],
+      ['education', 'institution', 'sample college'],
+    ] as const) {
+      await page.choose('what', kind);
+      await page.type(field, name);
+      await page.submit();
+      page.sentNothing();
+      expect(page.problem()).toContain('listed more than once');
+    }
+  });
+
   it('adds another degree to a school, with its name filled in', async () => {
     const page = await render();
     await page.openIn('Sample College');

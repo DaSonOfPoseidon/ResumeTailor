@@ -21,16 +21,33 @@ import { errorText } from '../shared/error-text';
 import { FactEditor } from './fact-editor';
 import { TOPICS } from './fact-text';
 import { FactsApi } from './facts-api';
-import { emptyFact, headOf, KIND_NAMES, namesakes, placeLabels } from './new-fact';
+import { emptyFact, headOf, KIND_NAMES, namesakes, ownName, placeLabels } from './new-fact';
 
-// What "Add to this" offers in each container. A job is never added to another: each gets its own.
+// What "Add to this" offers in each container
 const IN: Record<ContainerKind, FactKind[]> = {
-  job: ['accomplishment'],
+  job: ['accomplishment', 'employment'],
   project: ['accomplishment', 'project'],
   school: ['education'],
 };
 
 type Place = Pick<CreateFactRequest, 'containerId' | 'newContainer'>;
+
+// The fact with the name of its job, school or project filled in
+function withName(payload: FactPayload, name: string | null): FactPayload {
+  switch (payload.kind) {
+    case 'employment':
+      return { ...payload, employer: name };
+    case 'education':
+      return { ...payload, institution: name };
+    case 'project':
+      return { ...payload, name: name ?? '' };
+    default:
+      return payload;
+  }
+}
+
+// a job's title and dates, and a project's name, dates and link, are one fact each
+const isHead = (kind: FactKind) => kind === 'employment' || kind === 'project';
 
 // A fact that the user writes: what it is, where it belongs and its content. It waits for approval like any
 // other. Where a container is made for it, the API makes both or neither.
@@ -167,8 +184,8 @@ export class AddFact implements OnInit {
     if (place === null) {
       return Object.keys(KIND_NAMES) as FactKind[];
     }
-    // a project has one fact with its name, dates and link
-    return IN[place.kind].filter((kind) => kind !== 'project' || !headOf(place, this.facts()));
+    const headed = headOf(place, this.facts()) !== undefined;
+    return IN[place.kind].filter((kind) => !headed || !isHead(kind));
   });
   protected readonly labels = computed(() => placeLabels(this.containers(), this.facts()));
   // the jobs and the projects, for an achievement
@@ -217,6 +234,12 @@ export class AddFact implements OnInit {
   protected setWhere(value: string): void {
     this.error.set(null);
     this.where.set(value);
+    const chosen = this.containers().find(({ id }) => id === value);
+    this.draft.update((draft) =>
+      draft?.kind === 'education' || draft?.kind === 'project'
+        ? withName(draft, chosen ? ownName(chosen, this.facts()) : null)
+        : draft,
+    );
   }
 
   protected async save(payload: FactPayload): Promise<void> {
@@ -243,15 +266,9 @@ export class AddFact implements OnInit {
   }
 
   private empty(kind: FactKind): FactPayload {
-    const name = this.place()?.name;
+    const place = this.place();
     const payload = emptyFact(kind);
-    if (name !== undefined && payload.kind === 'project') {
-      return { ...payload, name };
-    }
-    if (name !== undefined && payload.kind === 'education') {
-      return { ...payload, institution: name };
-    }
-    return payload;
+    return place ? withName(payload, ownName(place, this.facts())) : payload;
   }
 
   // Where the fact goes, or what the user still has to say about that
@@ -269,33 +286,20 @@ export class AddFact implements OnInit {
           ? 'Enter the employer or the title.'
           : { containerId: null, newContainer: { kind: 'job', name } };
       }
-      case 'education': {
+      case 'education':
         if (chosen) {
           return this.into(chosen, payload);
         }
-        const name = payload.institution;
-        if (name === null) {
-          return 'Enter the name of the school under “School”, or choose a listed one.';
-        }
-        const [listed] = namesakes(this.containers(), 'school', name);
-        return listed
-          ? this.into(listed, payload)
-          : { containerId: null, newContainer: { kind: 'school', name } };
-      }
-      case 'project': {
+        return payload.institution === null
+          ? 'Enter the name of the school under “School”, or choose a listed one.'
+          : this.byName('school', payload.institution, payload);
+      case 'project':
         if (chosen) {
           return this.into(chosen, payload);
         }
-        const name = payload.name;
-        if (!name) {
-          return 'Enter the name of the project under “Project name”, or choose a listed one.';
-        }
-        const listed = namesakes(this.containers(), 'project', name);
-        const free = listed.find((container) => !headOf(container, this.facts())) ?? listed[0];
-        return free
-          ? this.into(free, payload)
-          : { containerId: null, newContainer: { kind: 'project', name } };
-      }
+        return payload.name
+          ? this.byName('project', payload.name, payload)
+          : 'Enter the name of the project under “Project name”, or choose a listed one.';
       case 'accomplishment':
         return chosen ? this.into(chosen, payload) : this.named(payload);
       default:
@@ -309,23 +313,29 @@ export class AddFact implements OnInit {
     if (where !== 'new:job' && where !== 'new:project') {
       return 'Choose where this belongs under “Listed under”.';
     }
-    const kind = where === 'new:job' ? 'job' : 'project';
     const name = this.newName().replace(/\s+/g, ' ').trim();
-    if (name === '') {
-      return 'Enter a name for it, or choose a listed one.';
-    }
+    return name === ''
+      ? 'Enter a name for it, or choose a listed one.'
+      : this.byName(where === 'new:job' ? 'job' : 'project', name, payload);
+  }
+
+  // The listed container that a typed name stands for, or a new one of that name
+  private byName(kind: ContainerKind, name: string, payload: FactPayload): Place | string {
     const listed = namesakes(this.containers(), kind, name);
-    if (listed.length > 1) {
+    // of several, only those that can take the fact are in question
+    const open = listed.filter((container) => typeof this.into(container, payload) !== 'string');
+    if (open.length > 1) {
       return `“${name}” is listed more than once. Choose one under “Listed under”.`;
     }
-    return listed[0]
-      ? this.into(listed[0], payload)
-      : { containerId: null, newContainer: { kind, name } };
+    const match = open[0] ?? listed[0];
+    return match ? this.into(match, payload) : { containerId: null, newContainer: { kind, name } };
   }
 
   private into(container: ContainerResponse, payload: FactPayload): Place | string {
-    return payload.kind === 'project' && headOf(container, this.facts())
-      ? `“${container.name}” already has its name, dates and link. Edit them there.`
-      : { containerId: container.id };
+    if (isHead(payload.kind) && headOf(container, this.facts())) {
+      const has = payload.kind === 'project' ? 'name, dates and link' : 'title and dates';
+      return `“${container.name}” already has its ${has}. Edit them there.`;
+    }
+    return { containerId: container.id };
   }
 }
