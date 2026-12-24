@@ -81,20 +81,22 @@ export const sharesOrg = (first: ResumeEntry | undefined, second: ResumeEntry): 
   !isSkillLine(first) &&
   !isSkillLine(second);
 
-// longer than this, a word without a break could be wider than the page. Web addresses are mostly shorter, and
-// one with a break in it would be read back with it.
+// Longer than this, a word without a break could be wider than the place it stands in
 const LONG_WORD = 60;
+// A contact detail has the whole width of the page, and a break in it would stay in the text read from the PDF,
+// so only one that could not fit gets any
+const LONG_CONTACT = 100;
 const PIECE = 20;
 const graphemes = new Intl.Segmenter();
 
 // The text as it is shown: without characters that are not seen (a soft hyphen would show at a line's end, and a
 // mark of direction would turn the text around), and with zero-width spaces where a very long word may be broken
-function printed(text: string): string {
+function printed(text: string, longest = LONG_WORD): string {
   return text
     .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
     .split(' ')
     .map((word) => {
-      if (word.length <= LONG_WORD) {
+      if (word.length <= longest) {
         return word;
       }
       const parts = Array.from(graphemes.segment(word), ({ segment }) => segment);
@@ -154,7 +156,7 @@ function entryBlocks(entry: ResumeEntry, previous?: ResumeEntry, next?: ResumeEn
 export function resumeView(doc: ResumeDocument): ResumeView {
   return {
     name: printed(doc.header.name),
-    contacts: contactsOf(doc).map(printed),
+    contacts: contactsOf(doc).map((contact) => printed(contact, LONG_CONTACT)),
     sections: shownSections(doc).map(({ id, heading, entries }) => ({
       id,
       heading: printed(heading.toUpperCase()),

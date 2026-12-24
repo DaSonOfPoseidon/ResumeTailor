@@ -18,8 +18,8 @@ RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production
-# the fonts resumes are set in, with the metrics of Calibri, Arial and Times New Roman,
-# and pdftotext
+# fonts with the metrics of Calibri, Arial and Times New Roman, which the resume template does not use (it
+# has its own, above), and pdftotext
 RUN apt-get update \
   && apt-get install -y --no-install-recommends fonts-crosextra-carlito fonts-liberation2 poppler-utils \
   && rm -rf /var/lib/apt/lists/*

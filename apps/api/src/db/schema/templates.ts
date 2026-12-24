@@ -1,6 +1,6 @@
 import { integer, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 
-// Every version of a resume template that the app has rendered with. A row never changes.
+// Every version of a resume template that the app has started with. A row never changes.
 export const templateVersion = pgTable(
   'template_version',
   {

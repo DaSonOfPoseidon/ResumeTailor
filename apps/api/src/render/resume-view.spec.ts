@@ -103,13 +103,22 @@ it('leaves out characters that are not seen, such as soft hyphens and marks of d
   );
 });
 
-it('leaves the web address of a profile whole', () => {
-  const url = 'https://www.example.org/in/robin-sample-software-developer';
-  const view = resumeView(
+const contactsShown = (url: string) =>
+  resumeView(
     resume([], {
       header: { name: 'Robin Sample', emails: [], phones: [], addressLines: [], urls: [url] },
     }),
-  );
+  ).contacts;
 
-  expect(view.contacts).toEqual([url]);
+it('leaves a web address that fits its line whole', () => {
+  const url = `https://www.example.org/in/${'robin-sample-'.repeat(4)}developer`;
+
+  expect(url.length).toBeGreaterThan(70);
+  expect(contactsShown(url)).toEqual([url]);
+});
+
+it('gives a web address that is wider than the page places to break', () => {
+  const [shown] = contactsShown(`https://example.org/${'a'.repeat(200)}`);
+
+  expect(shown!.split('\u200b').length).toBeGreaterThan(5);
 });

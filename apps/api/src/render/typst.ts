@@ -4,7 +4,8 @@ import { join, resolve } from 'node:path';
 import { NOT_STARTED, ProcessLimitError, runProcess } from '../common/limited-process.js';
 import type { Mark } from './overflow.js';
 
-// the version that ops/fetch-render-tools.sh pins; the image and the tests check the binary against it
+// The version that ops/fetch-render-tools.sh pins. The tests ask the binary for it, and compose.spec.ts holds
+// the Dockerfile's check of the image to it.
 export const RENDERER_VERSION = 'typst 0.15.1';
 export const FONT_FILES = {
   regular: 'EBGaramond-Regular.ttf',
@@ -15,7 +16,7 @@ export const FONT_FILES = {
 
 const TIMEOUT_MS = 10_000;
 const MEMORY_BYTES = 512 * 1024 * 1024;
-// of one output file, and of all the preview pages together
+// of what Typst prints and of each file it writes, and of all the preview pages together
 const MAX_BYTES = 32 * 1024 * 1024;
 const MAX_PAGES = 20;
 
@@ -64,7 +65,7 @@ async function typst(
   args: string[],
   signal?: AbortSignal,
 ): Promise<Buffer> {
-  // no other folder, font or package than these
+  // no other folder or font than these, and none of the packages installed on the machine
   const fixed = [
     '--root',
     folder,
@@ -103,7 +104,8 @@ async function typst(
   return result.stdout;
 }
 
-// A folder of its own for one render, which holds all that Typst may read, and is removed afterwards
+// A folder of its own for one render, which holds all the files that the template may read, and is removed
+// afterwards
 async function inFolder<T>(
   tools: RenderTools,
   source: string,
@@ -165,8 +167,14 @@ export async function compileSvg(
     }
     await typst(tools, folder, ['compile', '-j', '1', 'main.typ', 'page-{p}.svg'], signal);
     const pages: string[] = [];
+    let size = 0;
     for (let page = 1; page <= found.pageCount; page++) {
-      pages.push(await readFile(join(folder, `page-${page}.svg`), 'utf8'));
+      const svg = await readFile(join(folder, `page-${page}.svg`));
+      size += svg.length;
+      if (size > MAX_BYTES) {
+        throw new RenderError('The resume is too large to preview');
+      }
+      pages.push(svg.toString('utf8'));
     }
     return { ...found, pages };
   });

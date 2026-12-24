@@ -1,8 +1,9 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { FETCH_SCRIPT, testRenderTools } from '../../test/support/render-tools.js';
+import { RENDERER_VERSION } from './typst.js';
 
 let root: string;
 beforeEach(() => {
@@ -53,6 +54,12 @@ it('does nothing when everything is in place', () => {
     status: 0,
     errors: '',
   });
+});
+
+it('fetches the renderer version that templates are recorded with', () => {
+  const version = execFileSync(testRenderTools().typst, ['--version'], { encoding: 'utf8' });
+
+  expect(version.startsWith(`${RENDERER_VERSION} `)).toBe(true);
 });
 
 it('fetches again a file that was changed', () => {

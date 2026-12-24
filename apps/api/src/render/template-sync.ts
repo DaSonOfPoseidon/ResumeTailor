@@ -14,8 +14,8 @@ const FILE = new URL('../../templates/resume/v1/resume.typ', import.meta.url);
 
 export const templateSource = () => readFile(FILE, 'utf8');
 
-// Records the template that is rendered with. A finalized version names it, so what a number stands for never
-// changes: a changed file needs a new one.
+// Records the template that is rendered with. What a number stands for never changes, so that a resume can be
+// traced to the source it was rendered with: a changed file needs a new one.
 export async function syncTemplate(
   db: Db,
   { name, number }: typeof TEMPLATE,

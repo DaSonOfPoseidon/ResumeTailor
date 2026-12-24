@@ -265,6 +265,16 @@ it('kills a render that hangs, and the next one works', async () => {
   await expect(service.renderPdf(sampleResume())).resolves.toMatchObject({ pageCount: 1 });
 });
 
+it('refuses preview pages that are too large together, though each is not', async () => {
+  const script = [
+    `if [ "$1" = eval ]; then echo '[{"value":{"pages":20},"page":20}]'; exit; fi`,
+    'for page in $(seq 20); do head -c 2000000 /dev/zero > "page-$page.svg"; done',
+  ].join('\n');
+  const wordy = new RenderService({ ...tools, typst: fake('wordy', script) });
+
+  await expect(wordy.renderSvg(sampleResume())).rejects.toThrow(/too large to preview/);
+});
+
 it('keeps what a failed render printed out of its error', async () => {
   const failing = new RenderService({
     ...tools,

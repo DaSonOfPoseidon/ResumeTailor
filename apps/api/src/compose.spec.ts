@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
+import { RENDERER_VERSION } from './render/typst.js';
 
 type Service = {
   image?: string;
@@ -123,8 +124,8 @@ describe('the image', () => {
     expect(read('Dockerfile')).toMatch(/fetch-render-tools\.sh \/opt\/render-tools$/m);
     expect(last).toContain('COPY --from=build /opt/render-tools /opt/render-tools\n');
     expect(last).toContain('COPY --from=build /app/apps/api/templates apps/api/templates\n');
-    expect(last).toMatch(
-      /^RUN \/opt\/render-tools\/typst --version \| grep -q '\^typst 0\.15\.1 '$/m,
+    expect(last).toContain(
+      `RUN /opt/render-tools/typst --version | grep -q '^${RENDERER_VERSION} '\n`,
     );
     expect(read('.dockerignore').split('\n')).toContain('!ops/fetch-render-tools.sh');
   });

@@ -231,3 +231,7 @@ new class.
   "quintupled", and "hundred+" passed as one unknown word. Where words are formed by a rule, match the rule, and split
   at every mark, not only at those seen so far. Found by the gate on the code checks
   (`packages/shared/src/wordings.ts`).
+- **A comment that promises a check nobody makes.** A comment said that a limit covered all the preview pages together,
+  and another that the tests checked a binary's version, and no code did either. For each sentence of the kind, find the
+  line that makes it true, and a test that fails without that line. Found by the gate on the renderer
+  (`apps/api/src/render/typst.ts`).
