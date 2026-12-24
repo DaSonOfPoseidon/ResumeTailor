@@ -1,13 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, output, signal } from '@angular/core';
+import { Component, computed, inject, linkedSignal, output, signal } from '@angular/core';
 import type { FinalizeResponse } from '@resumetailor/shared';
 import { errorText } from '../shared/error-text';
 import { DownloadButton } from '../versions/download-button';
 import { DraftStore, entriesOf } from './draft-store';
 
 type Places = { title: string; items: { target: string; label: string }[] };
-// why no version was made, of the page as it then stood
-type Refusal = { message: string; places: Places[]; of: string };
+type Refusal = { message: string; places: Places[] };
 
 // what the API sends with a refusal, beside its message: the ids of what it is about
 type Details = {
@@ -59,10 +58,10 @@ const NO_CONTACT = 'Your name or a contact detail is not in the PDF as written.'
           </div>
         }
       </div>
-      @if (shown(); as refusal) {
+      @if (refusal(); as why) {
         <div role="alert" class="error" data-test="refusal">
-          <p>{{ refusal.message }}</p>
-          @for (group of refusal.places; track group.title) {
+          <p>{{ why.message }}</p>
+          @for (group of why.places; track group.title) {
             <p>{{ group.title }}</p>
             <ul>
               @for (item of group.items; track item.target) {
@@ -106,16 +105,15 @@ export class Finalize {
 
   protected readonly busy = signal(false);
   protected readonly made = signal<FinalizeResponse | null>(null);
-  private readonly refusal = signal<Refusal | null>(null);
   // all that the draft says, as an approval or a check changes it without a new revision, and how many texts
   // wait to be saved, which can end without a change of the draft
-  private readonly reads = computed(() =>
+  private readonly page = computed(() =>
     JSON.stringify([this.store.draft(), this.store.typed().size]),
   );
-  // of a page that has changed since, it says nothing
-  protected readonly shown = computed(() => {
-    const refusal = this.refusal();
-    return refusal?.of === this.reads() ? refusal : null;
+  // why no version was made: gone for good with the next change of the page, of which it may no longer be true
+  protected readonly refusal = linkedSignal<string, Refusal | null>({
+    source: this.page,
+    computation: () => null,
   });
   protected readonly open = this.store.openLines;
   protected readonly off = computed(
@@ -149,7 +147,7 @@ export class Finalize {
   }
 
   private refuse(message: string, places: Places[] = []): void {
-    this.refusal.set({ message, places, of: this.reads() });
+    this.refusal.set({ message, places });
   }
 
   private explain(error: unknown): void {

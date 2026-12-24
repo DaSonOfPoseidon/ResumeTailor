@@ -1530,6 +1530,10 @@ describe('EditorPage: finalize', () => {
 
     none('PATCH', 'drafts/d1/units/u1');
     expect(refusal()).toBe('');
+
+    // nor does it come back when as many texts wait again
+    await type('u3', 'Other words');
+    expect(refusal()).toBe('');
   });
 
   it('forgets a refusal once the resume has changed', async () => {

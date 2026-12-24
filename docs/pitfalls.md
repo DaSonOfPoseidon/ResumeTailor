@@ -302,5 +302,6 @@ new class.
   (`apps/web/src/app/drafts/draft-store.ts`).
 - **A message that outlives what it names.** A refusal to finalize was hidden only when the draft's revision changed,
   but an approval or a check changes what stands against a line without a new revision, so the refusal stayed after the
-  user had fixed it. Hide a message about a state when any part of the state that it speaks of changes, and test a fix
-  that changes each part. Found by the gate on finalizing (`apps/web/src/app/drafts/finalize.ts`).
+  user had fixed it. Clear a message about a state when any part of the state that it speaks of changes, and test a fix
+  that changes each part. Clear it rather than hide it, or it comes back once the state reads as before. Found by the
+  gate on finalizing (`apps/web/src/app/drafts/finalize.ts`).
