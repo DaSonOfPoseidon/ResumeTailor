@@ -22,7 +22,8 @@ model handling, rendering, security and backups.
 ## Decisions (user)
 
 - **Stack, fixed:** Angular, NestJS, PostgreSQL 16, Drizzle, Zod, the Vercel AI SDK, Typst, and Docker
-  Compose. No microservices, Redis, vector database or extra containers.
+  Compose. No microservices, Redis, vector database or extra containers, except the app's own model server
+  (added 2026-12-23).
 - **Any model, local or paid.** Local means Ollama, LM Studio, llama.cpp, vLLM or anything
   OpenAI-compatible. Paid means Anthropic, OpenAI, Gemini or OpenRouter. All AI output is structured JSON,
   checked with Zod. A local model never silently falls back to an external one.
@@ -62,7 +63,8 @@ model handling, rendering, security and backups.
 - **Durable jobs:** a queue built in-house or **pg-boss**. The user picked pg-boss, to use an existing
   library instead of building infrastructure. Only the workflow step records are ours.
 - **Topology:** separate workers or services, or **one app container plus Postgres**. The user's
-  constraint: no microservices, Redis, vector database or extra containers.
+  constraint: no microservices, Redis, vector database or extra containers. On 2026-12-23 the user added one
+  exception: an `ollama` service of the app's own, because the server's other Ollama belongs to another service.
 
 ## Architecture
 
@@ -638,7 +640,8 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
 
 ### Deployment (unchanged design)
 
-- **Services:** `web` + `postgres:16-alpine`, both `restart: unless-stopped`.
+- **Services:** `web`, `postgres:16-alpine` and `ollama`, all `restart: unless-stopped`. `ollama` publishes no
+  port, has cloud models switched off and is limited to 8g without swap; `web` does not wait for it.
 - **`web` image:** a multi-stage build. The runtime includes `typst`, `poppler-utils`, LibreOffice headless
   (Writer only) and the bundled fonts. It has no backup tools and no backup key.
 - **Migrations:** run as a one-off `docker compose run --rm web npm run db:migrate`, with `rt_migrate`
@@ -767,7 +770,7 @@ Every check runs as an automated test unless marked manual. Model calls use the 
   - Access guard: a missing, wrong-`aud` or expired JWT gets 403.
   - Uploads: wrong magic bytes, a zip bomb.
   - `zjsonb` rejects invalid writes and reads.
-- **Deployment:** `docker compose up -d --build`; both containers reach `healthy`; Access login is enforced
+- **Deployment:** `docker compose up -d --build`; the containers reach `healthy`; Access login is enforced
   through the tunnel; a direct LAN request to the port gets 403.
 
 ## Housekeeping

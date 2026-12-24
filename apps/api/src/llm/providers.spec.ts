@@ -315,6 +315,44 @@ describe('the address a local provider is reached at', () => {
     }
   });
 
+  it('is looked up again when the Compose service ollama comes back at another address', async () => {
+    // stands in for the service before and after a restart: the same name and port, another address
+    const reached: string[] = [];
+    const listen = async (address: string, port: number) => {
+      const server = createServer((_req, res) => {
+        reached.push(address);
+        res.writeHead(400, { connection: 'close' }).end('{}');
+      });
+      await new Promise<void>((resolve) => server.listen(port, address, resolve));
+      return server;
+    };
+    const first = await listen('127.0.0.1', 0);
+    const { port } = first.address() as AddressInfo;
+    const second = await listen('127.0.0.2', port);
+    const call = () =>
+      generateText({
+        model: createLanguageModel(
+          provider({ kind: 'ollama', locality: 'local', baseUrl: `http://ollama:${port}/api` }),
+          revision('prompted'),
+          env,
+        ),
+        prompt: 'hi',
+        maxRetries: 0,
+      }).catch(() => undefined);
+    try {
+      dns.names.set('ollama', ['127.0.0.1']);
+      await call();
+      dns.names.set('ollama', ['127.0.0.2']);
+      await call();
+
+      expect(reached).toEqual(['127.0.0.1', '127.0.0.2']);
+    } finally {
+      first.close();
+      second.close();
+      dns.names.delete('ollama');
+    }
+  });
+
   it.each([[['93.184.216.34']], [['127.0.0.1', '93.184.216.34']]])(
     'is refused when the name now leads to %j, and costs nothing',
     async (addresses) => {

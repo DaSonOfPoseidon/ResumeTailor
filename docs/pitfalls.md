@@ -270,3 +270,6 @@ new class.
   the API would refuse to start on one that had run before. A change of a file that is recorded under a version number
   takes a new number, also before the first deployment. Found by the gate on the preview and links
   (`apps/api/src/render/template-sync.ts`).
+- **A figure for a name that can move.** The README gave download, disk and memory sizes beside a model named without a
+  tag, which means `latest` and can be repointed to another model at any time. Name the version a figure was measured
+  on, for models and images alike. Found by the gate on the local model service (`README.md`).
