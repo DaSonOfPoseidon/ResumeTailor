@@ -18,7 +18,7 @@ import {
 } from '@resumetailor/shared';
 import { factText, metricText } from '../facts/fact-text';
 import { ConfirmButton } from '../shared/confirm-button';
-import { DraftStore, oneLine } from './draft-store';
+import { CHANGED, DraftStore, oneLine } from './draft-store';
 import { DraftsApi } from './drafts-api';
 
 const REASONS: Record<Claim['status'], string> = {
@@ -46,6 +46,9 @@ const accomplishmentOf = (fact: FactResponse) => {
     <div class="body">
       @if (compact()) {
         <p class="name">{{ unit().text }}</p>
+        @for (problem of problems(); track $index) {
+          <p class="note why" data-test="problem">{{ problem.message }}</p>
+        }
       } @else {
         <textarea
           #field
@@ -262,6 +265,12 @@ const accomplishmentOf = (fact: FactResponse) => {
       margin: 0;
       font-weight: 600;
     }
+    // under the name and the buttons, which stay on one line
+    .why {
+      order: 1;
+      flex-basis: 100%;
+      margin: 0;
+    }
     :host.approved {
       --mark: var(--in-use);
     }
@@ -412,12 +421,14 @@ export class UnitCard {
     this.store.draft()!.suggestions.filter(({ unitId }) => unitId === this.unit().id),
   );
   protected readonly cited = computed(() => this.facts().map((fact) => fact && this.shown(fact)));
-  // what the API takes as evidence for a flag: a cited fact, or work of the same job or project
+  // what the API takes as evidence for a flag: a cited fact, or work of the same job or project. An entry of
+  // none of them, as that of the skills, takes any work.
   protected readonly backing = computed(() => {
     const { containerId } = this.entry();
     const work = [...this.store.inUse().values()].filter(
       (fact) =>
-        containerId !== null && fact.containerId === containerId && accomplishmentOf(fact) !== null,
+        (containerId === null || fact.containerId === containerId) &&
+        accomplishmentOf(fact) !== null,
     );
     return [...new Set([...this.facts().flatMap((fact) => fact ?? []), ...work])].map((fact) =>
       this.shown(fact),
@@ -473,12 +484,18 @@ export class UnitCard {
 
   protected approve(): void {
     const { id } = this.unit();
+    const saw = this.store.seen([this.unit()]);
     void this.store.act(
       `approve:${id}`,
       'Line approved.',
       async (draft) => {
         const unit = this.store.units().find((one) => one.id === id);
-        if (!unit || this.store.typed().has(id) || draft.truth[id]!.problems.length > 0) {
+        if (
+          !unit ||
+          !saw([unit]) ||
+          this.store.typed().has(id) ||
+          draft.truth[id]!.problems.length > 0
+        ) {
           return 'Nothing was approved. A changed line is checked again before you can approve it.';
         }
         return this.api.approve(draft.id, id, unit.revision);
@@ -500,10 +517,14 @@ export class UnitCard {
   protected remove(): void {
     const { id } = this.unit();
     const entry = `entry-${this.entry().id}`;
+    const saw = this.store.seen([this.unit()]);
     void this.store.act(
       `remove:${id}`,
       'Line removed.',
       async (draft) => {
+        if (!saw(this.store.units().filter((one) => one.id === id))) {
+          return CHANGED;
+        }
         const next = await this.api.removeUnit(draft.id, id, draft.revision);
         this.store.drop(id);
         return next;
@@ -513,12 +534,16 @@ export class UnitCard {
   }
 
   protected accept({ id, unitId }: SuggestionResponse): void {
+    const saw = this.store.seen([this.unit()]);
     void this.store.edit(
       `suggestion:${id}`,
       'The new text is in place.',
       async () => {
         const unit = this.store.units().find((one) => one.id === unitId);
-        return unit ? this.api.accept(id, unit.revision) : 'That line is gone.';
+        if (!unit) {
+          return 'That line is gone.';
+        }
+        return saw([unit]) ? this.api.accept(id, unit.revision) : CHANGED;
       },
       `unit-${unitId}`,
     );

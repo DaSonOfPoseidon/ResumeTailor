@@ -15,6 +15,7 @@ import type {
   FactsResponse,
   ResumeDocument,
   RunResponse,
+  Unit,
 } from '@resumetailor/shared';
 import { FactsApi } from '../facts/facts-api';
 import { errorText } from '../shared/error-text';
@@ -39,6 +40,8 @@ const isOpen = (run: Run) =>
   run !== null && ['queued', 'running', 'awaiting_user'].includes(run.status);
 // as the API stores a line
 export const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+export const CHANGED =
+  'A line was changed somewhere else, so nothing was done. Look at it, then try again.';
 export const entriesOf = (document: ResumeDocument) =>
   document.sections.flatMap((section) => section.entries);
 export const unitsOf = ({ document }: DraftResponse) =>
@@ -70,11 +73,12 @@ export class DraftStore {
   });
   readonly writing = computed(() => isOpen(this.tailorRun()));
   readonly checking = computed(() => isOpen(this.verifyRun()));
-  // whether a check has a line to read
+  // whether a check has a line to read: none reads a line whose facts don't hold
   readonly unchecked = computed(() =>
-    this.units().some(({ id }) =>
-      this.draft()!.truth[id]?.problems.some(({ code }) => code === 'not_checked'),
-    ),
+    this.units().some(({ id }) => {
+      const codes = this.draft()!.truth[id]?.problems.map(({ code }) => code) ?? [];
+      return codes.includes('not_checked') && !codes.includes('evidence_invalid');
+    }),
   );
   // the facts that are in use, by the revision that a line cites
   readonly inUse = computed(
@@ -135,6 +139,10 @@ export class DraftStore {
     run.set({ ...before, status });
     // the button that cancelled it is gone
     if (status === 'cancelled') {
+      // nor is another check started by itself for what was saved while the cancelled one ran
+      if (kind === 'verify') {
+        this.edited = false;
+      }
       this.notice.set('Cancelled.');
       this.focus('notice');
     }
@@ -186,8 +194,17 @@ export class DraftStore {
   }
 
   drop(unitId: string): void {
-    clearTimeout(this.timers.get(unitId));
-    this.typed.update((all) => new Map([...all].filter(([id]) => id !== unitId)));
+    this.forget(unitId);
+    this.settled();
+  }
+
+  // Whether lines still say what the page shows now. What waits before a click may bring in a change from
+  // elsewhere, and the click acts only on what the user saw.
+  seen(lines: readonly Unit[]): (now: readonly Unit[]) => boolean {
+    const shown = new Map(
+      lines.map(({ id, text }) => [id, [text, oneLine(this.typed().get(id)?.text ?? text)]]),
+    );
+    return (now) => now.every(({ id, text }) => shown.get(id)?.includes(text));
   }
 
   // One change at the user's click, after what waits to be saved and after the clicks before it. A string
@@ -287,7 +304,18 @@ export class DraftStore {
     }
   }
 
+  private forget(unitId: string): void {
+    clearTimeout(this.timers.get(unitId));
+    this.typed.update((all) => new Map([...all].filter(([id]) => id !== unitId)));
+  }
+
+  // however a text stops waiting, saved or not, the edits may have settled with it
   private async send(unitId: string): Promise<void> {
+    await this.write(unitId);
+    this.settled();
+  }
+
+  private async write(unitId: string): Promise<void> {
     const typed = this.typed().get(unitId);
     const draft = this.draft();
     const unit = this.units().find(({ id }) => id === unitId);
@@ -297,7 +325,7 @@ export class DraftStore {
     }
     const text = oneLine(typed.text);
     if (text === unit.text) {
-      this.drop(unitId);
+      this.forget(unitId);
       return;
     }
     if (text === '') {
@@ -315,13 +343,12 @@ export class DraftStore {
       this.draft.set(next);
       const now = this.typed().get(unitId)!;
       if (now.text === typed.text) {
-        this.drop(unitId);
+        this.forget(unitId);
       } else {
         const base = unitsOf(next).find(({ id }) => id === unitId)?.revision ?? now.base;
         this.set(unitId, { ...now, base });
       }
       this.edited = true;
-      this.settled();
     } catch (error) {
       // changed or removed somewhere else
       const conflict = [404, 409].includes(statusOf(error));
@@ -329,7 +356,7 @@ export class DraftStore {
         await this.readDraft().catch(() => undefined);
         // saved after all, by a request whose answer was lost
         if (oneLine(this.typed().get(unitId)!.text) === this.textOf(unitId)) {
-          this.drop(unitId);
+          this.forget(unitId);
           return;
         }
       }

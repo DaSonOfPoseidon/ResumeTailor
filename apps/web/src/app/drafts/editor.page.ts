@@ -7,7 +7,7 @@ import { ModelNote } from '../applications/model-note';
 import { dateText, factText, periodText } from '../facts/fact-text';
 import { ConfirmButton } from '../shared/confirm-button';
 import { RunStatus } from '../shared/run-status';
-import { DraftStore, entriesOf } from './draft-store';
+import { CHANGED, DraftStore, entriesOf, unitsOf } from './draft-store';
 import { DraftsApi } from './drafts-api';
 import { Preview } from './preview';
 import { TailorStart } from './tailor-start';
@@ -116,17 +116,27 @@ function headingPeriod(period: ResumeEntry['dates']): string {
           @if (headings().length > 0) {
             <div data-test="headings">
               <h2>Headings changed</h2>
-              @for (message of headings(); track $index) {
-                <p>{{ message }}</p>
+              @for (item of headings(); track item.id) {
+                <div data-test="heading">
+                  <p>{{ item.name }}: {{ item.messages }}</p>
+                  @if (!item.held) {
+                    <p class="note">
+                      Its fact is no longer in your record, so this heading can’t be written again.
+                      Leave it out below, or <a routerLink="/facts">check your record</a>.
+                    </p>
+                  }
+                </div>
               }
-              <button
-                type="button"
-                data-test="refresh-headings"
-                [disabled]="locked()"
-                (click)="refreshHeadings()"
-              >
-                Write the headings again
-              </button>
+              @if (rewritable()) {
+                <button
+                  type="button"
+                  data-test="refresh-headings"
+                  [disabled]="locked()"
+                  (click)="refreshHeadings()"
+                >
+                  Write the headings again
+                </button>
+              }
             </div>
           }
           @for (gone of orphans(); track gone.id) {
@@ -227,14 +237,18 @@ function headingPeriod(period: ResumeEntry['dates']): string {
               @for (item of leftOut(); track item.id) {
                 <div class="unused">
                   <p>{{ item.name }}</p>
-                  <button
-                    type="button"
-                    data-test="take-back"
-                    [disabled]="locked()"
-                    (click)="takeBack(item.id)"
-                  >
-                    Take back
-                  </button>
+                  @if (item.held) {
+                    <button
+                      type="button"
+                      data-test="take-back"
+                      [disabled]="locked()"
+                      (click)="takeBack(item.id)"
+                    >
+                      Take back
+                    </button>
+                  } @else {
+                    <p class="note">Its fact is no longer in your record.</p>
+                  }
                 </div>
               }
             </section>
@@ -279,13 +293,29 @@ export class EditorView implements OnInit {
   protected readonly sameModel = computed(() =>
     Object.values(this.store.draft()?.truth ?? {}).some((truth) => truth.sameModelAsWriter),
   );
-  protected readonly headings = computed(() => [
-    ...new Set(
-      Object.values(this.store.draft()?.headingChecks ?? {})
-        .flat()
-        .map(({ message }) => message),
-    ),
-  ]);
+  // the facts that can head an entry, which has the id of its fact
+  private readonly held = computed(
+    () => new Set([...this.store.inUse().values()].map(({ id }) => id)),
+  );
+  // the entries whose heading is not that of the record
+  protected readonly headings = computed(() => {
+    const draft = this.store.draft();
+    return (draft ? entriesOf(draft.document) : []).flatMap((entry) => {
+      const checks = draft!.headingChecks[entry.id];
+      return checks
+        ? [
+            {
+              id: entry.id,
+              name: this.name(entry) || 'An entry',
+              messages: [...new Set(checks.map(({ message }) => message))].join(' '),
+              held: this.held().has(entry.id),
+            },
+          ]
+        : [];
+    });
+  });
+  // writing the headings again changes none whose fact is gone
+  protected readonly rewritable = computed(() => this.headings().some(({ held }) => held));
   // a section without entries has nothing to show or to order
   protected readonly sections = computed(
     () => this.store.draft()?.document.sections.filter(({ entries }) => entries.length > 0) ?? [],
@@ -320,9 +350,8 @@ export class EditorView implements OnInit {
       const fact = facts.find((one) => one.id === id);
       return {
         id,
-        name: fact
-          ? factText((fact.current ?? fact.newest).payload).main
-          : 'An entry whose fact is no longer in your record',
+        name: fact ? factText((fact.current ?? fact.newest).payload).main : 'An entry',
+        held: this.held().has(id),
       };
     });
   });
@@ -370,13 +399,16 @@ export class EditorView implements OnInit {
   }
 
   protected approveAll(): void {
+    const saw = this.store.seen(this.store.units());
     void this.store.act(
       'approve-all',
       'Approved every line without problems.',
-      async (draft) =>
-        this.store.typed().size > 0
-          ? 'Save or discard your unsaved text first.'
-          : this.api.approveAll(draft.id, draft.revision),
+      async (draft) => {
+        if (this.store.typed().size > 0) {
+          return 'Save or discard your unsaved text first.';
+        }
+        return saw(unitsOf(draft)) ? this.api.approveAll(draft.id, draft.revision) : CHANGED;
+      },
       'notice',
     );
   }
@@ -438,11 +470,15 @@ export class EditorView implements OnInit {
     );
   }
 
-  protected leaveOut({ id }: ResumeEntry): void {
+  protected leaveOut({ id, units }: ResumeEntry): void {
+    const saw = this.store.seen(units);
     void this.store.act(
       `entry:${id}`,
       'Left out. You can take it back at the end of the list.',
-      (draft) => this.api.removeEntry(draft.id, id, draft.revision),
+      async (draft) =>
+        saw(entriesOf(draft.document).find((one) => one.id === id)?.units ?? [])
+          ? this.api.removeEntry(draft.id, id, draft.revision)
+          : CHANGED,
       'notice',
     );
   }

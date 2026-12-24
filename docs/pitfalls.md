@@ -283,3 +283,16 @@ new class.
 - **A refusal for another reason.** A test expected a statement to fail and took any failure, so a foreign key stood in
   for the append-only trigger that it was about. Check for the error of the guard under test. Found by the gate on the
   backup test (`ops/backup/test/run.sh`).
+- **A cancel undone by what runs by itself.** A line was saved while a check ran, so when the user cancelled that check
+  the page started another at once. What starts by itself has to drop what it was waiting to do when the user stops it.
+  Found by the gate on the draft editor (`apps/web/src/app/drafts/draft-store.ts`).
+- **A click that acts on what came in after it.** A queued request read the line when it ran, not when the button was
+  clicked, so a read answered in between let the user approve or remove text they never saw. Keep what the page showed
+  at the click, and send nothing when it no longer holds. Found by the gate on the draft editor
+  (`apps/web/src/app/drafts/unit-card.ts`).
+- **A follow-up started from the success path only.** A check was to follow the last pending edit, but only a save that
+  worked asked for it: a text that was taken back, emptied or refused ended the wait without one. Run the follow-up from
+  the one place that every ending passes. Found by the gate on the draft editor (`draft-store.ts`).
+- **Stuck under something else that sticks.** Two sticky elements had their own `top`, and the status bar covered the
+  head of the preview once the page was scrolled. jsdom lays nothing out: scroll the built page in a browser and compare
+  the boxes. Found by the gate on the draft editor (`apps/web/src/app/drafts/editor.page.scss`).

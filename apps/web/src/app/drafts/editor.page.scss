@@ -26,6 +26,13 @@
   align-items: start;
 }
 
+// beside the pages the bar keeps to the column of the lines, so that it covers nothing of them
+@media (min-width: 60.001rem) {
+  .said {
+    margin-right: calc(24rem + var(--space-4));
+  }
+}
+
 // the pages stay in view beside the lines
 app-preview {
   position: sticky;

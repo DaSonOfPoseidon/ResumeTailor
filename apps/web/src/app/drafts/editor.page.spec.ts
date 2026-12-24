@@ -152,6 +152,24 @@ const withSkills = (second = unchecked()) => {
 };
 const SKILLS = () => facts([skillClaim('s1', 'Go'), skillClaim('s2', MARKUP)]);
 
+// the fact that heads the entry of the same id
+const employment = (id: string) =>
+  fact(id, {
+    kind: 'employment',
+    schemaVersion: 1,
+    employer: 'Example Works',
+    title: 'Engineer',
+    period: { start: '2024', end: 'present' },
+    location: null,
+  });
+
+// the draft of a change from another tab: new words in u1
+const elsewhere = () =>
+  draft(
+    { revision: 6 },
+    units().map((u) => (u.id === 'u1' ? { ...u, text: 'Other words', revision: 2 } : u)),
+  );
+
 describe('EditorPage', () => {
   afterEach(() => vi.useRealTimers());
 
@@ -202,6 +220,10 @@ describe('EditorPage', () => {
     expect(text('.name', card('s2'))).toBe(MARKUP);
     expect(text('[data-test="badge"]', card('s2'))).toBe('Not checked yet');
     expect(card('s2').querySelector('[data-test="approve"]')).toBeNull();
+    // the reason, which is not always that no check ran
+    expect(text('[data-test="problem"]', card('s2'))).toBe(
+      'The second model has not checked this.',
+    );
     expect(root.querySelector('img[src="x"]')).toBeNull();
   });
 
@@ -256,6 +278,158 @@ describe('EditorPage', () => {
 
     expect(lines.hidden).toBe(true);
     expect(root.querySelector('.columns')!.classList).toContain('large');
+  });
+
+  it('offers any work for a flag on a skill, which stands under no job', async () => {
+    const { card } = await open(withSkills(flagged(MARKUP)), SKILLS());
+
+    const offered = card('s2').querySelector('[data-test="claim"]')!.textContent;
+    expect(offered).toContain('Built the billing store in Go');
+    expect(offered).toContain('Taught a cooking class');
+  });
+
+  it.each([
+    ['approve', 'drafts/d1/units/u1/approve', 'Nothing was approved'],
+    ['approve-all', 'drafts/d1/approve-all', 'changed somewhere else'],
+    ['remove', 'drafts/d1/units/u1/remove', 'changed somewhere else'],
+    ['use-this', 'draft-suggestions/s1/accept', 'changed somewhere else'],
+    ['leave-out', 'drafts/d1/entries/e1/remove', 'changed somewhere else'],
+  ])('does not %s a line that changed while the click waited', async (action, path, said) => {
+    const data = draft({
+      suggestions: [
+        {
+          id: 's1',
+          unitId: 'u1',
+          madeForRevision: 1,
+          text: 'New words',
+          supportingFactRevisionIds: ['billing-r'],
+          createdAt: '2026-01-03T00:00:00Z',
+        },
+      ],
+    });
+    data.truth['u1'] = truth();
+    const { tick, answer, none, card, click, confirm, root, text } = await open(data, facts(), {
+      ...STATUS,
+      verify: { id: 'v1', status: 'running' },
+    });
+    // the read of a running check is on its way
+    await tick(4_000);
+
+    if (action === 'approve') {
+      await click('approve', card('u1'));
+    } else if (action === 'approve-all') {
+      await click('approve-all');
+    } else {
+      await confirm(action, action === 'leave-out' ? root : card('u1'));
+    }
+    await answer('GET', 'applications/a1/draft', elsewhere());
+
+    none('POST', path);
+    expect(text('[data-test="notice"]')).toContain(said);
+  });
+
+  it('removes a line whose typed text is saved first', async () => {
+    const { type, answer, card, confirm } = await open();
+    await type('u1', 'Built a store');
+
+    await confirm('remove', card('u1'));
+    await answer('PATCH', 'drafts/d1/units/u1', saved('u1', 'Built a store'));
+
+    await answer('POST', 'drafts/d1/units/u1/remove', draft());
+    await answer('POST', 'drafts/d1/verify', { runId: 'v1' });
+  });
+
+  it('starts no check after one was cancelled, though a line was changed while it ran', async () => {
+    const { tick, type, answer, none, click } = await open(draft(), facts(), {
+      ...STATUS,
+      verify: { id: 'v1', status: 'running' },
+    });
+    await answer('GET', 'runs/v1', { id: 'v1', status: 'running', steps: [], awaiting: null });
+    await type('u1', 'Built the store');
+    await tick(800);
+    await answer('PATCH', 'drafts/d1/units/u1', saved('u1', 'Built the store'));
+
+    await click('cancel');
+    await answer('POST', 'runs/v1/cancel', {});
+    await answer('GET', 'runs/v1', { id: 'v1', status: 'cancelled', steps: [], awaiting: null });
+    await answer('GET', 'applications/a1/draft-status', {
+      ...STATUS,
+      verify: { id: 'v1', status: 'cancelled' },
+    });
+    await answer('GET', 'facts', facts());
+    await answer('GET', 'applications/a1/draft', saved('u1', 'Built the store'));
+
+    none('POST', 'drafts/d1/verify');
+  });
+
+  it.each([
+    ['is taken back', `Set up ${MARKUP} alerts`],
+    ['is emptied', ''],
+    ['is refused', 'Set up the alerts'],
+  ])('checks a saved line although the last typed text %s', async (how, last) => {
+    const { tick, type, sent, answer } = await open();
+    await type('u1', 'Built the store');
+    await tick(800);
+    const first = sent('PATCH', 'drafts/d1/units/u1');
+    await type('u3', 'Set up');
+    await type('u3', last);
+
+    first.flush(saved('u1', 'Built the store'));
+    await tick();
+    await tick(800);
+    if (how === 'is refused') {
+      await answer('PATCH', 'drafts/d1/units/u3', { message: 'no' }, 500);
+    }
+
+    await answer('POST', 'drafts/d1/verify', { runId: 'v1' });
+  });
+
+  it('names each entry whose heading differs, and offers to write only what can be', async () => {
+    const differs = [
+      {
+        code: 'name_mismatch' as const,
+        severity: 'error' as const,
+        quote: null,
+        message: 'The title differs.',
+      },
+    ];
+    const { all, text } = await open(
+      draft({ headingChecks: { e1: differs, e2: differs } }),
+      facts([employment('e2')]),
+    );
+
+    const items = all('[data-test="heading"]').map((item) =>
+      item.textContent!.replace(/\s+/g, ' '),
+    );
+    expect(items).toHaveLength(2);
+    expect(items[0]).toContain('Engineer, Example Works: The title differs.');
+    expect(items[0]).toContain('Leave it out below');
+    expect(items[1]).toContain('Student, Example Works: The title differs.');
+    expect(items[1]).not.toContain('Leave it out below');
+    expect(text('[data-test="headings"]')).toContain('Write the headings again');
+  });
+
+  it('offers no new headings when no fact of those entries is in use', async () => {
+    const data = draft({
+      headingChecks: {
+        e1: [{ code: 'name_mismatch', severity: 'error', quote: null, message: 'It differs.' }],
+      },
+    });
+    const { root } = await open(data);
+
+    expect(root.querySelector('[data-test="headings"]')).not.toBeNull();
+    expect(root.querySelector('[data-test="refresh-headings"]')).toBeNull();
+  });
+
+  it('offers to take back no entry whose fact is no longer in use', async () => {
+    const data = draft();
+    data.document.removedEntries = ['billing', 'gone'];
+    const record = facts();
+    record.facts[0] = { ...record.facts[0]!, status: 'retired' };
+    const { all, text } = await open(data, record);
+
+    expect(all('[data-test="take-back"]')).toEqual([]);
+    expect(text('[data-test="left-out"]')).toContain('no longer in your record');
   });
 
   it('saves a text once typing stops, and keeps what was typed while it was saved', async () => {
@@ -498,6 +672,19 @@ describe('EditorPage', () => {
     expect(text('[data-test="badge"]', card('u2'))).toBe('Ready');
   });
 
+  it('offers no check for a line that none can read, as its fact is not in use', async () => {
+    const data = draft();
+    data.truth['u3'] = unchecked();
+    data.truth['u3'].problems.push({
+      code: 'evidence_invalid',
+      quote: null,
+      message: 'A supporting fact is not approved or in use.',
+    });
+    const { root } = await open(data);
+
+    expect(root.querySelector('[data-test="check"]')).toBeNull();
+  });
+
   it('shows why a check failed, with a way to the task settings', async () => {
     const { root, answer, text } = await open(draft(), facts(), {
       ...STATUS,
@@ -621,7 +808,7 @@ describe('EditorPage', () => {
         ],
       },
     });
-    const { root, tick, answer, all, click, text } = await open(data);
+    const { root, tick, answer, all, click, text } = await open(data, facts([employment('e1')]));
 
     const sections = all('[data-test="section"]');
     expect(sections.map((s) => s.querySelector('h2')!.textContent!.trim())).toEqual([
