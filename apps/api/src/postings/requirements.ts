@@ -4,7 +4,7 @@ import {
   type Requirement,
   type RequirementGroup,
 } from '@resumetailor/shared';
-import { UNSPACED } from '../common/unspaced.js';
+import { contains } from '../common/words.js';
 import { type SkillEntry, termIndex } from '../scoring/terms.js';
 
 // Quotes are compared without case, spacing and the kind of quotation marks and dashes
@@ -16,33 +16,6 @@ const comparable = (text: string) =>
     .replace(/[‐-―−]/g, '-')
     .replace(/\s+/g, ' ')
     .trim();
-
-// A letter or digit that a space would separate from the next word
-const isWordPart = (char: string | undefined) =>
-  char !== undefined && /[\p{L}\p{N}]/u.test(char) && !UNSPACED.test(char);
-
-// "++" and "#" belong to a name: "C" is not found in "C++" or "C#". One "+" means "or more" or "and", and
-// either mark before a letter joins two names: "BS+", "Java+Spring".
-const cutsName = (last: string | undefined, rest: string) =>
-  /\p{L}/u.test(last ?? '') && /^(?:\+\+|#)(?!\p{L})/u.test(rest);
-
-// Whether the text holds the quote as whole words, so "Go" is not found in "Google"
-function contains(text: string, quote: string): boolean {
-  if (quote === '') {
-    return false;
-  }
-  for (let at = text.indexOf(quote); at !== -1; at = text.indexOf(quote, at + 1)) {
-    const cutsStart = isWordPart(quote[0]) && isWordPart(text[at - 1]);
-    const end = at + quote.length;
-    const cutsEnd =
-      (isWordPart(quote.at(-1)) && isWordPart(text[end])) ||
-      cutsName(quote.at(-1), text.slice(end, end + 4));
-    if (!cutsStart && !cutsEnd) {
-      return true;
-    }
-  }
-  return false;
-}
 
 const withItems = (group: RequirementGroup, items: Requirement[]) => ({ ...group, items });
 

@@ -180,10 +180,39 @@ new class.
   entries are common abbreviations in the same text (`IT`, `SE` and `AE` as countries), so a skills line became an
   address. Test each kind of entry against the text that must not match, and keep only what the feature needs. Found by
   the gate on the contact block (`apps/api/src/import/contact-block.ts`).
+- **An exemption granted unless a listed word forbids it.** A duration needed no metric unless one of some verbs stood
+  before it, so "eliminated" and "trimmed" passed. Grant an exemption on what the text does show, not on the lack of a
+  word. Found by the gate on the amounts of a text, in a parser that is since gone.
+- **An exclusion with no word end.** A list meant for "double-check" also matched the start of "doubled downloads" and
+  "digital sales", so real claims were never read. End each excluded word at a boundary, and keep a list to the form it
+  is for. Found by the gate on the code checks, in a parser that is
+  since gone.
+- **More skipped than was judged.** After one number of a chunk with no spaces was taken for part of a name, the scan
+  jumped to the chunk's end, so "p99:40%" lost its 40%. Skip only what was looked at. Found by the gate on the code
+  checks, in a parser that is since gone.
+- **A rule for digits but not for number words.** Digits in an employer's or a certificate's name were left to the name
+  check, but "Two Sigma" was still read as a count. Apply an exemption to every reader of the same value. Found by the
+  gate on the code checks, in a parser that is since gone.
+- **A word accepted but not used.** The words of a title and an employer were let into a length of experience as
+  known ones, but the months of all the cited jobs still counted, so "8 years of experience as a Manager" passed. A word
+  that narrows a claim must narrow its evidence, or the claim is not exempt. Found by the gate on the code checks
+  (`apps/api/src/truth/code-checks.ts`).
+- **A plain object looked up by a word of the text.** `SCALES[word]` found `constructor` on the prototype, so
+  "constructors" was read as a number. Look up words from input in a `Map` or with `Object.hasOwn`. Found by the gate on
+  the code checks, in a parser that is since gone.
+- **A negative end of a slice.** For a number in the first word, `slice(0, -1)` made the last word of the text the word
+  "before" it, so "365 users moved to Office." took 365 for part of "Office 365". Clamp a computed bound at 0. Found by
+  the gate on the code checks, in a parser that is since gone.
+- **An exemption decided from one side.** A length of experience was exempted by the words after the number only, so
+  "Mentored interns with 5 years of experience" passed on the user's months. A claim is read whole: who it is about
+  stands before it. Found by the gate on the code checks (`apps/api/src/truth/code-checks.ts`).
 - **A way out that leads nowhere.** A page said that an edit was why a requirement is unknown, and offered a new analysis,
   when the edit had shortened a job's dates, which code counts and no analysis changes. Before a page offers an action
   for a state, work out what the action would do with the data as it is now. Found by the gate on the changed evidence
   (`apps/api/src/postings/applications.service.ts`).
+- **A name found inside a longer term.** An employer of another job was reported wherever its word stood, so the
+  "Google" of a listed skill "Google Cloud" was a mismatch. Look at the longest thing the evidence has at that place
+  first. Found by the gate on the code checks (`apps/api/src/truth/code-checks.ts`).
 - **A list of what is wrong that never ends.** Imported results were read from free text with lists of hedges, ranges,
   scales and units to refuse, and every review found another. Where a wrong value is worse than none, accept only
   listed shapes, copy every piece from the source, and test near misses: what may follow and precede each shape. Found
@@ -198,3 +227,7 @@ new class.
 - **Half of a pair.** A copied fragment ended inside a bracket, so "Hosted meetups (for 40 users)" was worded
   "Hosted meetups (for 40 users", and a list of pairs missed `„` and `（`. When a piece is cut from a line, name the
   marks that may stay, and test them by Unicode property. Found by the gate on the import of results (`apps/api/src/import/stated-result.ts`).
+- **A family of words listed one by one.** A list of number words held "tenfold" but not "fivefold", "tripled" but not
+  "quintupled", and "hundred+" passed as one unknown word. Where words are formed by a rule, match the rule, and split
+  at every mark, not only at those seen so far. Found by the gate on the code checks
+  (`packages/shared/src/wordings.ts`).
