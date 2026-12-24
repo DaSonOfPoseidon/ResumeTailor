@@ -119,10 +119,10 @@ sql "WITH posting AS (INSERT INTO job_posting DEFAULT VALUES RETURNING id),
        INSERT INTO stored_file (kind, mime, bytes, sha256, size, version_owned)
        VALUES ('version_pdf', 'application/pdf', 'a pdf', encode(sha256('a pdf'), 'hex'), 5, true)
        RETURNING id)
-     INSERT INTO document_version (application_id, draft_id, number, draft_revision, document,
-       evidence, job_posting_revision_id, posting_text_sha256, template_version_id, renderer_version,
-       validation, models, file_id)
-     SELECT draft.application_id, draft.id, 1, 1, '$DOCUMENT',
+     INSERT INTO document_version (application_id, draft_id, number, draft_revision, basis_sha256,
+       document, evidence, job_posting_revision_id, posting_text_sha256, template_version_id,
+       renderer_version, validation, models, file_id)
+     SELECT draft.application_id, draft.id, 1, 1, 'x', '$DOCUMENT',
        '{\"schemaVersion\":1,\"entries\":[],\"units\":[]}', draft.job_posting_revision_id, 'x',
        template.id, 'x', '{\"schemaVersion\":1,\"units\":[]}', '{\"schemaVersion\":1,\"calls\":[]}',
        file.id FROM draft, template, file" >/dev/null
@@ -233,8 +233,11 @@ APP="docker compose -f $COMPOSE exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1
 $APP -c "INSERT INTO backup_run (kind, status, details) VALUES ('drill', 'succeeded', '{}')" </dev/null 2>/dev/null &&
   bad "rt_app may write backup_run after a restore"
 ok "the runbook's restore gives a working database with its grants"
-for statement in 'DELETE FROM document_version' 'DELETE FROM stored_file WHERE version_owned'; do
-  sql "$statement" >/dev/null 2>&1 && bad "after a restore, '$statement' is accepted"
+# by their guards: a foreign key would refuse some of these too
+for statement in 'DELETE FROM document_version' 'UPDATE stored_file SET mime = mime WHERE version_owned' \
+  'DELETE FROM stored_file WHERE version_owned' 'TRUNCATE document_version' 'TRUNCATE stored_file CASCADE'; do
+  error="$(sql "$statement" 2>&1)" && bad "after a restore, '$statement' is accepted"
+  grep -q 'is append-only' <<<"$error" || bad "after a restore, '$statement' fails for another reason: $error"
 done
 [ "$(sql 'SELECT count(*) FROM document_version v JOIN stored_file f ON f.id = v.file_id')" = 1 ] ||
   bad "the version or its file is gone after the restore"
