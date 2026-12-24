@@ -123,6 +123,27 @@ const listed = (count: number) => {
 };
 const fill = (count: number) => resume([section('Experience', ...listed(count))]);
 
+it('leaves 3 pt more above each further title under the same employer', async () => {
+  const job = (title: string, ...texts: string[]) =>
+    entry({ org: 'Northwind', title, units: texts.map((text) => unit(text)) });
+  const doc = resume([
+    section('Experience', job('Lead', 'Alpha', 'Bravo'), job('Developer', 'Charlie')),
+  ]);
+
+  const { bytes } = await service.renderPdf(doc);
+
+  const tops = new Map(
+    Array.from(
+      onFile(bytes, 'pdftotext', '-bbox').matchAll(/yMin="([\d.]+)"[^>]*>([^<]+)</g),
+      ([, top, word]) => [word!, Number(top)],
+    ),
+  );
+  const step = (from: string, to: string) => tops.get(to)! - tops.get(from)!;
+  const usual = step('Alpha', 'Bravo');
+  expect(step('Lead', 'Alpha')).toBeCloseTo(usual, 0);
+  expect(step('Bravo', 'Developer') - usual).toBeCloseTo(3, 0);
+});
+
 it('counts pages at the exact fit and one line over, and names what runs over', async () => {
   let low = 1;
   let high = 200;

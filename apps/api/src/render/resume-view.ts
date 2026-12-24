@@ -12,8 +12,9 @@ type Text = { id: string; text: string };
 // a line over an entry's units, with a part on its left and one on its right
 export type Line = { type: 'head' | 'sub'; left: string | null; right: string | null };
 export type Block =
-  // the bold line over an entry, and the italic line under it
-  | Line
+  // the bold line over an entry, and the italic line under it. `further` is set on the line of a title that
+  // follows another under the same organisation.
+  | ({ further: boolean } & Line)
   | { type: 'text'; id: string; text: string }
   | { type: 'list'; items: Text[] }
   | { type: 'skills'; label: string | null; items: Text[] };
@@ -155,10 +156,12 @@ function entryBlocks(entry: ResumeEntry, previous?: ResumeEntry, next?: ResumeEn
     const items = entry.units.map(shown);
     return [{ type: 'skills', label: label === '' ? null : printed(label), items }];
   }
+  const further = sharesOrg(previous, entry);
   const lines: Block[] = linesOf(entry, previous, next).map(({ type, left, right }) => ({
     type,
     left: optional(left),
     right: optional(right),
+    further,
   }));
   return [...lines, ...unitBlocks(entry.units)];
 }

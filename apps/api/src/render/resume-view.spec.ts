@@ -50,6 +50,22 @@ it('names an employer of neighbouring entries once, and dates each title', () =>
   ]);
 });
 
+it('marks each further title under the same employer', () => {
+  const at = (org: string, title: string) => ({ org, title });
+
+  const blocks = blocksOf(
+    at('Northwind', 'Lead'),
+    at('Northwind', 'Developer'),
+    at('Northwind', 'Intern'),
+    at('Contoso', 'Clerk'),
+  );
+
+  expect(blocks.flatMap((b) => ('further' in b && b.further ? [b.left] : []))).toEqual([
+    'Developer',
+    'Intern',
+  ]);
+});
+
 it('leads with the title where there is no organisation', () => {
   expect(blocksOf({ title: 'Trail Map', dates: { start: '2023', end: '2023' } })).toMatchObject([
     { type: 'head', left: 'Trail Map', right: '2023' },

@@ -34,7 +34,8 @@
       row(section, part.left, part.right)
     })
   } else if part.type == "sub" {
-    block(sticky: true, {
+    // a title that follows another under the same organisation gets 3pt more over it
+    block(above: if part.further { 0.5em + 3pt } else { 0.5em }, sticky: true, {
       set text(style: "italic")
       row(section, part.left, part.right)
     })
