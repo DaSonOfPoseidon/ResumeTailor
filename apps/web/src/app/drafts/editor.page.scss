@@ -1,0 +1,145 @@
+// the lines and the facts may hold words longer than the screen
+:host {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+// what the last action did stays in view, wherever its line stands
+.said {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sheet);
+
+  // holds its line, so that the cards don't move under the pointer with every action
+  p {
+    min-height: 2em;
+    margin: 0;
+    padding-block: var(--space-1);
+  }
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+// beside the pages the bar keeps to the column of the lines, so that it covers nothing of them
+@media (min-width: 60.001rem) {
+  .said {
+    margin-right: calc(24rem + var(--space-4));
+  }
+}
+
+// the pages stay in view beside the lines
+app-preview {
+  position: sticky;
+  top: var(--space-3);
+  max-height: calc(100vh - var(--space-4));
+  overflow-y: auto;
+  // room for the focus ring of what stands at the edge, which the scrolling would cut off
+  padding: 5px;
+  // below what the last action did, which stays at the top
+  scroll-margin-top: 3rem;
+}
+
+// the larger preview takes the whole width, in place of the lines
+.columns.large {
+  grid-template-columns: minmax(0, 1fr);
+
+  app-preview {
+    position: static;
+    max-height: none;
+  }
+}
+
+.progress {
+  font-size: var(--step-2);
+  font-weight: 650;
+}
+
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  width: fit-content;
+  margin-top: var(--space-3);
+
+  label {
+    margin: 0;
+  }
+
+  input {
+    display: inline-block;
+    width: auto;
+    margin: 0 var(--space-1) 0 0;
+  }
+}
+
+section {
+  padding-top: var(--space-3);
+  margin-top: var(--space-4);
+  border-top: 2px solid var(--ink);
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+
+  h2 {
+    margin: 0;
+  }
+}
+
+.entry {
+  margin-bottom: var(--space-4);
+
+  h3 {
+    margin: 0;
+  }
+
+  h3 + .note {
+    margin: 0 0 var(--space-2);
+  }
+
+  app-unit-card {
+    margin-top: var(--space-3);
+  }
+
+  // the skills stand close together, as one list
+  .skills {
+    padding: 0;
+    margin: 0 0 var(--space-3);
+    list-style: none;
+
+    app-unit-card {
+      margin-top: var(--space-1);
+    }
+  }
+}
+
+.unused {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+
+  p {
+    margin: 0 0 var(--space-1);
+  }
+}
+
+@media (max-width: 60rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  app-preview {
+    position: static;
+    max-height: none;
+  }
+}

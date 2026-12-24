@@ -1,9 +1,11 @@
 import {
+  afterNextRender,
   Component,
   computed,
   DestroyRef,
   ElementRef,
   inject,
+  Injector,
   input,
   OnInit,
   signal,
@@ -20,6 +22,7 @@ import type {
 } from '@resumetailor/shared';
 import { map } from 'rxjs';
 import { FactsApi } from '../facts/facts-api';
+import { ResumeLink } from '../drafts/tailor-start';
 import { factText } from '../facts/fact-text';
 import { errorText } from '../shared/error-text';
 import { RunStatus } from '../shared/run-status';
@@ -34,7 +37,7 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
 // One application: how the applicant fits it, and why
 @Component({
   selector: 'app-analysis-view',
-  imports: [RouterLink, RunStatus, ScoreLine, ModelNote, GapQuestion],
+  imports: [RouterLink, RunStatus, ScoreLine, ModelNote, GapQuestion, ResumeLink],
   template: `
     @if (loadError()) {
       <p role="alert" class="error">{{ loadError() }}</p>
@@ -69,6 +72,13 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
               </li>
             }
           </ul>
+        </section>
+      }
+
+      @if (d.analysis && !running()) {
+        <section aria-labelledby="resume">
+          <h2 id="resume">Resume</h2>
+          <app-resume-link [applicationId]="applicationId()" />
         </section>
       }
 
@@ -231,6 +241,7 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
 export class AnalysisView implements OnInit {
   private readonly api = inject(ApplicationsApi);
   private readonly factsApi = inject(FactsApi);
+  private readonly injector = inject(Injector);
 
   readonly applicationId = input.required<string>();
 
@@ -328,11 +339,16 @@ export class AnalysisView implements OnInit {
     const settled = this.openForms().filter(({ id }) => !asked.some((q) => q.id === id));
     return [...asked, ...settled];
   });
-  protected readonly keep = (question: GapQuestionResponse, open: boolean) =>
+  protected readonly keep = (question: GapQuestionResponse, open: boolean) => {
     this.openForms.update((forms) => [
       ...forms.filter(({ id }) => id !== question.id),
       ...(open ? [question] : []),
     ]);
+    // a settled question goes with its form, and with the focus if that was in it
+    if (!open && !this.data()?.questions.some(({ id }) => id === question.id)) {
+      afterNextRender(() => this.done()?.nativeElement.focus(), { injector: this.injector });
+    }
+  };
 
   protected kindOf({ itemId }: GapQuestionResponse): RequirementKind {
     const items = this.data()?.analysis?.groups.flatMap((group) => group.items) ?? [];

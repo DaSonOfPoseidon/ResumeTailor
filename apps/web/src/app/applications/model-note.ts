@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { SettingsApi, type Model, type Provider, type TaskModel } from '../settings/settings-api';
 import { errorText } from '../shared/error-text';
 
-export type ModelTask = 'posting_analysis' | 'fit_assessment';
+export type ModelTask = 'posting_analysis' | 'fit_assessment' | 'tailor_entry' | 'truth_check';
 
 const WORDS: Record<ModelTask, { sent: string; local: string; unset: string }> = {
   posting_analysis: {
@@ -17,6 +17,18 @@ const WORDS: Record<ModelTask, { sent: string; local: string; unset: string }> =
     local:
       'A model on your network compares your approved facts with the requirements. They go to an outside model only if you approve that.',
     unset: 'No model is set to compare your facts.',
+  },
+  tailor_entry: {
+    sent: "To write the resume, the posting's requirements and your approved facts are sent to",
+    local:
+      'A model on your network writes the resume from your approved facts. They go to an outside model only if you approve that.',
+    unset: 'No model is set to write the resume.',
+  },
+  truth_check: {
+    sent: 'To check each line of the resume, the line and the facts it cites are sent to',
+    local:
+      'A model on your network checks each line against its facts. They go to an outside model only if you approve that.',
+    unset: 'No model is set to check the lines.',
   },
 };
 
@@ -88,6 +100,11 @@ export class ModelNote {
   readonly ready = computed(
     () => this.settings() !== null && this.lines().every(({ text }) => text !== null),
   );
+
+  // whether the note says where the data of one task goes
+  says(task: ModelTask): boolean {
+    return this.lines().some((line) => line.task === task && line.text !== null);
+  }
 
   constructor() {
     void this.load();

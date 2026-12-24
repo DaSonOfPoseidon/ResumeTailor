@@ -5,12 +5,13 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import type {
-  ContactInfo,
-  DraftResponse,
-  FactPayload,
-  RunResponse,
-  Unit,
+import {
+  backingFacts,
+  type ContactInfo,
+  type DraftResponse,
+  type FactPayload,
+  type RunResponse,
+  type Unit,
 } from '@resumetailor/shared';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
@@ -988,6 +989,44 @@ describe('clearing a flag', () => {
     // the fact that the unit cites already may be the one that the checker missed
     await clear(done.revisionId);
     await expect(clear(done.revisionId)).rejects.toThrow(/nothing to clear/);
+  });
+
+  // the page offers what backingFacts gives: nothing of it may be refused, and nothing else taken
+  it.each([
+    ['free', 0],
+    ['quote-only', 1],
+  ])('takes just the facts that the page offers for a %s line', async (_, at) => {
+    const { draft, done, containerId, entryId } = await withUnits();
+    const quoted = await approve(did('Shipped the sample app', { use: 'quote_only' }), containerId);
+    const chart = await approve(did('Drew a chart'), containerId);
+    await approve(did('Wrote a sample tool'), await container('Northwind Labs'));
+    await approve({ kind: 'skill_claim', schemaVersion: 1, skill: 'Go', detail: null }, null);
+    const first = await add(draft, entryId, LINE, [done.revisionId]);
+    const both = await add(first, entryId, 'Shipped the sample app', [quoted.revisionId]);
+    answer = said('unsupported');
+    await check(both);
+    const unit = units(both)[at]!;
+    const all = await pg.db.transaction((tx) => facts.approvedFacts(tx));
+
+    const taken: string[] = [];
+    for (const { revisionId } of all) {
+      try {
+        await truth.clearFlag(draft.id, unit.id, unit.revision, 0, unit.text, revisionId);
+        taken.push(revisionId);
+      } catch (error) {
+        expect(error).toBeInstanceOf(UnprocessableEntityException);
+      }
+      await pg.db
+        .update(unitValidation)
+        .set({ clearingEvidence: null })
+        .where(eq(unitValidation.draftId, draft.id));
+    }
+    const offered = backingFacts(unit.supportingFactRevisionIds, containerId, all);
+
+    expect(offered.map(({ revisionId }) => revisionId).sort()).toEqual(taken.sort());
+    expect(taken).toEqual(
+      (at === 0 ? [done, chart] : [quoted]).map(({ revisionId }) => revisionId).sort(),
+    );
   });
 
   it('takes a fact of any kind that the unit cites', async () => {

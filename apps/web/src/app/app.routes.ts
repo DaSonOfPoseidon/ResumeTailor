@@ -3,6 +3,7 @@ import { AnalysisPage } from './applications/analysis.page';
 import { ApplicationsPage } from './applications/applications.page';
 import { NewApplicationPage } from './applications/new.page';
 import { BackupsPage } from './backups/backups.page';
+import { EditorPage, leaveGuard } from './drafts/editor.page';
 import { FactsPage } from './facts/facts.page';
 import { ImportPage } from './facts/import.page';
 import { ModelsPage } from './settings/models.page';
@@ -16,6 +17,12 @@ export const routes: Routes = [
   { path: 'applications', title: 'Applications', component: ApplicationsPage },
   { path: 'applications/new', title: 'Add a posting', component: NewApplicationPage },
   { path: 'applications/:id', title: 'Application', component: AnalysisPage },
+  {
+    path: 'applications/:id/draft',
+    title: 'Resume',
+    component: EditorPage,
+    canDeactivate: [leaveGuard],
+  },
   { path: 'settings/providers', title: 'Providers', component: ProvidersPage },
   { path: 'settings/models', title: 'Models', component: ModelsPage },
   { path: 'settings/tasks', title: 'Tasks', component: TasksPage },
