@@ -385,8 +385,8 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   - An accomplishment without dates of its own takes those of its job or its project. Only time in a job is
     professional.
   - For a named tool (a skill that is known, or a term of one word that a quote lists with others), only the
-    accomplishments that name it count (in their skills, or in their text if the name is more than two letters),
-    over their own periods or else their job's. For the rest, such as
+    accomplishments that name it count (in their skills, or in their text unless the name is only one or two
+    letters), over their own periods or else their job's. For the rest, such as
     "software development", the work that the comparison cites counts too.
   - Because these years are a lower bound, a shortfall gives `unknown` plus a gap question, not a confirmed
     deficiency.
