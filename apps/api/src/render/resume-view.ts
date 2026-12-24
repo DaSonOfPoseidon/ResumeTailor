@@ -9,9 +9,11 @@ import type {
 // What the template shows, as plain strings: it decides nothing, and nothing in it is read as markup
 
 type Text = { id: string; text: string };
+// a line over an entry's units, with a part on its left and one on its right
+export type Line = { type: 'head' | 'sub'; left: string | null; right: string | null };
 export type Block =
   // the bold line over an entry, and the italic line under it
-  | { type: 'head' | 'sub'; left: string | null; right: string | null }
+  | Line
   | { type: 'text'; id: string; text: string }
   | { type: 'list'; items: Text[] }
   | { type: 'skills'; label: string | null; items: Text[] };
@@ -130,26 +132,34 @@ function unitBlocks(units: Unit[]): Block[] {
   return blocks;
 }
 
-const row = (type: 'head' | 'sub', left: string | null, right: string | null): Block[] =>
-  left === null && right === null ? [] : [{ type, left: optional(left), right: optional(right) }];
+const row = (type: Line['type'], left: string | null, right: string | null): Line[] =>
+  left === null && right === null ? [] : [{ type, left, right }];
+
+// The lines over an entry that is not a line of skills, in the order in which they are shown
+export function linesOf(entry: ResumeEntry, previous?: ResumeEntry, next?: ResumeEntry): Line[] {
+  const { org, title } = entry;
+  const dates = formatDates(entry.dates);
+  const continues = sharesOrg(previous, entry);
+  if (continues || (next !== undefined && sharesOrg(entry, next))) {
+    return [...(continues ? [] : row('head', org, null)), ...row('sub', title, dates)];
+  }
+  if (org !== null) {
+    return [...row('head', org, dates), ...row('sub', title, null)];
+  }
+  return row('head', title, dates);
+}
 
 function entryBlocks(entry: ResumeEntry, previous?: ResumeEntry, next?: ResumeEntry): Block[] {
-  const { org, title } = entry;
   if (isSkillLine(entry)) {
-    const label = [org, title].filter((part) => part !== null).join(', ');
+    const label = [entry.org, entry.title].filter((part) => part !== null).join(', ');
     const items = entry.units.map(shown);
     return [{ type: 'skills', label: label === '' ? null : printed(label), items }];
   }
-  const dates = formatDates(entry.dates);
-  const continues = sharesOrg(previous, entry);
-  let lines: Block[];
-  if (continues || (next !== undefined && sharesOrg(entry, next))) {
-    lines = [...(continues ? [] : row('head', org, null)), ...row('sub', title, dates)];
-  } else if (org !== null) {
-    lines = [...row('head', org, dates), ...row('sub', title, null)];
-  } else {
-    lines = row('head', title, dates);
-  }
+  const lines: Block[] = linesOf(entry, previous, next).map(({ type, left, right }) => ({
+    type,
+    left: optional(left),
+    right: optional(right),
+  }));
   return [...lines, ...unitBlocks(entry.units)];
 }
 

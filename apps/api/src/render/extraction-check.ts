@@ -1,7 +1,7 @@
 import type { ResumeDocument } from '@resumetailor/shared';
 import { runLimited } from '../import/upload.js';
 import type { FontStyle } from './glyphs.js';
-import { contactsOf, formatDates, isSkillLine, sharesOrg, shownSections } from './resume-view.js';
+import { contactsOf, isSkillLine, linesOf, shownSections } from './resume-view.js';
 
 // `missing` and `outOfOrder` name units, and entries for the lines over their units. `noHeadings` names sections.
 export type ExtractionReport = {
@@ -54,8 +54,22 @@ function endOf({ letters, gaps }: Folded, needle: string, from: number): number 
 }
 
 type Part = { text: string; style: FontStyle };
+type Result = 'found' | 'missing' | 'outOfOrder';
+type Span = [start: number, end: number];
 
-// Looks for the document in the text of its PDF, part by part in the order in which it is shown
+// The first place of `needle` at or after `from` that no other part of the document has taken
+function freeSpan(pdf: Folded, needle: string, from: number, taken: Span[]): Span | null {
+  for (let end = endOf(pdf, needle, from); end >= 0;) {
+    const start = end - needle.length;
+    if (taken.every(([first, last]) => end <= first || start >= last)) {
+      return [start, end];
+    }
+    end = endOf(pdf, needle, start + 1);
+  }
+  return null;
+}
+
+// Looks for the document in the text of its PDF, line by line in the order in which it is shown
 export function compareText(
   text: string,
   doc: ResumeDocument,
@@ -63,19 +77,25 @@ export function compareText(
 ): ExtractionReport {
   const pdf = fold(text);
   let cursor = 0;
-  // The parts of one line may be read in any order
-  const find = (parts: Part[]): 'found' | 'missing' | 'outOfOrder' => {
-    let result: 'found' | 'missing' | 'outOfOrder' = 'found';
+  // the places of the parts found so far: what shows one part shows no other
+  const taken: Span[] = [];
+  // The parts of one line may be read in any order, but each needs a place of its own
+  const find = (parts: Part[]): Result => {
+    let result: Result = 'found';
     let next = cursor;
-    for (const part of parts) {
-      const needle = fold(part.text).letters;
-      const end = endOf(pdf, needle, cursor);
-      if (!drawable(part.text, part.style) || (end < 0 && endOf(pdf, needle, 0) < 0)) {
+    // the longest first, so that no other takes a place inside it
+    const needles = parts.map((part) => ({ ...part, needle: fold(part.text).letters }));
+    for (const { text, style, needle } of needles.sort(
+      (a, b) => b.needle.length - a.needle.length,
+    )) {
+      const span = freeSpan(pdf, needle, cursor, taken);
+      if (!drawable(text, style) || (span === null && freeSpan(pdf, needle, 0, taken) === null)) {
         result = 'missing';
-      } else if (end < 0) {
+      } else if (span === null) {
         result = result === 'missing' ? result : 'outOfOrder';
       } else {
-        next = Math.max(next, end);
+        taken.push(span);
+        next = Math.max(next, span[1]);
       }
     }
     cursor = next;
@@ -88,12 +108,16 @@ export function compareText(
     noHeadings: [],
     contactFound: true,
   };
-  const check = (id: string, parts: Part[]) => {
-    const result = find(parts);
-    if (result !== 'found') {
-      report[result].push(id);
+  // the lines of one part of the document, each to be found after the one before
+  const check = (id: string, ...lines: Part[][]) => {
+    const results = lines.map(find);
+    const worst = (['missing', 'outOfOrder'] as const).find((result) => results.includes(result));
+    if (worst !== undefined) {
+      report[worst].push(id);
     }
   };
+  const parts = (style: FontStyle, ...texts: (string | null)[]): Part[] =>
+    texts.flatMap((text) => (text === null ? [] : [{ text, style }]));
   const contact = (value: string, style: FontStyle) => find([{ text: value, style }]) === 'found';
   report.contactFound = [
     contact(doc.header.name, 'bold'),
@@ -105,20 +129,13 @@ export function compareText(
       report.noHeadings.push(section.id);
     }
     section.entries.forEach((entry, index) => {
-      const org = sharesOrg(section.entries[index - 1], entry) ? null : entry.org;
-      // the title is bold where it leads the entry: without an organisation, or as the label of skills
-      const leads = entry.org === null || isSkillLine(entry);
-      const lines: [string | null, FontStyle][] = [
-        [org, 'bold'],
-        [entry.title, leads ? 'bold' : 'italic'],
-        [formatDates(entry.dates), 'italic'],
-      ];
-      const parts = lines.flatMap(([line, font]) =>
-        line === null ? [] : [{ text: line, style: font }],
-      );
-      if (parts.length > 0) {
-        check(entry.id, parts);
-      }
+      const lines = isSkillLine(entry)
+        ? // the label of the skills, which is on their line
+          [parts('bold', entry.org, entry.title)]
+        : linesOf(entry, section.entries[index - 1], section.entries[index + 1]).map(
+            ({ type, left, right }) => parts(type === 'head' ? 'bold' : 'italic', left, right),
+          );
+      check(entry.id, ...lines);
       for (const unit of entry.units) {
         check(unit.id, [{ text: unit.text, style: 'regular' }]);
       }
