@@ -22,7 +22,7 @@ export const canShow = (requirement: Requirement['kind'], fact: FactKind) =>
 
 // A fact shows nothing before it starts, and a certification nothing once it may have expired: of a year
 // alone, only January is sure.
-function isValid(payload: ApprovedFact['payload'], today: number): boolean {
+export function isValid(payload: ApprovedFact['payload'], today: number): boolean {
   const start =
     payload.kind === 'certification'
       ? payload.issued
