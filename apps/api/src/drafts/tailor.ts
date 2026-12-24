@@ -173,20 +173,31 @@ function saysTwice(line: string): boolean {
   return new Set(runs).size < runs.length;
 }
 
+// The numbers of a text, without the commas of a thousand: digits that start a word, so not the "2" of "EC2"
+const numbers = (text: string): string[] =>
+  text.replace(/(?<=\d),(?=\d{3})/g, '').match(/(?<![\p{L}\p{N}.])\d+(?:\.\d+)?/gu) ?? [];
+
 // The text with each label replaced by its words, or null when a label is not one of a cited fact or stands
-// after "by", "from" or "to", a result is stated twice, words are written twice or a brace is left over
+// after "by", "from" or "to", a result is stated twice, words or a label's number are written twice or a brace
+// is left over
 function filled(text: string, cited: readonly number[], labels: TailorSource['labels']) {
   const stated = new Set<string>();
-  const parts = text.split(LABEL).map((part, i, all) => {
-    // the labels are the parts between the others
+  // the labels are the parts between the others, which the model typed itself
+  const split = text.split(LABEL);
+  const typed = new Set(numbers(split.filter((_, i) => i % 2 === 0).join(' ')));
+  const parts = split.map((part, i) => {
     if (i % 2 === 0) {
       return /[{}]/.test(part) ? null : part;
     }
     const label = part.slice(1, -1);
     const found = Object.hasOwn(labels, label) ? labels[label] : undefined;
     const result = label.slice(0, -1);
-    const misplaced = BEFORE_NO_VERB.test(all[i - 1]!.trimEnd());
+    const misplaced = BEFORE_NO_VERB.test(split[i - 1]!.trimEnd());
     if (!found || !cited.includes(found.fact) || stated.has(result) || misplaced) {
+      return null;
+    }
+    // a copy too short or too changed to repeat 4 words: "served 40 teams, {M1a}"
+    if (numbers(found.words).some((number) => typed.has(number))) {
       return null;
     }
     stated.add(result);

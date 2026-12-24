@@ -251,3 +251,9 @@ new class.
   organisation "Developer Tools" also showed the title "Developer" that had been left out. Give each thing a place that
   no other has taken, and test with one that holds another. Found by Codex on PR #83
   (`apps/api/src/render/extraction-check.ts`).
+- **A guard sized to the examples in hand.** A model said a result in its own words and added its label too, and the
+  check looked for 4 words written twice, as in the two lines that had been seen, so "served 40 teams" twice passed. Test
+  a guard with the shortest case of what it refuses. Found by the gate on tailoring (`apps/api/src/drafts/tailor.ts`).
+- **Matched and then dropped.** Of several new lines that matched one text of the user, only the first was offered for it,
+  and the others were neither written nor suggested. Where several items can match one record, test two of them, and
+  check where each one ends up. Found by the gate on tailoring (`apps/api/src/drafts/draft.service.ts`).

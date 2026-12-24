@@ -163,9 +163,12 @@ export class DraftService {
           room -= 1;
           ordered.push({ id: randomUUID(), revision: 1, ...line });
         }
-      } else if (!offered.has(held)) {
-        offered.add(held);
-        ordered.push(held);
+      } else {
+        // one text may cite the facts of several lines: each of them is offered
+        if (!offered.has(held)) {
+          offered.add(held);
+          ordered.push(held);
+        }
         await this.offer(tx, draftId, held, line);
       }
     }

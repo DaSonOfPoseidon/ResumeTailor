@@ -1009,6 +1009,34 @@ describe('the text that tailoring writes', () => {
     ]);
   });
 
+  it('offers every line of the facts that one text of the user cites', async () => {
+    const { tool, docs, applicationId } = await oneJob();
+    await tailor(applicationId);
+    let draft = await drafts.get(applicationId);
+    const entryId = section(draft, 'Work experience').entries[0]!.id;
+    draft = await drafts.addUnit(draft.id, entryId, draft.revision, {
+      kind: 'bullet',
+      text: 'Wrote a tool and its docs',
+      supportingFactRevisionIds: [tool.revisionId, docs.revisionId],
+    });
+    const again = () =>
+      tailor(
+        applicationId,
+        line('Wrote a tool', tool.revisionId),
+        line('Wrote docs', docs.revisionId),
+      );
+
+    await again();
+    await again();
+
+    const next = await drafts.get(applicationId);
+    expect(units(next)).toEqual(units(draft));
+    expect(next.suggestions.map((s) => [s.unitId, s.text]).sort()).toEqual([
+      [units(draft)[0]!.id, 'Wrote a tool'],
+      [units(draft)[0]!.id, 'Wrote docs'],
+    ]);
+  });
+
   it('suggests nothing that the user’s own text already says', async () => {
     const { tool, applicationId } = await oneJob();
     await tailor(applicationId);

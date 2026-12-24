@@ -373,6 +373,16 @@ describe('the lines made of a reply', () => {
       { type: 'from_to', subject: 'report load time', from: 12, to: 3, unit: 's' },
       'Added indexes that took report load time from 12 s to 3 s, {M1a}',
     ],
+    [
+      'Served 40 teams',
+      { type: 'count', lead: 'served', value: 40, atLeast: false, unit: null, what: 'teams' },
+      'Served 40 teams, {M1a}',
+    ],
+    [
+      'Reduced costs by 40%',
+      { type: 'change', direction: 'decrease', subject: 'costs', by: 40, unit: '%' },
+      'Reduced costs by 40%, {M1b}',
+    ],
   ] as const)('does not write "%s" twice in one line', (line, result, text) => {
     const stated = did(works, line, {
       metrics: [{ ...result, id: randomUUID(), period: null }],
@@ -394,6 +404,20 @@ describe('the lines made of a reply', () => {
         origin: 'fallback',
       },
     ]);
+  });
+
+  it('keeps a line whose name with a digit is in the words of its label too', () => {
+    const moved = did(works, 'Moved EC2 hosts, cutting EC2 costs 40%', {
+      skills: ['EC2'],
+      metrics: [{ ...faster, id: randomUUID(), subject: 'EC2 costs' }],
+    });
+    const only: TailorEntry = { ...entry, facts: [moved] };
+    const { source } = tailorInput(analysis('SQL'), only);
+    const reply = [{ facts: ['F1'], text: 'Moved EC2 hosts, {M1b}' }];
+
+    expect(
+      texts(linesFrom(reply, source, only, { facts: [head, moved], skills: [], now: NOW })),
+    ).toEqual(['Moved EC2 hosts, reducing EC2 costs by 40%']);
   });
 
   it('keeps a line that only says more strongly what the fact does', () => {

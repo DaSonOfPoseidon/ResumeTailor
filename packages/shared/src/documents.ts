@@ -11,7 +11,7 @@ export const UnitKind = z.enum(['bullet', 'summary', 'skill_item']);
 export type UnitKind = z.infer<typeof UnitKind>;
 
 // How the text of a unit was written by tailoring: by the model, as the user's own line that a fact holds
-// word for word, or as that line because what the model wrote did not pass the checks
+// word for word, or as that line where the model's did not pass the checks or there is none
 export const UnitOrigin = z.enum(['worded', 'quoted', 'fallback']);
 export type UnitOrigin = z.infer<typeof UnitOrigin>;
 
