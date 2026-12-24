@@ -15,7 +15,30 @@ const existingImmutable = [
   'job_posting_revision',
   'scoring_version',
   'template_version',
+  'document_version',
 ] as const;
+// a finalized version, with all that it refers to and the file that it owns
+const NEW_VERSION = `WITH posting AS (
+      INSERT INTO job_posting_revision (job_posting_id, number, raw, text, flags)
+      SELECT id, (SELECT coalesce(max(number), 0) + 1 FROM job_posting_revision), 'x', 'x', '[]'
+      FROM job_posting LIMIT 1 RETURNING id),
+    made AS (INSERT INTO application (job_posting_revision_id) SELECT id FROM posting RETURNING id),
+    draft AS (
+      INSERT INTO document_draft (application_id, job_posting_revision_id, document)
+      SELECT made.id, posting.id, '{}' FROM made, posting
+      RETURNING id, application_id, job_posting_revision_id),
+    template AS (
+      INSERT INTO template_version (name, number, source, sha256, renderer_version)
+      VALUES ('v', (SELECT coalesce(max(number), 0) + 1 FROM template_version), 'x', 'y', 'z')
+      RETURNING id),
+    file AS (
+      INSERT INTO stored_file (kind, mime, bytes, sha256, size, version_owned)
+      VALUES ('version_pdf', 'a', 'x', 'y', 1, true) RETURNING id)
+  INSERT INTO document_version (application_id, draft_id, number, draft_revision, document, evidence,
+    job_posting_revision_id, posting_text_sha256, template_version_id, renderer_version, validation,
+    models, file_id)
+  SELECT draft.application_id, draft.id, 1, 1, '{}', '{}', draft.job_posting_revision_id, 'x',
+    template.id, 'x', '{}', '{}', file.id FROM draft, template, file`;
 const NEW_REVISION = `INSERT INTO fact_revision (fact_id, number, payload, source)
     SELECT id, (SELECT coalesce(max(number), 0) + 1 FROM fact_revision), '{}', '{}' FROM fact LIMIT 1`;
 
@@ -38,6 +61,7 @@ const INSERT_ROW: Record<(typeof existingImmutable)[number], string> = {
     VALUES ((SELECT coalesce(max(number), 0) + 1 FROM scoring_version), '{}')`,
   template_version: `INSERT INTO template_version (name, number, source, sha256, renderer_version)
     VALUES ('t', (SELECT coalesce(max(number), 0) + 1 FROM template_version), 'x', 'y', 'z')`,
+  document_version: NEW_VERSION,
 };
 
 beforeAll(async () => {
@@ -114,20 +138,44 @@ it('refuses a TRUNCATE that reaches an immutable table through a foreign key', a
   );
 });
 
+it('refuses to take a version or its file along when what they rest on is truncated', async () => {
+  await owner.query(INSERT_ROW.document_version);
+  for (const table of ['application', 'document_draft']) {
+    await expect(owner.query(`TRUNCATE ${table} CASCADE`)).rejects.toThrow(
+      /document_version is append-only/,
+    );
+    await expect(app.query(`TRUNCATE ${table} CASCADE`)).rejects.toThrow(/permission denied/);
+  }
+  await expect(owner.query('DELETE FROM stored_file WHERE version_owned')).rejects.toThrow(
+    /stored_file is append-only/,
+  );
+  await expect(app.query('DELETE FROM stored_file WHERE version_owned')).rejects.toThrow(
+    /stored_file is append-only/,
+  );
+  await expect(app.query("UPDATE stored_file SET mime = 'b' WHERE version_owned")).rejects.toThrow(
+    /stored_file is append-only/,
+  );
+  await expect(app.query('TRUNCATE stored_file CASCADE')).rejects.toThrow(/permission denied/);
+});
+
 it('gives a table that is added to the list later the trigger on the next apply', async () => {
-  await owner.query('CREATE TABLE document_version (id int)');
-  await owner.query('INSERT INTO document_version VALUES (1)');
+  await owner.query('CREATE TABLE application_submission (id int)');
+  await owner.query('INSERT INTO application_submission VALUES (1)');
   // before the next run the table is unprotected
-  await expect(owner.query('UPDATE document_version SET id = 2')).resolves.toBeDefined();
+  await expect(owner.query('UPDATE application_submission SET id = 2')).resolves.toBeDefined();
   const client = await owner.connect();
   try {
     await applyRolesAndImmutability(client);
   } finally {
     client.release();
   }
-  await expect(owner.query('UPDATE document_version SET id = 3')).rejects.toThrow(/append-only/);
-  await expect(owner.query('DELETE FROM document_version')).rejects.toThrow(/append-only/);
-  await expect(app.query('DELETE FROM document_version')).rejects.toThrow(/permission denied/);
+  await expect(owner.query('UPDATE application_submission SET id = 3')).rejects.toThrow(
+    /append-only/,
+  );
+  await expect(owner.query('DELETE FROM application_submission')).rejects.toThrow(/append-only/);
+  await expect(app.query('DELETE FROM application_submission')).rejects.toThrow(
+    /permission denied/,
+  );
 });
 
 describe('stored_file guard', () => {
@@ -154,6 +202,10 @@ describe('stored_file guard', () => {
   });
 
   it('blocks TRUNCATE, which would take the owned rows with it', async () => {
-    await expect(owner.query('TRUNCATE stored_file')).rejects.toThrow(/stored_file is append-only/);
+    // without CASCADE, the reference from document_version refuses it before the trigger can
+    await expect(owner.query('TRUNCATE stored_file')).rejects.toThrow(/foreign key constraint/);
+    await expect(owner.query('TRUNCATE stored_file CASCADE')).rejects.toThrow(
+      /stored_file is append-only/,
+    );
   });
 });
