@@ -1,6 +1,6 @@
 import { RESUME_LINES } from '../../test/support/documents.js';
 import { isStorable } from '../db/storable.js';
-import { detectContact } from './contact-block.js';
+import { detectContact, withScheme } from './contact-block.js';
 
 describe('detectContact', () => {
   it('finds the details at the top of a resume', () => {
@@ -112,5 +112,42 @@ describe('detectContact', () => {
     const started = Date.now();
     detectContact(`${'a.'.repeat(50_000)}\n${'1 '.repeat(50_000)}`);
     expect(Date.now() - started).toBeLessThan(2_000);
+  });
+});
+
+describe('withScheme', () => {
+  it.each([
+    'example.org/me',
+    'linkedin.com/in/robin-sample',
+    'github.com/rsample',
+    'www.example.org',
+    'RobinSample.dev',
+    'robin.example/portfolio?tab=1',
+    'medium.com/@rsample',
+  ])('takes "%s" for a web address', (link) => {
+    expect(withScheme(link)).toBe(`https://${link}`);
+  });
+
+  it.each([
+    'https://example.org/me',
+    'HTTP://example.org',
+    'robin@example.org',
+    'robin.sample@example.org/me',
+    'mailto:robin@example.org',
+    'example',
+    'example/me',
+    'robin.sample',
+    'example.org and more',
+    'see example.org',
+    '217.555.0142',
+  ])('leaves "%s" as it is', (link) => {
+    expect(withScheme(link)).toBe(link);
+  });
+
+  // the field takes 500 characters, and the record is read back through that limit
+  it('adds nothing that no longer fits', () => {
+    const link = `example.org/${'a'.repeat(480)}`;
+    expect(withScheme(link)).toBe(`https://${link}`);
+    expect(withScheme(`${link}a`)).toBe(`${link}a`);
   });
 });

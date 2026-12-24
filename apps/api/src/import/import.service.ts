@@ -32,7 +32,7 @@ import { PermanentTaskError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
 import { orNull } from '../llm/tasks/fields.js';
 import { type ImportedResume, importResumeTask } from '../llm/tasks/import-resume.js';
-import { detectContact } from './contact-block.js';
+import { detectContact, withScheme } from './contact-block.js';
 import { resultOf } from './stated-result.js';
 import { extractText, MIME, UnreadableFileError } from './upload.js';
 
@@ -143,7 +143,8 @@ export class ImportService implements OnModuleInit {
 
   // Saves the confirmed contact details, in the profile and with the file, and starts the import in the same
   // transaction. The run takes them from the file: they are what is removed from the text it sends.
-  async start(fileId: string, contact: ConfirmedContact): Promise<string> {
+  async start(fileId: string, confirmed: ConfirmedContact): Promise<string> {
+    const contact = { ...confirmed, urls: confirmed.urls.map(withScheme) };
     return this.db.transaction(async (tx) => {
       const [file] = await tx
         .select({ extraction: storedFile.extraction, sha256: storedFile.sha256 })
