@@ -319,6 +319,10 @@ const accomplishmentOf = (fact: FactResponse) => {
       text-align: left;
     }
     @media (max-width: 30rem) {
+      // the row of a skill keeps its mark beside it, in less room
+      :host.compact {
+        grid-template-columns: 5rem minmax(0, 1fr);
+      }
       :host:not(.compact) {
         grid-template-columns: minmax(0, 1fr);
         gap: var(--space-1);

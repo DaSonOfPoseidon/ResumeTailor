@@ -32,6 +32,8 @@ app-preview {
   top: var(--space-3);
   max-height: calc(100vh - var(--space-4));
   overflow-y: auto;
+  // room for the focus ring of what stands at the edge, which the scrolling would cut off
+  padding: 5px;
   // below what the last action did, which stays at the top
   scroll-margin-top: 3rem;
 }
