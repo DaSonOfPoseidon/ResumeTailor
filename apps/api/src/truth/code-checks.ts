@@ -35,6 +35,9 @@ import { backingSkill, monthNow, monthsBackedBy } from '../scoring/experience.js
 import { isValid } from '../scoring/settle.js';
 import { type SkillEntry, termIndex } from '../scoring/terms.js';
 
+// Stored with each unit's validation: raise it when what these checks accept changes
+export const CODE_CHECKS_VERSION = 1;
+
 // A text in the two forms that are searched: as written and in lower case, position by position. A long
 // dash parts two words, so it is set apart before tidy makes a hyphen of it.
 type Text = { text: string; lower: string };

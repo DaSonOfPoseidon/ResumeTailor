@@ -167,7 +167,7 @@ const validate = (draft: DraftResponse, unit: Unit) =>
     unitId: unit.id,
     unitRevision: unit.revision,
     codeResults: [],
-    validatorVersions: {},
+    validatorVersions: { codeChecks: 1, prompt: 1, modelConfigRevisionId: randomUUID() },
     approvedAt: new Date(),
   });
 const validations = async (draft: DraftResponse) =>

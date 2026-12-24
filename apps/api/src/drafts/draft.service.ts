@@ -23,13 +23,14 @@ import {
 import { and, asc, eq, type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
 import { documentDraft, draftSuggestion, unitValidation } from '../db/schema/documents.js';
-import { profile, skill } from '../db/schema/facts.js';
+import { profile } from '../db/schema/facts.js';
 import { application } from '../db/schema/postings.js';
 import { type ApprovedFact, FactService } from '../facts/facts.service.js';
 import { DB } from '../jobs/jobs.module.js';
 import { monthNow } from '../scoring/experience.js';
 import { isValid } from '../scoring/settle.js';
-import { checkEntry, checkPlacement, checkUnit, entryHeading } from '../truth/code-checks.js';
+import { readAssessment, writerAmongCheckers } from '../truth/assess.js';
+import { entryHeading } from '../truth/code-checks.js';
 
 // as much as an integer column holds
 const MAX_REVISION = 2_147_483_647;
@@ -379,8 +380,8 @@ export class DraftService {
   }
 
   // Runs `apply` with the draft locked, so changes of one draft come one after another. What it changed in
-  // the document is saved, and counted by the draft's revision.
-  private change<T>(draftId: string, apply: (tx: Tx, draft: Draft) => T | Promise<T>): Promise<T> {
+  // the document is saved, and counted by the draft's revision. Approvals are written under this lock too.
+  change<T>(draftId: string, apply: (tx: Tx, draft: Draft) => T | Promise<T>): Promise<T> {
     return this.db.transaction(async (tx) => {
       const [draft] = await tx
         .select()
@@ -462,36 +463,36 @@ export class DraftService {
         if (!draft) {
           throw new NotFoundException('There is no such draft');
         }
-        const facts = await this.facts.approvedFacts(tx);
-        const now = new Date();
-        const heads = holding(facts, now);
-        const skills = await tx.select().from(skill);
         const suggestions = await tx
           .select()
           .from(draftSuggestion)
           .where(and(eq(draftSuggestion.draftId, draft.id), eq(draftSuggestion.status, 'open')))
           .orderBy(asc(draftSuggestion.createdAt), asc(draftSuggestion.id));
-        const entries = entriesIn(draft.document);
+        const { entries, rows } = await readAssessment(tx, this.facts, draft);
+        const sameAsWriter = await writerAmongCheckers(tx, rows);
+        const units = entries.flatMap((entry) => entry.units);
         return {
           id: draft.id,
           applicationId: draft.applicationId,
           revision: draft.revision,
           document: draft.document,
-          checks: Object.fromEntries(
-            entries.flatMap((entry) =>
-              entry.units.map((unit) => [
-                unit.id,
-                [...checkUnit(unit, facts, skills, now), ...checkPlacement(unit, entry, facts)],
-              ]),
-            ),
+          checks: Object.fromEntries(units.map(({ unit, checks }) => [unit.id, checks])),
+          truth: Object.fromEntries(
+            units.map(({ unit, row, claims, problems, approvedAt }) => [
+              unit.id,
+              {
+                claims,
+                problems,
+                approvedAt: approvedAt?.toISOString() ?? null,
+                sameModelAsWriter:
+                  claims !== null && sameAsWriter.has(row!.validatorVersions.modelConfigRevisionId),
+              },
+            ]),
           ),
           headingChecks: Object.fromEntries(
-            entries.flatMap((entry) => {
-              // against its own fact: another title of the same job doesn't make it right
-              const own = heads.filter(({ factId }) => factId === entry.id);
-              const results = checkEntry(entry, own);
-              return results.length > 0 ? [[entry.id, results]] : [];
-            }),
+            entries.flatMap(({ entry, heading }) =>
+              heading.length > 0 ? [[entry.id, heading]] : [],
+            ),
           ),
           suggestions: suggestions.map((row) => ({
             id: row.id,
