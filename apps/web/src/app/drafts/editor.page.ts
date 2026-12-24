@@ -4,7 +4,7 @@ import { ActivatedRoute, type CanDeactivateFn, RouterLink } from '@angular/route
 import type { FactResponse, ResumeEntry, ResumeSection, UnitKind } from '@resumetailor/shared';
 import { map } from 'rxjs';
 import { ModelNote } from '../applications/model-note';
-import { factText, periodText } from '../facts/fact-text';
+import { dateText, factText, periodText } from '../facts/fact-text';
 import { ConfirmButton } from '../shared/confirm-button';
 import { RunStatus } from '../shared/run-status';
 import { DraftStore, entriesOf } from './draft-store';
@@ -17,6 +17,12 @@ import { UnitCard } from './unit-card';
 const HEADED = ['Work experience', 'Projects', 'Education'];
 
 type Unused = { revisionId: string; kind: UnitKind; text: string };
+
+// as the pages write it: an entry with one date shows it alone, not that the other one is missing
+function headingPeriod(period: ResumeEntry['dates']): string {
+  const [one, other] = new Set([period?.start, period?.end].filter((date) => !!date));
+  return one && !other ? dateText(one) : periodText(period);
+}
 
 // The draft of one application: its lines on the left, its pages on the right
 @Component({
@@ -243,7 +249,7 @@ export class EditorView implements OnInit {
 
   readonly applicationId = input.required<string>();
 
-  protected readonly period = periodText;
+  protected readonly period = headingPeriod;
   protected readonly locked = computed(() => this.store.writing());
   // a run is followed while it is open, and after it failed
   protected readonly tailorShown = computed(() =>

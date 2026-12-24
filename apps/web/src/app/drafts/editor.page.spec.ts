@@ -154,6 +154,21 @@ describe('EditorPage', () => {
     expect(field('u1').readOnly).toBe(false);
   });
 
+  it.each([
+    [{ start: null, end: '2026-12' }, 'Dec 2026'],
+    [{ start: '2024-09', end: null }, 'Sep 2024'],
+    [{ start: '2023', end: '2023' }, '2023'],
+    [{ start: null, end: 'present' }, 'present'],
+    [{ start: '2024-03', end: 'present' }, 'Mar 2024 to present'],
+    [null, 'dates not stated'],
+  ])('writes the period %o over an entry as %s, one date alone', async (dates, written) => {
+    const data = draft();
+    data.document.sections[0]!.entries[0]!.dates = dates;
+    const { all, text } = await open(data);
+
+    expect(text('h3 + .note', all('[data-test="entry"]')[0])).toBe(written);
+  });
+
   it('saves a text once typing stops, and keeps what was typed while it was saved', async () => {
     const { tick, type, sent, answer, none, field } = await open();
 
