@@ -11,6 +11,8 @@ type Service = {
   env_file?: { path: string; required: boolean }[];
   volumes?: string[];
   ports?: string[];
+  network_mode?: string;
+  depends_on?: Record<string, unknown>;
   labels?: Record<string, string>;
   mem_limit?: string;
   memswap_limit?: string;
@@ -22,10 +24,11 @@ const read = (name: string) => readFileSync(join(root, name), 'utf8');
 const { services } = parse(read('docker-compose.yml')) as { services: Record<string, Service> };
 const web = services['web']!;
 const postgres = services['postgres']!;
+const ollama = services['ollama']!;
 
 describe('docker-compose.yml', () => {
-  it('has exactly the services web and postgres, and both come back after a reboot', () => {
-    expect(Object.keys(services).sort()).toEqual(['postgres', 'web']);
+  it('has exactly the services web, postgres and ollama, and all come back after a reboot', () => {
+    expect(Object.keys(services).sort()).toEqual(['ollama', 'postgres', 'web']);
     for (const service of Object.values(services)) {
       expect(service.restart).toBe('unless-stopped');
       expect(service.healthcheck?.test[0]).toBe('CMD');
@@ -34,7 +37,12 @@ describe('docker-compose.yml', () => {
 
   it('mounts nothing into web, so the backups and their key stay out of its reach', () => {
     expect(web.volumes).toBeUndefined();
-    expect(JSON.stringify(services)).not.toMatch(/\/root|\/srv\/backups|docker\.sock/);
+    // the whole list: a new mount from the host is added here on purpose
+    const sources = Object.values(services).flatMap((service) =>
+      (service.volumes ?? []).map((volume) => volume.split(':')[0]),
+    );
+    expect(sources.sort()).toEqual(['./ops/db/init-roles.sh', 'ollama', 'pgdata']);
+    expect(JSON.stringify(services)).not.toMatch(/\/srv\/backups|docker\.sock/);
   });
 
   it("gives web no database password but rt_app's, inside DATABASE_URL", () => {
@@ -67,8 +75,37 @@ describe('docker-compose.yml', () => {
     expect(web.labels!['monitoring.http.path']).toBe('${MONITORING_PATH:-/api/health/live}');
   });
 
-  it('limits the memory of web, without swap', () => {
+  it('limits the memory of web and of the model server, without swap', () => {
     expect([web.mem_limit, web.memswap_limit]).toEqual(['1536m', '1536m']);
+    expect([ollama.mem_limit, ollama.memswap_limit]).toEqual(['8g', '8g']);
+  });
+
+  it('keeps the model server to the app: no published port, and no cloud models', () => {
+    expect(ollama.ports).toBeUndefined();
+    expect(ollama.network_mode).toBeUndefined();
+    // a cloud model would send the text of a "local" provider to a hosted service
+    expect(ollama.environment).toEqual({
+      OLLAMA_MAX_LOADED_MODELS: '1',
+      OLLAMA_NUM_PARALLEL: '1',
+      OLLAMA_NO_CLOUD: '1',
+    });
+  });
+
+  it('pins the model server to one version, keeps its models and checks it with its own program', () => {
+    expect(ollama.image).toMatch(/^ollama\/ollama:\d+\.\d+\.\d+$/);
+    expect(ollama.volumes).toEqual(['ollama:/root/.ollama']);
+    expect(ollama.healthcheck?.test).toEqual(['CMD', 'ollama', 'list']);
+    // only plain versions count as updates: no release candidate, no -rocm build
+    const tags = new RegExp(ollama.labels!['wud.tag.include']!.replace('$$', '$'));
+    expect(['0.40.25', '1.0.0'].every((tag) => tags.test(tag))).toBe(true);
+    expect(['latest', 'rocm', '0.40.25-rocm', '0.40.26-rc1'].some((tag) => tags.test(tag))).toBe(
+      false,
+    );
+  });
+
+  // whoever uses another provider leaves it out, and the app runs while it is down
+  it('starts web without waiting for the model server', () => {
+    expect(Object.keys(web.depends_on!)).toEqual(['postgres']);
   });
 
   it('documents every variable it needs in .env.example', () => {
@@ -79,6 +116,29 @@ describe('docker-compose.yml', () => {
       [...read('.env.example').matchAll(/^([A-Z0-9_]+)=/gm)].map((match) => match[1]),
     );
     expect([...used].filter((name) => !documented.has(name))).toEqual([]);
+  });
+});
+
+describe('the README', () => {
+  // a bare name means `latest`, which moves, and the README says how large the downloads are
+  it('pulls each local model by a tag', () => {
+    const models = [...read('README.md').matchAll(/ollama pull (\S+)/g)].map((match) => match[1]);
+
+    expect(models).toHaveLength(2);
+    for (const model of models) {
+      expect(model).toMatch(/^[\w.-]+:(?!latest$)[\w.-]+$/);
+    }
+  });
+
+  // the app accepts far longer resumes and postings than the recommended values have room for
+  it('says how much room its model settings leave, and what to do about a longer text', () => {
+    const readme = read('README.md').replace(/\s+/g, ' ');
+    const value = (field: string) =>
+      Number(new RegExp(`\\| ${field} *\\| (\\d+)`).exec(readme)![1]);
+    const left = value('Context tokens') - value('Max output tokens');
+
+    expect(readme).toContain(`${left.toLocaleString('en-US')} tokens`);
+    expect(readme).toContain('This text is too long for');
   });
 });
 

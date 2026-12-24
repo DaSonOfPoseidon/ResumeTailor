@@ -21,6 +21,30 @@ services:
     labels:
       wud.tag.include: '^\d+-alpine$$'
 
+  # The app's own model server, at http://ollama:11434/api, with no published port. `web` does not wait for it.
+  ollama:
+    image: ollama/ollama:0.40.25
+    restart: unless-stopped
+    environment:
+      # one model in memory, one request at a time: the two models don't fit together
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      OLLAMA_NUM_PARALLEL: '1'
+      # no cloud models: the app counts this provider as local, so nothing may leave through it
+      OLLAMA_NO_CLOUD: '1'
+    volumes:
+      - ollama:/root/.ollama
+    mem_limit: 8g
+    memswap_limit: 8g
+    healthcheck:
+      test: ['CMD', 'ollama', 'list']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    labels:
+      wud.tag.include: '^\d+\.\d+\.\d+$$'
+
   web:
     build: .
     restart: unless-stopped
@@ -44,7 +68,7 @@ services:
       - path: providers.env
         required: false
     extra_hosts:
-      # a model server on the host, such as Ollama
+      # a model server on the host
       - 'host.docker.internal:host-gateway'
     depends_on:
       postgres:
@@ -75,3 +99,4 @@ services:
 
 volumes:
   pgdata:
+  ollama:

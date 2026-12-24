@@ -20,4 +20,22 @@ describe('ProvidersPage', () => {
     expect(hint?.textContent).toContain('docker compose up -d web');
     expect(hint?.textContent).not.toContain('restart');
   });
+
+  // a model server on the host is another service's: the app has its own, under the name ollama
+  it('points an Ollama provider at the Compose service', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(ProvidersPage);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/settings/providers').flush([]);
+    const page = fixture.nativeElement as HTMLElement;
+
+    expect(page.querySelector('[data-test="ollama-hint"]')?.textContent).toContain(
+      'http://ollama:11434/api',
+    );
+    expect(page.querySelector<HTMLInputElement>('[name="baseUrl"]')?.placeholder).toBe(
+      'http://ollama:11434/api',
+    );
+  });
 });

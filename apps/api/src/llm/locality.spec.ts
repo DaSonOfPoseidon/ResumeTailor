@@ -30,6 +30,27 @@ describe('assertLocality', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('counts the Compose service ollama as local, also at another address after a restart', async () => {
+    const provider = {
+      kind: 'ollama',
+      locality: 'local',
+      baseUrl: 'http://ollama:11434/api',
+    } as const;
+    const asked: string[] = [];
+    let address = '172.18.0.3';
+    const resolve = async (host: string) => {
+      asked.push(host);
+      return [address];
+    };
+
+    await assertLocalityAtCall(provider, resolve, 0);
+    address = '172.18.0.7';
+    // past the minute for which a pass is remembered
+    await assertLocalityAtCall(provider, resolve, 61_000);
+
+    expect(asked).toEqual(['ollama', 'ollama']);
+  });
+
   it('rejects when any resolved address is public (mixed answers)', async () => {
     await expect(
       assertLocality(
