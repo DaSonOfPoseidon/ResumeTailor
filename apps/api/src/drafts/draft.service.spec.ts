@@ -917,6 +917,154 @@ describe('leaving an entry out', () => {
   });
 });
 
+describe('the text that tailoring writes', () => {
+  const line = (text: string, revisionId: string) => ({
+    kind: 'bullet' as const,
+    ...content(text, revisionId),
+    origin: 'worded' as const,
+  });
+  // tailoring that writes these lines under the first job
+  const tailor = (applicationId: string, ...lines: ReturnType<typeof line>[]) =>
+    pg.db.transaction((tx) =>
+      drafts.tailor(tx, applicationId, (document) => {
+        const [first, ...others] = document.sections[0]!.entries;
+        return new Map([[first!.id, lines], ...others.map((e) => [e.id, []] as const)]);
+      }),
+    );
+  async function oneJob() {
+    const works = await container('job');
+    await approve(job('Engineer', 'Example Works', '2020', 'present'), works);
+    const tool = await approve(did('Wrote a sample tool'), works);
+    const docs = await approve(did('Wrote the docs'), works);
+    return { works, tool, docs, applicationId: await newApplication() };
+  }
+
+  it('makes the draft when there is none', async () => {
+    const { tool, applicationId } = await oneJob();
+
+    await tailor(applicationId, line('Wrote a tool', tool.revisionId));
+
+    const draft = await drafts.get(applicationId);
+    expect(draft).toMatchObject({ revision: 1, suggestions: [] });
+    expect(units(draft)).toEqual([
+      {
+        id: expect.any(String),
+        revision: 1,
+        ...line('Wrote a tool', tool.revisionId),
+      },
+    ]);
+  });
+
+  it('replaces what it wrote before, and takes the approval with it', async () => {
+    const { tool, docs, applicationId } = await oneJob();
+    await tailor(applicationId, line('Wrote a tool', tool.revisionId));
+    const before = await drafts.get(applicationId);
+    await validate(before, units(before)[0]!);
+
+    await tailor(applicationId, line('Wrote docs', docs.revisionId));
+
+    const next = await drafts.get(applicationId);
+    expect(units(next).map((u) => u.text)).toEqual(['Wrote docs']);
+    expect(next.revision).toBe(2);
+    expect(await validations(next)).toEqual([]);
+  });
+
+  it('keeps what the user wrote or changed, with its own line beside it as a suggestion', async () => {
+    const { tool, docs, applicationId } = await oneJob();
+    await tailor(applicationId, line('Wrote a tool', tool.revisionId));
+    let draft = await drafts.get(applicationId);
+    const [mine] = units(draft);
+    draft = await drafts.updateUnit(draft.id, mine!.id, 1, content('My tool', tool.revisionId));
+    expect(units(draft)[0]!.origin).toBeUndefined();
+    const entryId = section(draft, 'Work experience').entries[0]!.id;
+    draft = await drafts.addUnit(draft.id, entryId, draft.revision, {
+      kind: 'bullet',
+      ...content('Added by me', tool.revisionId),
+    });
+    const kept = units(draft);
+    await validate(draft, kept[0]!);
+    // the fact was revised since the user's line was written
+    const revised = await revise(tool.factId, did('Wrote a better sample tool'));
+
+    const again = () =>
+      tailor(
+        applicationId,
+        line('Wrote the docs', docs.revisionId),
+        line('Wrote a better tool', revised),
+      );
+    await again();
+    await again();
+
+    const next = await drafts.get(applicationId);
+    expect(units(next).map((u) => u.text)).toEqual(['Wrote the docs', 'My tool', 'Added by me']);
+    expect(units(next).slice(1)).toEqual(kept);
+    expect(await validations(next)).toEqual([kept[0]!.id]);
+    expect(next.suggestions).toMatchObject([
+      {
+        unitId: kept[0]!.id,
+        madeForRevision: 2,
+        text: 'Wrote a better tool',
+        supportingFactRevisionIds: [revised],
+      },
+    ]);
+  });
+
+  it('suggests nothing that the user’s own text already says', async () => {
+    const { tool, applicationId } = await oneJob();
+    await tailor(applicationId);
+    let draft = await drafts.get(applicationId);
+    const entryId = section(draft, 'Work experience').entries[0]!.id;
+    draft = await drafts.addUnit(draft.id, entryId, draft.revision, {
+      kind: 'bullet',
+      ...content('Wrote a tool', tool.revisionId),
+    });
+
+    await tailor(applicationId, line('Wrote a tool', tool.revisionId));
+
+    expect(await drafts.get(applicationId)).toEqual(draft);
+  });
+
+  it('never gives an entry more texts than it holds, at the cost of its own', async () => {
+    const { tool, docs, applicationId } = await oneJob();
+    await tailor(applicationId);
+    let draft = await drafts.get(applicationId);
+    const entryId = section(draft, 'Work experience').entries[0]!.id;
+    for (let i = 0; i < 39; i += 1) {
+      draft = await drafts.addUnit(draft.id, entryId, draft.revision, {
+        kind: 'bullet',
+        ...content(`Mine ${'x'.repeat(i + 1)}`, tool.revisionId),
+      });
+    }
+
+    await tailor(
+      applicationId,
+      line('Wrote the docs', docs.revisionId),
+      line('Wrote docs too', docs.revisionId),
+    );
+
+    const next = await drafts.get(applicationId);
+    expect(units(next).map((u) => u.text)).toEqual([
+      'Wrote the docs',
+      ...units(draft).map((u) => u.text),
+    ]);
+  });
+
+  it('adds what was approved since, and leaves out what the user removed', async () => {
+    const { tool, applicationId } = await oneJob();
+    await tailor(applicationId, line('Wrote a tool', tool.revisionId));
+    const draft = await drafts.get(applicationId);
+    const [entry] = section(draft, 'Work experience').entries;
+    await approve(job('Intern', 'Northwind Labs', '2015', '2015'), await container('job'));
+    await drafts.removeEntry(draft.id, entry!.id, draft.revision);
+
+    await tailor(applicationId);
+
+    const next = await drafts.get(applicationId);
+    expect(section(next, 'Work experience').entries.map((e) => e.title)).toEqual(['Intern']);
+    expect(next.document.removedEntries).toEqual([entry!.id]);
+  });
+});
+
 describe('a write that the database refuses', () => {
   it('names no text of the document', async () => {
     const { draft, done, ids } = await withUnits('Wrote a tool');

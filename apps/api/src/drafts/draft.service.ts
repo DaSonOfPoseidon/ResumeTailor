@@ -14,19 +14,21 @@ import {
   type ConfirmedContact,
   type DraftResponse,
   type ResumeDocument,
+  type ResumeEntry,
   type Unit,
   type UnitKind,
 } from '@resumetailor/shared';
-import { and, asc, eq, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
 import { withoutValues } from '../db/errors.js';
 import { documentDraft, draftSuggestion, unitValidation } from '../db/schema/documents.js';
-import { profile, skill } from '../db/schema/facts.js';
+import { factRevision, profile, skill } from '../db/schema/facts.js';
 import { application } from '../db/schema/postings.js';
-import { type ApprovedFact, FactService } from '../facts/facts.service.js';
+import { FactService } from '../facts/facts.service.js';
 import { DB } from '../jobs/jobs.module.js';
 import { checkEntry, checkPlacement, checkUnit } from '../truth/code-checks.js';
 import { entriesIn, HEADED, headed, holding, newDocument } from './entries.js';
+import type { NewUnit } from './tailor.js';
 
 // as much as an integer column holds
 const MAX_REVISION = 2_147_483_647;
@@ -91,6 +93,125 @@ export class DraftService {
     return this.get(applicationId);
   }
 
+  // The draft of an application with the text that was written for it, by entry id. It is made if there is
+  // none. In one that there is, the headings are written again, the text that is still as it was written is
+  // replaced, and what the user wrote or changed stays, with the new text beside it as a suggestion. All of it
+  // is part of `tx`.
+  async tailor(
+    tx: Tx,
+    applicationId: string,
+    write: (document: ResumeDocument) => ReadonlyMap<string, readonly NewUnit[]>,
+  ): Promise<void> {
+    const made = await this.insert(tx, applicationId);
+    const [draft] = await tx
+      .select()
+      .from(documentDraft)
+      .where(eq(documentDraft.applicationId, applicationId))
+      .for('update');
+    const { id: draftId, document } = draft!;
+    const before = structuredClone(document);
+    for (const entry of entriesIn(document)) {
+      for (const unit of entry.units.filter(({ origin }) => origin !== undefined)) {
+        await this.forget(tx, draftId, unit.id);
+      }
+      entry.units = entry.units.filter(({ origin }) => origin === undefined);
+    }
+    // after the old lines are gone, so that no entry stays for them alone
+    await this.writeHeadings(tx, document);
+    const text = write(document);
+    for (const entry of entriesIn(document)) {
+      await this.merge(tx, draftId, entry, text.get(entry.id) ?? []);
+    }
+    if (!isDeepStrictEqual(document, before)) {
+      await tx
+        .update(documentDraft)
+        .set({ document, revision: made ? 1 : next(draft!.revision), updatedAt: sql`now()` })
+        .where(eq(documentDraft.id, draftId));
+    }
+  }
+
+  // Adds new lines to an entry that holds only the user's own texts. A line of a fact that such a text
+  // cites, or with the same words, is offered for that text instead of standing beside it.
+  private async merge(
+    tx: Tx,
+    draftId: string,
+    entry: ResumeEntry,
+    lines: readonly NewUnit[],
+  ): Promise<void> {
+    const own = entry.units;
+    // by fact, so that a text still counts after its fact was revised
+    const cited = [...own, ...lines].flatMap((unit) => unit.supportingFactRevisionIds);
+    const revisions = await tx
+      .select({ id: factRevision.id, factId: factRevision.factId })
+      .from(factRevision)
+      .where(inArray(factRevision.id, cited));
+    const factOf = new Map(revisions.map(({ id, factId }) => [id, factId]));
+    const factsOf = (unit: NewUnit | Unit) =>
+      unit.supportingFactRevisionIds.map((id) => factOf.get(id) ?? id);
+
+    const offered = new Set<Unit>();
+    const ordered: Unit[] = [];
+    // never at the cost of the user's text
+    let room = MAX_ENTRY_UNITS - own.length;
+    for (const line of lines) {
+      const facts = factsOf(line);
+      const held = own.find(
+        (unit) => unit.text === line.text || factsOf(unit).some((id) => facts.includes(id)),
+      );
+      if (!held) {
+        if (room > 0) {
+          room -= 1;
+          ordered.push({ id: randomUUID(), revision: 1, ...line });
+        }
+      } else if (!offered.has(held)) {
+        offered.add(held);
+        ordered.push(held);
+        await this.offer(tx, draftId, held, line);
+      }
+    }
+    entry.units = [...ordered, ...own.filter((unit) => !offered.has(unit))];
+  }
+
+  // A suggestion for a unit, unless the unit says it already or it is open
+  private async offer(tx: Tx, draftId: string, unit: Unit, line: NewUnit): Promise<void> {
+    const content = UnitContent.parse(line);
+    const { text, supportingFactRevisionIds } = unit;
+    if (isDeepStrictEqual({ text, supportingFactRevisionIds }, content)) {
+      return;
+    }
+    const open = await tx
+      .select({ text: draftSuggestion.text, factRevisionIds: draftSuggestion.factRevisionIds })
+      .from(draftSuggestion)
+      .where(
+        and(
+          eq(draftSuggestion.draftId, draftId),
+          eq(draftSuggestion.unitId, unit.id),
+          eq(draftSuggestion.status, 'open'),
+        ),
+      );
+    const same = open.some((row) =>
+      isDeepStrictEqual(
+        { text: row.text, supportingFactRevisionIds: row.factRevisionIds },
+        content,
+      ),
+    );
+    if (!same) {
+      await this.suggest(tx, draftId, unit.id, unit.revision, content);
+    }
+  }
+
+  private async suggest(
+    tx: Tx,
+    draftId: string,
+    unitId: string,
+    unitRevision: number,
+    { text, supportingFactRevisionIds }: UnitContent,
+  ): Promise<void> {
+    await tx
+      .insert(draftSuggestion)
+      .values({ draftId, unitId, unitRevision, text, factRevisionIds: supportingFactRevisionIds });
+  }
+
   // Makes the draft of an application, unless it has one
   private async insert(tx: Tx, applicationId: string): Promise<boolean> {
     const [posting] = await tx
@@ -144,13 +265,7 @@ export class DraftService {
         await this.edit(tx, draftId, found.unit, content);
         return 'applied';
       }
-      await tx.insert(draftSuggestion).values({
-        draftId,
-        unitId,
-        unitRevision: madeForRevision,
-        text: content.text,
-        factRevisionIds: content.supportingFactRevisionIds,
-      });
+      await this.suggest(tx, draftId, unitId, madeForRevision, content);
       return 'suggested';
     });
   }
