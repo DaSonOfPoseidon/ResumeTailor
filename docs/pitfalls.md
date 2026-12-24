@@ -227,3 +227,7 @@ new class.
 - **Half of a pair.** A copied fragment ended inside a bracket, so "Hosted meetups (for 40 users)" was worded
   "Hosted meetups (for 40 users", and a list of pairs missed `„` and `（`. When a piece is cut from a line, name the
   marks that may stay, and test them by Unicode property. Found by the gate on the import of results (`apps/api/src/import/stated-result.ts`).
+- **A family of words listed one by one.** A list of number words held "tenfold" but not "fivefold", "tripled" but not
+  "quintupled", and "hundred+" passed as one unknown word. Where words are formed by a rule, match the rule, and split
+  at every mark, not only at those seen so far. Found by the gate on the code checks
+  (`packages/shared/src/wordings.ts`).

@@ -200,14 +200,15 @@ The label is assigned conservatively:
      - These are masked, as whole occurrences, ignoring case and runs of blanks: every wording of the cited facts'
        results; every name of a skill or of the record that the unit may use and that holds a number ("S3",
        "Office 365"); and a compound of a number, a hyphen and words that stands in a cited fact ("four-person",
-       "5,000-seat"). A match doesn't count when the word or the number goes on before or after it ("30%" inside
-       "130%", "1,200" before "k").
+       "5,000-seat", but not "500-plus"). A match doesn't count when the word or the number goes on before or after
+       it ("30%" inside "130%", "1,200" before "k" or " M").
      - Experience may be stated only at the very start of a unit, also after "With", "Over" or "<job title> with":
        "N years of experience" (or months), optionally "with <one skill>" or "in <one skill>", and then the end of
-       the unit or a full stop. N may not be more than the dates show, for a skill those of the facts that name it.
+       the unit or a full stop. N may not be more than the dates show, for a skill those of the facts that name it,
+       and after "Over" it has to be less.
      - **Anything left that is a number is an error:** any word with a digit, years and dates included (they stand in
-       the entry heading), and a fixed list of number words (two, dozen, hundred, thousand, half, doubled, tripling,
-       thirds, decade, zero, percent and the like).
+       the entry heading), and a fixed list of number words (two, dozen, hundred, thousand, half, thirds, decade,
+       zero, percent and the like), their multiples (doubled, fivefold), also beside a mark ("hundred+").
    - **Left to the AI verifier and the user's approval, on purpose:** misleading words around a right wording
      ("helped a team that cut page load time by 30%", "failed to cut load time by 30%", "... for some users") or
      around a name that holds a number; which cited fact a compound came from; the word "one"; "a third", "a

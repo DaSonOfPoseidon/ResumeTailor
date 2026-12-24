@@ -79,14 +79,23 @@ const NUMBER_WORDS = new Set(
   [
     'two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen',
     'seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety',
-    'dozen dozens hundred hundreds thousand thousands million millions billion billions',
-    'zero half halve halved halves halving thirds quarters fifths tenths decade decades percent',
-    'twice double doubled doubles doubling triple tripled triples tripling twofold threefold tenfold',
-    'quadruple quadrupled quadruples quadrupling hundredfold',
+    'dozen dozens hundred hundreds thousand thousands million millions billion billions trillion',
+    'trillions lakh lakhs crore crores hundredth thousandth millionth billionth',
+    'zero half thirds quarters fifths tenths decade decades percent twice thrice',
   ]
     .join(' ')
     .split(' '),
 );
+
+// "double", "tripled", "halving" and the like
+const MULTIPLE =
+  /^(?:doubl|tripl|quadrupl|quintupl|sextupl|septupl|octupl|nonupl|decupl|centupl|halv)(?:e|es|ed|ing)$/;
+
+// ...and a number word with "fold", such as "fivefold"
+const isNumberWord = (word: string) =>
+  NUMBER_WORDS.has(word) ||
+  MULTIPLE.test(word) ||
+  (word.endsWith('fold') && NUMBER_WORDS.has(word.slice(0, -4)));
 
 // punctuation that stands around a word, and is no part of a number
 const OPENING = new Set('([{<"\'“‘«,;:!?*…');
@@ -105,26 +114,38 @@ function bare(word: string): string {
   return word.slice(start, end);
 }
 
-// The words of a text that state a number: those with a digit, and a fixed list of number words. "one" is
-// not among them, as it mostly isn't a number.
+// The words of a text that state a number: those with a digit, and those that hold a number word among their
+// runs of letters, so that "hundred+" and "two/three" count. "one" is no number word, as it mostly isn't one.
 export function numbersIn(text: string): string[] {
   return text
     .split(/[\s–—]+/)
     .map(bare)
     .filter(
       (word) =>
-        /\p{N}/u.test(word) || word.split('-').some((part) => NUMBER_WORDS.has(part.toLowerCase())),
+        /\p{N}/u.test(word) || (word.toLowerCase().match(/\p{L}+/gu) ?? []).some(isNumberWord),
     );
 }
 
-// A number or number word, a hyphen and words, such as "four-person" or "5,000-seat". It can be used where
-// it stands in a fact. "two-thirds", "30-percent" and "10-fold" are amounts.
+// what makes a number with a hyphen an amount: "500-plus", "3-times", "four-to-one"
+const OF_AN_AMOUNT = new Set(
+  'plus minus time times x fold odd ish to pct percentage k m mm mn b bn grand'.split(' '),
+);
+
+// A number or number word, a hyphen and words that say what something is like, such as "four-person" or
+// "5,000-seat". It can be used where it stands in a fact. "two-thirds" and "500-plus" are amounts, and
+// "2019-present" is a time.
 export function isCompound(word: string): boolean {
   const [first = '', ...rest] = word.split('-');
   return (
     rest.length > 0 &&
-    (/^\d[\d,.]*$/.test(first) || (/^\p{L}+$/u.test(first) && numbersIn(first).length > 0)) &&
-    rest.every((part) => /^\p{L}+$/u.test(part) && part !== 'fold' && numbersIn(part).length === 0)
+    ((/^\d[\d,.]*$/.test(first) && !/^(?:19|20)\d\d$/.test(first)) ||
+      (/^\p{L}+$/u.test(first) && numbersIn(first).length > 0)) &&
+    rest.every(
+      (part) =>
+        /^\p{L}+$/u.test(part) &&
+        !OF_AN_AMOUNT.has(part.toLowerCase()) &&
+        numbersIn(part).length === 0,
+    )
   );
 }
 

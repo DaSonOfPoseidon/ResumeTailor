@@ -216,9 +216,48 @@ describe('numbersIn', () => {
     'tenths',
     'decade',
     'Decades',
+    // every multiple, not only the small ones
+    'fourfold',
+    'Fivefold',
+    'sevenfold',
+    'fiftyfold',
+    'thousandfold',
+    'millionfold',
+    'thrice',
+    'quintupled',
+    'sextuple',
+    'septupling',
+    'octupled',
+    'nonuples',
+    'decupled',
+    'centupled',
+    'trillion',
+    'trillions',
+    'lakh',
+    'crores',
+    'hundredth',
+    'thousandth',
+    'millionth',
+    'billionth',
+    // a mark beside the word, or two words joined by one
+    'hundred+',
+    'two/three',
+    'ten&twelve',
+    '~fifty',
+    'million_plus',
+    '$million',
+    'two.five',
+    "ten's",
   ])('finds %s', (word) => {
     expect(numbersIn(`Then ${word}, again`)).toEqual([word]);
   });
+
+  it.each(['manifold', 'scaffold', 'unfold', 'multiple', 'doubly', 'triplet', 'tensor'])(
+    'leaves %s, which states no amount',
+    (word) => {
+      expect(numbersIn(`Then ${word}, again`)).toEqual([]);
+    },
+  );
 
   it('leaves "once", and the singular of a fraction that is also an ordinary word', () => {
     expect(numbersIn('Once ran a third-party tool in the last quarter at headquarters')).toEqual(
@@ -339,6 +378,44 @@ describe('uncoveredNumbers', () => {
       'twenty-five',
     ]);
   });
+
+  it.each([
+    '500-plus',
+    '500-minus',
+    '3-times',
+    'three-time',
+    '10-x',
+    '30-plus-person',
+    '500-odd',
+    '30-ish',
+    '2019-present',
+    '2019-now',
+    '2019-today',
+    '2019-current',
+    '2019-ongoing',
+    '2019-onwards',
+    '2019-era',
+    '2019-date',
+    '5-k',
+    '5-m',
+    '5-bn',
+    '5-mm',
+    '5-grand',
+    '30-pct',
+    '30-percentage-point',
+    '10-fold',
+    'two-thirds',
+    'four-to-one',
+  ])('names %s, which states an amount or a time', (word) => {
+    expect(uncovered(`Ran it ${word} then`)).toEqual([word]);
+  });
+
+  it.each(['four-person', '5,000-seat', 'three-stage', '30-minute', 'Twenty-bed', '7-figure'])(
+    'leaves out %s, which says what something is like',
+    (word) => {
+      expect(uncovered(`Ran a ${word} thing`)).toEqual([]);
+    },
+  );
 
   it('knows the numbers of a time span and of a skill', () => {
     expect(uncovered('Served 5 users in 6 months', [count(5, 'in 6 months')])).toEqual([]);

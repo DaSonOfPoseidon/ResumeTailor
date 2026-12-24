@@ -153,9 +153,11 @@ function skillSpans(source: Text, name: string): Span[] {
 const asLine = (text: string) => text.replace(/\s+/g, ' ').trim().replace(/\.$/, '');
 
 // what may not stand before a masked piece: it would belong to it, or carry a number on
-const RUNS_INTO = /[\p{L}\p{N}.,\-–$€£+~#/]$/u;
-// what may not follow it, as the word or the number would go on: "30%+", "30.5", "30 %", "$5 M"
-const GOES_ON = /^(?:[\p{L}\p{N}%+\-–]|[.,]\p{N}| (?:%|[kmb]n?(?![\p{L}\p{N}])))/u;
+const RUNS_INTO = /[\p{L}\p{N}\p{Sc}.,\-–+~#/]$/u;
+// what may not follow it, as the word or the number would go on: "30%+", "30.5", and after a blank a sign or
+// a word of scale or unit, as in "30 %", "$5 M", "30 per cent" or "3 times"
+const GOES_ON =
+  /^(?:[\p{L}\p{N}\p{Sc}%‰×+\-–]|[.,]\p{N}| (?:[\p{Sc}%‰×]|(?:per ?cent|pct|x|times|fold|k|mm?|mn|mil|mio|bn?|bil|tn?|tr|trn|grand|lakhs?|crores?)(?![\p{L}\p{N}-])))/u;
 
 function* placesOf(lower: string, phrase: string): Generator<Span> {
   for (let at = lower.indexOf(phrase); at !== -1; at = lower.indexOf(phrase, at + 1)) {
@@ -178,7 +180,7 @@ function masked({ text, lower }: Text, found: Span[], length: Span | null): stri
     const { start, end } = span;
     if (
       !RUNS_INTO.test(lower.slice(Math.max(0, start - 2), start)) &&
-      !GOES_ON.test(lower.slice(end, end + 4)) &&
+      !GOES_ON.test(lower.slice(end, end + 12)) &&
       !taken.subarray(start, end).includes(1)
     ) {
       take(span);
@@ -205,7 +207,8 @@ function lengthOfExperience(
     }
     const end = lead.length + found[0].length;
     const number = { start: lead.length, end };
-    const months = Number(found[1]) * (found[2] === 'year' ? 12 : 1);
+    // "over" says more than the number, by a month at the least
+    const months = Number(found[1]) * (found[2] === 'year' ? 12 : 1) + (lead === 'over ' ? 1 : 0);
     if (ENDS.test(lower.slice(end))) {
       return { number, months, skill: null };
     }

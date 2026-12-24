@@ -292,6 +292,28 @@ describe('numbers: a wording of a result', () => {
       'increased sales by 30 k',
       'increased sales by 30 M',
       'increased sales by 30 bn',
+      'increased sales by 30 mm',
+      'increased sales by 30 mil',
+      'increased sales by 30 mio',
+      'increased sales by 30 bil',
+      'increased sales by 30 t',
+      'increased sales by 30 tn',
+      'increased sales by 30 trn',
+      'increased sales by 30 grand',
+      'increased sales by 30 trillion',
+      'increased sales by 30 lakh',
+      'increased sales by 30 x',
+      'increased sales by 30 \u00d7',
+      'increased sales by 30 times',
+      'increased sales by 30 fold',
+      'increased sales by 30 per cent',
+      'increased sales by 30 percent',
+      'increased sales by 30 pct',
+      'increased sales by 30 \u2030',
+      'increased sales by 30\u2030',
+      'increased sales by 30\u00d7',
+      'increased sales by 30\u20ac',
+      'increased sales by 30 \u00a5',
       'increased sales by 30 percent',
       'increased sales by 30 million',
       'increased sales by 30 000',
@@ -305,6 +327,17 @@ describe('numbers: a wording of a result', () => {
     ]) {
       expect(codes(text, own, all), text).toContain('number_unsupported');
     }
+  });
+
+  it.each(['for the team', 'by moving it', 'to the tier', 'in the mill', 'in total', 'x-ray side'])(
+    'takes a wording that goes on with other words: %j',
+    (words) => {
+      expect(codes(`Reduced page load latency by 30% ${words}`)).toEqual([]);
+    },
+  );
+
+  it.each(['fourfold', 'quintupled', 'hundred+', 'two/three'])('refuses %j', (word) => {
+    expect(loose(`Raised signup conversion ${word}`)).toEqual([word]);
   });
 
   it('takes no wording of a fact that is not cited, or not approved or in use', () => {
@@ -449,6 +482,7 @@ describe('numbers: names of the evidence', () => {
     ['Moved 365 users to Office', '365'],
     ['Moved S3.5 work', 'S3.5'],
     ['Moved $365 to Office 365,000', '$365'],
+    ['Moved \u00a5S3 files', '\u00a5S3'],
   ])('refuses %j', (text, quote) => {
     expect(loose(text, own, all)).toContain(quote);
   });
@@ -519,6 +553,17 @@ describe('numbers: a length of experience', () => {
     '8-year experience',
   ])('refuses %j', (text) => {
     expect(at(text)).toContain('number_unsupported');
+  });
+
+  it('takes "over" only for more than the number', () => {
+    const other = randomUUID();
+    const whole = employment(other, 'Initech', 'Analyst', '2019-01', '2026-12');
+    const made = did('Built reports', [], [], other);
+    const held = [whole, made];
+    expect(codes('8 years of experience', [made], held)).toEqual([]);
+    expect(codes('8+ years of experience', [made], held)).toEqual([]);
+    expect(codes('Over 8 years of experience', [made], held)).toEqual(['number_unsupported']);
+    expect(codes('Over 95 months of experience', [made], held)).toEqual([]);
   });
 
   it('is refused one month short', () => {
