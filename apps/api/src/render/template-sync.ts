@@ -7,10 +7,10 @@ import { templateVersion } from '../db/schema/templates.js';
 import { DB } from '../jobs/jobs.module.js';
 import { RENDERER_VERSION } from './typst.js';
 
-export const TEMPLATE = { name: 'resume', number: 1 };
+export const TEMPLATE = { name: 'resume', number: 2 };
 
 // relative to apps/api/{src,dist}/render
-const FILE = new URL('../../templates/resume/v1/resume.typ', import.meta.url);
+const FILE = new URL('../../templates/resume/v2/resume.typ', import.meta.url);
 
 export const templateSource = () => readFile(FILE, 'utf8');
 

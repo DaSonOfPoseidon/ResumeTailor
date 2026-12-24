@@ -1,4 +1,4 @@
-// Resume, version 1. A change of this file needs a new version number (apps/api/src/render/template-sync.ts).
+// Resume, version 2. A change of this file needs a new version number (apps/api/src/render/template-sync.ts).
 // All text comes from data.json and is shown as it is: a string is never read as markup.
 
 #let data = json("data.json")
