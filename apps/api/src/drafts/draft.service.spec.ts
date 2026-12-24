@@ -1037,6 +1037,74 @@ describe('the text that tailoring writes', () => {
     ]);
   });
 
+  // puts the user's text about `fact` under the first job entry
+  async function mine(applicationId: string, fact: string) {
+    await tailor(applicationId);
+    const draft = await drafts.get(applicationId);
+    const entryId = section(draft, 'Work experience').entries[0]!.id;
+    return drafts.addUnit(draft.id, entryId, draft.revision, {
+      kind: 'bullet',
+      ...content('My tool', fact),
+    });
+  }
+  const underJobs = async (applicationId: string) => {
+    const draft = await drafts.get(applicationId);
+    return {
+      jobs: section(draft, 'Work experience').entries.map((entry) => [
+        entry.title,
+        entry.units.map((unit) => unit.text),
+      ]),
+      suggested: draft.suggestions.map((s) => [s.unitId, s.text]),
+    };
+  };
+
+  it('offers a line for the user’s text of its fact under an older title of the job', async () => {
+    const { works, tool, docs, applicationId } = await oneJob();
+    const draft = await mine(applicationId, tool.revisionId);
+    // newer, so the work without dates is its work now
+    await approve(job('Senior Engineer', 'Example Works', '2024', 'present'), works);
+    const again = () =>
+      tailor(
+        applicationId,
+        line('Wrote a tool', tool.revisionId),
+        line('Wrote docs', docs.revisionId),
+      );
+
+    await again();
+    await again();
+
+    expect(await underJobs(applicationId)).toEqual({
+      jobs: [
+        ['Senior Engineer', ['Wrote docs']],
+        ['Engineer', ['My tool']],
+      ],
+      suggested: [[units(draft)[0]!.id, 'Wrote a tool']],
+    });
+  });
+
+  it('writes a line although a text under another employer cites its fact', async () => {
+    const { tool, applicationId } = await oneJob();
+    const other = await container('job');
+    await approve(job('Intern', 'Sample Trust', '2015', '2015'), other);
+    await tailor(applicationId);
+    const draft = await drafts.get(applicationId);
+    const older = section(draft, 'Work experience').entries[1]!.id;
+    await drafts.addUnit(draft.id, older, draft.revision, {
+      kind: 'bullet',
+      ...content('My tool', tool.revisionId),
+    });
+
+    await tailor(applicationId, line('Wrote a tool', tool.revisionId));
+
+    expect(await underJobs(applicationId)).toEqual({
+      jobs: [
+        ['Engineer', ['Wrote a tool']],
+        ['Intern', ['My tool']],
+      ],
+      suggested: [],
+    });
+  });
+
   it('suggests nothing that the user’s own text already says', async () => {
     const { tool, applicationId } = await oneJob();
     await tailor(applicationId);

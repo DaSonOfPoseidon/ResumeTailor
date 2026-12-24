@@ -259,3 +259,7 @@ new class.
 - **Matched and then dropped.** Of several new lines that matched one text of the user, only the first was offered for it,
   and the others were neither written nor suggested. Where several items can match one record, test two of them, and
   check where each one ends up. Found by the gate on tailoring (`apps/api/src/drafts/draft.service.ts`).
+- **A match that looks in one place only.** New text was compared with the user's text of the same entry only, so when
+  a newer title took over a fact, its line was written there while the user's text about it stayed under the older one.
+  When looking for what the user already has of a record, search every place where it can stand, and test with the
+  record moved. Found by the gate on tailoring (`apps/api/src/drafts/draft.service.ts`).

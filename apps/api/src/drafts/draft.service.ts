@@ -120,7 +120,12 @@ export class DraftService {
     await this.writeHeadings(tx, document);
     const text = write(document);
     for (const entry of entriesIn(document)) {
-      await this.merge(tx, draftId, entry, text.get(entry.id) ?? []);
+      // the titles at one employer share its work, which a newer one takes from an older one
+      const beside = entriesIn(document)
+        .filter((other) => entry.containerId !== null && other.containerId === entry.containerId)
+        .flatMap((other) => other.units)
+        .filter(({ origin }) => origin === undefined);
+      await this.merge(tx, draftId, entry, beside, text.get(entry.id) ?? []);
     }
     if (!isDeepStrictEqual(document, before)) {
       await tx
@@ -131,16 +136,18 @@ export class DraftService {
   }
 
   // Adds new lines to an entry that holds only the user's own texts. A line of a fact that such a text
-  // cites, or with the same words, is offered for that text instead of standing beside it.
+  // cites, or with the same words, is offered for that text instead of standing beside it. So is a line of a
+  // fact that a text in `beside`, the user's texts of the same job or project, cites.
   private async merge(
     tx: Tx,
     draftId: string,
     entry: ResumeEntry,
+    beside: readonly Unit[],
     lines: readonly NewUnit[],
   ): Promise<void> {
     const own = entry.units;
     // by fact, so that a text still counts after its fact was revised
-    const cited = [...own, ...lines].flatMap((unit) => unit.supportingFactRevisionIds);
+    const cited = [...own, ...beside, ...lines].flatMap((unit) => unit.supportingFactRevisionIds);
     const revisions = await tx
       .select({ id: factRevision.id, factId: factRevision.factId })
       .from(factRevision)
@@ -155,9 +162,8 @@ export class DraftService {
     let room = MAX_ENTRY_UNITS - own.length;
     for (const line of lines) {
       const facts = factsOf(line);
-      const held = own.find(
-        (unit) => unit.text === line.text || factsOf(unit).some((id) => facts.includes(id)),
-      );
+      const cites = (unit: Unit) => factsOf(unit).some((id) => facts.includes(id));
+      const held = own.find((unit) => unit.text === line.text || cites(unit)) ?? beside.find(cites);
       if (!held) {
         if (room > 0) {
           room -= 1;
@@ -165,7 +171,7 @@ export class DraftService {
         }
       } else {
         // one text may cite the facts of several lines: each of them is offered
-        if (!offered.has(held)) {
+        if (own.includes(held) && !offered.has(held)) {
           offered.add(held);
           ordered.push(held);
         }
