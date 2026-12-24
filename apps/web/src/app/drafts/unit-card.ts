@@ -5,6 +5,7 @@ import {
   ElementRef,
   inject,
   input,
+  signal,
   viewChild,
 } from '@angular/core';
 import {
@@ -43,129 +44,135 @@ const accomplishmentOf = (fact: FactResponse) => {
       }
     </div>
     <div class="body">
-      <textarea
-        #field
-        rows="2"
-        maxlength="1000"
-        [attr.aria-label]="label()"
-        [readOnly]="quoted() || store.writing()"
-        (input)="store.type(unit().id, unit().revision, field.value)"
-        (blur)="store.save(unit().id)"
-        (keydown.enter)="$event.preventDefault()"
-      ></textarea>
-      <p class="note saving" role="status" data-test="save-state">
-        @if (typed()?.state === 'saving') {
-          Saving…
-        } @else if (typed()?.state === 'failed') {
-          Not saved. {{ typed()!.message }}
-        }
-      </p>
-      @if (typed()?.state === 'conflict') {
-        <div class="box" role="alert" data-test="conflict">
-          <p>This line was changed somewhere else, so your text is not saved. It now says:</p>
-          <blockquote>{{ unit().text }}</blockquote>
-          <div class="actions">
-            <button type="button" data-test="save-mine" (click)="store.saveMine(unit().id)">
-              Save my text
-            </button>
-            <button type="button" data-test="drop-mine" (click)="store.drop(unit().id)">
-              Use the saved text
-            </button>
-          </div>
-        </div>
-      }
-      @for (problem of problems(); track $index) {
-        <p [class]="problem.code === 'not_checked' ? 'note' : 'problem'" data-test="problem">
-          {{ problem.message }}
+      @if (compact()) {
+        <p class="name">{{ unit().text }}</p>
+      } @else {
+        <textarea
+          #field
+          rows="2"
+          maxlength="1000"
+          [attr.aria-label]="label()"
+          [readOnly]="quoted() || skill() || store.writing()"
+          (input)="store.type(unit().id, unit().revision, field.value)"
+          (blur)="store.save(unit().id)"
+          (keydown.enter)="$event.preventDefault()"
+        ></textarea>
+        <p class="note saving" role="status" data-test="save-state">
+          @if (typed()?.state === 'saving') {
+            Saving…
+          } @else if (typed()?.state === 'failed') {
+            Not saved. {{ typed()!.message }}
+          }
         </p>
-      }
-      @for (warning of warnings(); track $index) {
-        <p class="note">{{ warning.message }}</p>
-      }
-      @for (item of claims(); track item.at) {
-        @if (item.claim.flagged) {
-          <div class="box" data-test="claim">
-            <p>“{{ item.claim.text }}” {{ reasons[item.claim.status] }}.</p>
-            <p class="note">{{ item.claim.explanation }}</p>
-            <details>
-              <summary>Point to the fact that backs it up</summary>
-              @for (fact of backing(); track fact.revisionId) {
-                <div class="choice" data-test="backing">
-                  <p>{{ fact.line }}</p>
-                  <button
-                    type="button"
-                    data-test="back-fact"
-                    (click)="clear(item, fact.revisionId, null)"
-                  >
-                    This fact backs it up
-                  </button>
-                  @for (result of fact.results; track result.id) {
-                    <p class="note">{{ result.text }}</p>
+        @if (typed()?.state === 'conflict') {
+          <div class="box" role="alert" data-test="conflict">
+            <p>This line was changed somewhere else, so your text is not saved. It now says:</p>
+            <blockquote>{{ unit().text }}</blockquote>
+            <div class="actions">
+              <button type="button" data-test="save-mine" (click)="store.saveMine(unit().id)">
+                Save my text
+              </button>
+              <button type="button" data-test="drop-mine" (click)="store.drop(unit().id)">
+                Use the saved text
+              </button>
+            </div>
+          </div>
+        }
+        @for (problem of problems(); track $index) {
+          <p [class]="problem.code === 'not_checked' ? 'note' : 'problem'" data-test="problem">
+            {{ problem.message }}
+          </p>
+        }
+        @for (warning of warnings(); track $index) {
+          <p class="note">{{ warning.message }}</p>
+        }
+        @for (item of claims(); track item.at) {
+          @if (item.claim.flagged) {
+            <div class="box" data-test="claim">
+              <p>“{{ item.claim.text }}” {{ reasons[item.claim.status] }}.</p>
+              <p class="note">{{ item.claim.explanation }}</p>
+              <details>
+                <summary>Point to the fact that backs it up</summary>
+                @for (fact of backing(); track fact.revisionId) {
+                  <div class="choice" data-test="backing">
+                    <p>{{ fact.line }}</p>
                     <button
                       type="button"
-                      data-test="back-result"
-                      (click)="clear(item, fact.revisionId, result.id)"
+                      data-test="back-fact"
+                      (click)="clear(item, fact.revisionId, null)"
                     >
-                      This result backs it up
+                      This fact backs it up
                     </button>
-                  }
-                </div>
-              } @empty {
-                <p>No fact of this entry can clear it. Change the line.</p>
-              }
-            </details>
-          </div>
-        } @else if (item.claim.clearedBy) {
-          <p class="note">“{{ item.claim.text }}”: you pointed to a fact that backs this up.</p>
-        }
-      }
-      @for (suggestion of suggestions(); track suggestion.id) {
-        <div class="box" data-test="suggestion">
-          <p class="note">New text, written after you changed this line:</p>
-          <blockquote>{{ suggestion.text }}</blockquote>
-          <p class="note">Yours: {{ unit().text }}</p>
-          <div class="actions">
-            <span data-test="use-this">
-              <app-confirm-button
-                label="Use this"
-                question="Replace your text with the new one?"
-                [disabled]="locked()"
-                (confirmed)="accept(suggestion)"
-              />
-            </span>
-            <button
-              type="button"
-              data-test="keep-mine"
-              [disabled]="locked()"
-              (click)="discard(suggestion)"
-            >
-              Keep mine
-            </button>
-          </div>
-        </div>
-      }
-      <details data-test="cited">
-        <summary>Facts it rests on ({{ cited().length }})</summary>
-        @for (fact of cited(); track $index) {
-          @if (fact) {
-            <p>{{ fact.line }}</p>
-            @for (result of fact.results; track result.id) {
-              <p class="note">Result: {{ result.text }}</p>
-            }
-          } @else {
-            <p class="note">A fact that this line cites has changed or is no longer used.</p>
+                    @for (result of fact.results; track result.id) {
+                      <p class="note">{{ result.text }}</p>
+                      <button
+                        type="button"
+                        data-test="back-result"
+                        (click)="clear(item, fact.revisionId, result.id)"
+                      >
+                        This result backs it up
+                      </button>
+                    }
+                  </div>
+                } @empty {
+                  <p>No fact of this entry can clear it. Change the line.</p>
+                }
+              </details>
+            </div>
+          } @else if (item.claim.clearedBy) {
+            <p class="note">“{{ item.claim.text }}”: you pointed to a fact that backs this up.</p>
           }
         }
-      </details>
-      @if (!quoted() && !store.writing() && wordings().length > 0) {
-        <details>
-          <summary>Insert a result</summary>
-          <div class="actions">
-            @for (words of wordings(); track words) {
-              <button type="button" data-test="insert" (click)="insert(words)">{{ words }}</button>
-            }
+        @for (suggestion of suggestions(); track suggestion.id) {
+          <div class="box" data-test="suggestion">
+            <p class="note">New text, written after you changed this line:</p>
+            <blockquote>{{ suggestion.text }}</blockquote>
+            <p class="note">Yours: {{ unit().text }}</p>
+            <div class="actions">
+              <span data-test="use-this">
+                <app-confirm-button
+                  label="Use this"
+                  question="Replace your text with the new one?"
+                  [disabled]="locked()"
+                  (confirmed)="accept(suggestion)"
+                />
+              </span>
+              <button
+                type="button"
+                data-test="keep-mine"
+                [disabled]="locked()"
+                (click)="discard(suggestion)"
+              >
+                Keep mine
+              </button>
+            </div>
           </div>
+        }
+        <details data-test="cited">
+          <summary>Facts it rests on ({{ cited().length }})</summary>
+          @for (fact of cited(); track $index) {
+            @if (fact) {
+              <p>{{ fact.line }}</p>
+              @for (result of fact.results; track result.id) {
+                <p class="note">Result: {{ result.text }}</p>
+              }
+            } @else {
+              <p class="note">A fact that this line cites has changed or is no longer used.</p>
+            }
+          }
         </details>
+        @if (!quoted() && !store.writing() && wordings().length > 0) {
+          <details>
+            <summary>Insert a result</summary>
+            <div class="actions">
+              @for (words of wordings(); track words) {
+                <button type="button" data-test="insert" (click)="insert(words)">
+                  {{ words }}
+                </button>
+              }
+            </div>
+          </details>
+        }
       }
       <div class="actions">
         @if (!truth().approvedAt && truth().problems.length === 0) {
@@ -179,30 +186,43 @@ const accomplishmentOf = (fact: FactResponse) => {
             Approve
           </button>
         }
-        <button
-          type="button"
-          data-test="up"
-          [disabled]="locked() || position() === 0"
-          (click)="move(position() - 1)"
-        >
-          Move up
-        </button>
-        <button
-          type="button"
-          data-test="down"
-          [disabled]="locked() || position() === entry().units.length - 1"
-          (click)="move(position() + 1)"
-        >
-          Move down
-        </button>
-        <span data-test="remove">
-          <app-confirm-button
-            label="Remove"
-            question="Remove this line?"
-            [disabled]="locked()"
-            (confirmed)="remove()"
-          />
-        </span>
+        @if (compact()) {
+          <button
+            type="button"
+            data-test="more"
+            [attr.aria-expanded]="open()"
+            [attr.aria-label]="'Move or remove ' + unit().text"
+            (click)="open.set(!open())"
+          >
+            More
+          </button>
+        }
+        @if (!compact() || open()) {
+          <button
+            type="button"
+            data-test="up"
+            [disabled]="locked() || position() === 0"
+            (click)="move(position() - 1)"
+          >
+            Move up
+          </button>
+          <button
+            type="button"
+            data-test="down"
+            [disabled]="locked() || position() === entry().units.length - 1"
+            (click)="move(position() + 1)"
+          >
+            Move down
+          </button>
+          <span data-test="remove">
+            <app-confirm-button
+              label="Remove"
+              question="Remove this line?"
+              [disabled]="locked()"
+              (confirmed)="remove()"
+            />
+          </span>
+        }
       </div>
     </div>
   `,
@@ -225,6 +245,22 @@ const accomplishmentOf = (fact: FactResponse) => {
     .body {
       padding-left: var(--space-3);
       border-left: 4px dotted var(--mark);
+    }
+    // a skill is one row of a list: its state, its name and what can be done
+    :host.compact {
+      margin-bottom: 0;
+    }
+    :host.compact .body {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2) var(--space-3);
+      align-items: center;
+      padding-block: var(--space-1);
+    }
+    .name {
+      flex: 1 1 6rem;
+      margin: 0;
+      font-weight: 600;
     }
     :host.approved {
       --mark: var(--in-use);
@@ -283,11 +319,11 @@ const accomplishmentOf = (fact: FactResponse) => {
       text-align: left;
     }
     @media (max-width: 30rem) {
-      :host {
+      :host:not(.compact) {
         grid-template-columns: minmax(0, 1fr);
         gap: var(--space-1);
       }
-      .mark {
+      :host:not(.compact) .mark {
         flex-direction: row;
         gap: var(--space-3);
         text-align: left;
@@ -297,6 +333,7 @@ const accomplishmentOf = (fact: FactResponse) => {
   host: {
     '[id]': "'unit-' + unit().id",
     '[class]': 'badge().state',
+    '[class.compact]': 'compact()',
     tabindex: '-1',
     role: 'group',
     '[attr.aria-label]': 'label()',
@@ -311,11 +348,16 @@ export class UnitCard {
   readonly entry = input.required<ResumeEntry>();
   readonly position = input.required<number>();
 
-  private readonly field = viewChild.required<ElementRef<HTMLTextAreaElement>>('field');
+  // there is none in the row of a skill
+  private readonly field = viewChild<ElementRef<HTMLTextAreaElement>>('field');
   protected readonly reasons = REASONS;
 
-  protected readonly label = computed(
-    () => `Line ${this.position() + 1} of ${this.entry().title ?? this.entry().org ?? 'Skills'}`,
+  // a skill comes from the record, so there is nothing to type over it
+  protected readonly skill = computed(() => this.unit().kind === 'skill_item');
+  protected readonly label = computed(() =>
+    this.skill()
+      ? `Skill ${this.unit().text}`
+      : `Line ${this.position() + 1} of ${this.entry().title ?? this.entry().org ?? 'Skills'}`,
   );
   protected readonly typed = computed(() => this.store.typed().get(this.unit().id));
   protected readonly truth = computed(() => this.store.draft()!.truth[this.unit().id]!);
@@ -385,12 +427,19 @@ export class UnitCard {
     ),
   ]);
 
+  // a skill is a row, until something stands against it
+  protected readonly compact = computed(
+    () => this.skill() && this.badge().state !== 'look' && this.suggestions().length === 0,
+  );
+  // whether the row of a skill shows its other buttons
+  protected readonly open = signal(false);
+
   constructor() {
     // not a binding: a saved text comes back trimmed, which must not move the cursor of someone who types on
     afterRenderEffect(() => {
-      const field = this.field().nativeElement;
+      const field = this.field()?.nativeElement;
       const text = this.typed()?.text ?? this.unit().text;
-      if (field !== document.activeElement || oneLine(field.value) !== oneLine(text)) {
+      if (field && (field !== document.activeElement || oneLine(field.value) !== oneLine(text))) {
         field.value = text;
       }
     });
@@ -409,7 +458,7 @@ export class UnitCard {
 
   // where the cursor is, or was last
   protected insert(words: string): void {
-    const field = this.field().nativeElement;
+    const field = this.field()!.nativeElement;
     const before = field.value.slice(0, field.selectionStart).trimEnd();
     const after = field.value.slice(field.selectionEnd).trimStart();
     const gap = after === '' || /^[.,;:)]/.test(after) ? '' : ' ';

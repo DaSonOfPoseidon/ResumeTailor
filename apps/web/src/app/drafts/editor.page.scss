@@ -90,6 +90,17 @@ header {
   app-unit-card {
     margin-top: var(--space-3);
   }
+
+  // the skills stand close together, as one list
+  .skills {
+    padding: 0;
+    margin: 0 0 var(--space-3);
+    list-style: none;
+
+    app-unit-card {
+      margin-top: var(--space-1);
+    }
+  }
 }
 
 .unused {

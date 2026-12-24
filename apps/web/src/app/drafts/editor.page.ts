@@ -183,8 +183,18 @@ function headingPeriod(period: ResumeEntry['dates']): string {
                       }
                     </span>
                   }
-                  @for (unit of entry.units; track unit.id) {
-                    <app-unit-card [unit]="unit" [entry]="entry" [position]="$index" />
+                  @if (section.heading === 'Skills') {
+                    <ul class="skills" data-test="skills">
+                      @for (unit of entry.units; track unit.id) {
+                        <li>
+                          <app-unit-card [unit]="unit" [entry]="entry" [position]="$index" />
+                        </li>
+                      }
+                    </ul>
+                  } @else {
+                    @for (unit of entry.units; track unit.id) {
+                      <app-unit-card [unit]="unit" [entry]="entry" [position]="$index" />
+                    }
                   }
                   <details>
                     <summary>Add a line</summary>

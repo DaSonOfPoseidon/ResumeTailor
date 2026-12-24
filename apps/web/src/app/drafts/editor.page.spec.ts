@@ -6,7 +6,18 @@ import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { DraftResponse, DraftStatusResponse, FactsResponse } from '@resumetailor/shared';
 import { EditorPage, leaveGuard } from './editor.page';
-import { draft, fact, facts, flagged, MARKUP, truth, unchecked, units } from './testing';
+import {
+  draft,
+  fact,
+  facts,
+  flagged,
+  MARKUP,
+  skill,
+  skillClaim,
+  truth,
+  unchecked,
+  units,
+} from './testing';
 
 @Component({ template: 'elsewhere' })
 class Elsewhere {}
@@ -131,6 +142,16 @@ const saved = (id: string, text: string, revision = 2): DraftResponse => {
   return next;
 };
 
+// a draft with two skills: one ready, and one whose name holds markup and is not checked yet
+const withSkills = (second = unchecked()) => {
+  const data = draft();
+  data.document.sections[3]!.entries[0]!.units = [skill('s1', 'Go'), skill('s2', MARKUP)];
+  Object.assign(data.truth, { s1: truth(), s2: second });
+  Object.assign(data.checks, { s1: [], s2: [] });
+  return data;
+};
+const SKILLS = () => facts([skillClaim('s1', 'Go'), skillClaim('s2', MARKUP)]);
+
 describe('EditorPage', () => {
   afterEach(() => vi.useRealTimers());
 
@@ -167,6 +188,56 @@ describe('EditorPage', () => {
     const { all, text } = await open(data);
 
     expect(text('h3 + .note', all('[data-test="entry"]')[0])).toBe(written);
+  });
+
+  it('lists the skills as rows with their state, and nothing to type over the record', async () => {
+    const { root, all, card, text } = await open(withSkills(), SKILLS());
+
+    expect(all('[data-test="skills"] > li')).toHaveLength(2);
+    expect(card('s1').classList).toContain('compact');
+    expect(card('s1').querySelector('textarea')).toBeNull();
+    expect(card('s1').getAttribute('aria-label')).toBe('Skill Go');
+    expect(text('.name', card('s1'))).toBe('Go');
+    expect(text('[data-test="badge"]', card('s1'))).toBe('Ready');
+    expect(text('.name', card('s2'))).toBe(MARKUP);
+    expect(text('[data-test="badge"]', card('s2'))).toBe('Not checked yet');
+    expect(card('s2').querySelector('[data-test="approve"]')).toBeNull();
+    expect(root.querySelector('img[src="x"]')).toBeNull();
+  });
+
+  it('keeps a skill’s move and remove behind a button, and approves it from its row', async () => {
+    const { answer, card, click, all } = await open(withSkills(), SKILLS());
+    const hidden = () =>
+      all('[data-test="up"], [data-test="down"], [data-test="remove"]', card('s1'));
+    const more = () => card('s1').querySelector('[data-test="more"]')!;
+
+    expect(hidden()).toEqual([]);
+    expect(more().getAttribute('aria-expanded')).toBe('false');
+    expect(more().getAttribute('aria-label')).toBe('Move or remove Go');
+    await click('more', card('s1'));
+    expect(hidden()).toHaveLength(3);
+    expect(more().getAttribute('aria-expanded')).toBe('true');
+
+    await click('down', card('s1'));
+    await answer('POST', 'drafts/d1/units/s1/move', withSkills());
+    await click('approve', card('s1'));
+    const next = withSkills();
+    next.truth['s1'] = truth({ approvedAt: '2026-01-04T00:00:00Z' });
+    await answer('POST', 'drafts/d1/units/s1/approve', next);
+    expect(document.activeElement).toBe(card('s1'));
+    expect(card('s1').querySelector('[data-test="approve"]')).toBeNull();
+  });
+
+  it('opens a skill with a problem to the whole card, with its reason', async () => {
+    const { card, text } = await open(withSkills(flagged(MARKUP)), SKILLS());
+
+    expect(card('s2').classList).not.toContain('compact');
+    expect(text('[data-test="claim"]', card('s2'))).toContain('No fact says');
+    expect(card('s2').querySelector('textarea')!.value).toBe(MARKUP);
+    expect(card('s2').querySelector('textarea')!.readOnly).toBe(true);
+    expect(card('s2').querySelector('[data-test="more"]')).toBeNull();
+    expect(card('s2').querySelector('[data-test="remove"]')).not.toBeNull();
+    expect(card('s2').querySelector('[data-test="back-fact"]')).not.toBeNull();
   });
 
   it('saves a text once typing stops, and keeps what was typed while it was saved', async () => {

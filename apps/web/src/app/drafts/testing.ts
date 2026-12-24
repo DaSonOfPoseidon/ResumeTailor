@@ -90,6 +90,15 @@ export const unit = (id: string, text: string, cites: string[], revision = 1): U
   supportingFactRevisionIds: cites,
 });
 
+// a skill of the Skills section, which cites the record's claim of it
+export const skill = (id: string, name: string): Unit => ({
+  ...unit(id, name, [`${id}-claim-r`]),
+  kind: 'skill_item',
+});
+
+export const skillClaim = (id: string, name: string): FactResponse =>
+  fact(`${id}-claim`, { kind: 'skill_claim', schemaVersion: 1, skill: name, detail: null }, null);
+
 export const truth = (change: Partial<UnitTruth> = {}): UnitTruth => ({
   claims: [],
   problems: [],
