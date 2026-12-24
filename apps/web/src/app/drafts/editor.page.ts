@@ -58,7 +58,13 @@ function headingPeriod(period: ResumeEntry['dates']): string {
       }
     }
     <!-- after a load that failed, there may be a resume that the page has not read -->
-    @if (store.loaded() && !store.loadError() && !store.draft() && !store.writing()) {
+    @if (
+      store.loaded() &&
+      !store.loadError() &&
+      !store.draft() &&
+      !store.writing() &&
+      store.tailorRun()?.status !== 'succeeded'
+    ) {
       <app-tailor-start [applicationId]="applicationId()" (started)="store.tailorStarted($event)" />
     }
     @if (store.draft(); as draft) {
@@ -417,9 +423,15 @@ export class EditorView implements OnInit {
   }
 
   async canLeave(): Promise<boolean> {
-    return (
-      (await this.store.flush()) || window.confirm('Some text is not saved. Leave and lose it?')
-    );
+    if (await this.store.flush()) {
+      return true;
+    }
+    const lose = window.confirm('Some text is not saved. Leave and lose it?');
+    // or the view would send it once more as it goes
+    if (lose) {
+      this.store.discard();
+    }
+    return lose;
   }
 
   protected approveAll(): void {

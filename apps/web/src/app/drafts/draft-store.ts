@@ -30,6 +30,8 @@ export type Typed = {
   text: string;
   // the revision of the line that the text was typed over
   base: number;
+  // the checks that had been given up when it was typed: saved after a later one, it asks for none
+  since: number;
   // a text in conflict is saved only when the user says so
   state: 'waiting' | 'saving' | 'conflict' | 'failed';
   message: string | null;
@@ -102,8 +104,10 @@ export class DraftStore {
 
   private tail: Promise<unknown> = Promise.resolve();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  // a text was saved since a check was last asked for
+  // a line was changed since a check was last asked for
   private edited = false;
+  // how often the check that starts by itself was given up, by a cancel or with the unsaved text
+  private givenUp = 0;
   // whether the page has said which model reads the lines that are checked
   private named = false;
   // counts the loads, so that what an earlier one brings changes nothing
@@ -166,9 +170,9 @@ export class DraftStore {
     run.set({ ...before, status });
     // the button that cancelled it is gone
     if (status === 'cancelled') {
-      // nor is another check started by itself for what was saved while the cancelled one ran
+      // nor is another check started by itself for what was changed, or typed, before now
       if (kind === 'verify') {
-        this.edited = false;
+        this.giveUpCheck();
       }
       this.notice.set('Cancelled.');
       this.focus('notice');
@@ -183,6 +187,7 @@ export class DraftStore {
     this.set(unitId, {
       text,
       base: before?.base ?? revision,
+      since: this.givenUp,
       state: conflict ? 'conflict' : 'waiting',
       message: null,
     });
@@ -216,8 +221,16 @@ export class DraftStore {
     if (!typed || !unit) {
       return Promise.resolve();
     }
-    this.set(unitId, { ...typed, base: unit.revision, state: 'waiting' });
+    this.set(unitId, { ...typed, base: unit.revision, since: this.givenUp, state: 'waiting' });
     return this.save(unitId);
+  }
+
+  // The user gives up all that isn't saved: none of it is sent or checked later
+  discard(): void {
+    this.timers.forEach((timer) => clearTimeout(timer));
+    this.timers.clear();
+    this.typed.set(new Map());
+    this.giveUpCheck();
   }
 
   drop(unitId: string): void {
@@ -278,8 +291,9 @@ export class DraftStore {
 
   // a change that gives the checker something new to read
   async edit(...change: Parameters<DraftStore['act']>): Promise<void> {
+    const since = this.givenUp;
     if (await this.act(...change)) {
-      this.edited = true;
+      this.askForCheck(since);
       this.settled();
     }
   }
@@ -339,6 +353,18 @@ export class DraftStore {
     }
   }
 
+  // for a change that the user made when `since` checks had been given up
+  private askForCheck(since: number): void {
+    if (since === this.givenUp) {
+      this.edited = true;
+    }
+  }
+
+  private giveUpCheck(): void {
+    this.givenUp += 1;
+    this.edited = false;
+  }
+
   private forget(unitId: string): void {
     clearTimeout(this.timers.get(unitId));
     this.typed.update((all) => new Map([...all].filter(([id]) => id !== unitId)));
@@ -354,8 +380,12 @@ export class DraftStore {
     const typed = this.typed().get(unitId);
     const draft = this.draft();
     const unit = this.units().find(({ id }) => id === unitId);
-    // a line that is gone keeps its text on the page
-    if (!typed || !draft || !unit || typed.state === 'conflict') {
+    if (!typed || !draft || typed.state === 'conflict') {
+      return;
+    }
+    // a line that is gone keeps its text on the page, where it waits to be saved no longer
+    if (!unit) {
+      this.set(unitId, { ...typed, state: 'failed', message: null });
       return;
     }
     const text = oneLine(typed.text);
@@ -376,27 +406,33 @@ export class DraftStore {
         supportingFactRevisionIds: unit.supportingFactRevisionIds,
       });
       this.draft.set(next);
-      const now = this.typed().get(unitId)!;
-      if (now.text === typed.text) {
+      // none, when the text was discarded while it was on its way
+      const now = this.typed().get(unitId);
+      if (now?.text === typed.text) {
         this.forget(unitId);
-      } else {
+      } else if (now) {
         const base = unitsOf(next).find(({ id }) => id === unitId)?.revision ?? now.base;
         this.set(unitId, { ...now, base });
       }
-      this.edited = true;
+      this.askForCheck((now ?? typed).since);
     } catch (error) {
       // changed or removed somewhere else
       const conflict = [404, 409].includes(statusOf(error));
       if (conflict) {
         await this.readDraft().catch(() => undefined);
-        // saved after all, by a request whose answer was lost
-        if (oneLine(this.typed().get(unitId)!.text) === this.textOf(unitId)) {
-          this.forget(unitId);
-          return;
-        }
+      }
+      const now = this.typed().get(unitId);
+      // discarded while it was on its way
+      if (!now) {
+        return;
+      }
+      // saved after all, by a request whose answer was lost
+      if (conflict && oneLine(now.text) === this.textOf(unitId)) {
+        this.forget(unitId);
+        return;
       }
       this.set(unitId, {
-        ...this.typed().get(unitId)!,
+        ...now,
         state: conflict ? 'conflict' : 'failed',
         message: conflict ? null : errorText(error),
       });

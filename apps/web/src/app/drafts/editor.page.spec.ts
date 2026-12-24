@@ -369,6 +369,92 @@ describe('EditorPage', () => {
     none('POST', 'drafts/d1/verify');
   });
 
+  // Answers what a cancelled check brings, with the draft as it is then. What was on its way is answered by
+  // `before`, as the draft is read after it.
+  const endCancelled = async (
+    { answer, click }: Awaited<ReturnType<typeof open>>,
+    then = draft(),
+    before = async () => {},
+  ) => {
+    await click('cancel');
+    await answer('POST', 'runs/v1/cancel', {});
+    await answer('GET', 'runs/v1', { id: 'v1', status: 'cancelled', steps: [], awaiting: null });
+    await answer('GET', 'applications/a1/draft-status', {
+      ...STATUS,
+      verify: { id: 'v1', status: 'cancelled' },
+    });
+    await answer('GET', 'facts', facts());
+    await before();
+    await answer('GET', 'applications/a1/draft', then);
+  };
+  const running = async () => {
+    const page = await open(draft(), facts(), {
+      ...STATUS,
+      verify: { id: 'v1', status: 'running' },
+    });
+    await page.answer('GET', 'runs/v1', {
+      id: 'v1',
+      status: 'running',
+      steps: [],
+      awaiting: null,
+    });
+    return page;
+  };
+
+  it.each(['waits to be saved', 'is being saved'])(
+    'starts no check for a text that %s while one is cancelled, but one for what is typed later',
+    async (when) => {
+      const page = await running();
+      const { tick, type, answer, none } = page;
+      await type('u1', 'Built the store');
+      if (when === 'is being saved') {
+        await tick(800);
+      } else {
+        // the cancel takes the focus from the field, which sends the text at once
+        none('PATCH', 'drafts/d1/units/u1');
+      }
+      await endCancelled(page, draft(), async () => {
+        await answer('PATCH', 'drafts/d1/units/u1', saved('u1', 'Built the store'));
+      });
+      none('POST', 'drafts/d1/verify');
+
+      await type('u1', 'Built the billing store');
+      await tick(800);
+      await answer('PATCH', 'drafts/d1/units/u1', saved('u1', 'Built the billing store', 3));
+      await answer('POST', 'drafts/d1/verify', { runId: 'v2' });
+    },
+  );
+
+  it('starts no check for a line that is added while one is cancelled', async () => {
+    const page = await running();
+    const { click, answer, none, card } = page;
+    await click('add-line');
+    const added = draft({ revision: 6 });
+    added.truth['u1'] = unchecked();
+    await endCancelled(page, added, async () => {
+      await answer('POST', 'drafts/d1/entries/e1/units', added);
+    });
+
+    expect(card('u1')).not.toBeNull();
+    none('POST', 'drafts/d1/verify');
+  });
+
+  it('checks a text that the user saves over another’s after a cancel', async () => {
+    const page = await running();
+    const { tick, type, answer, click, card, none } = page;
+    await type('u1', 'My words');
+    await tick(800);
+    await answer('PATCH', 'drafts/d1/units/u1', { message: 'This text was changed' }, 409);
+    await answer('GET', 'applications/a1/draft', saved('u1', 'Their words', 7));
+    await endCancelled(page, saved('u1', 'Their words', 7));
+    none('POST', 'drafts/d1/verify');
+
+    await click('save-mine', card('u1'));
+    await answer('PATCH', 'drafts/d1/units/u1', saved('u1', 'My words', 8));
+
+    await answer('POST', 'drafts/d1/verify', { runId: 'v2' });
+  });
+
   it.each([
     ['is taken back', `Set up ${MARKUP} alerts`],
     ['is emptied', ''],
@@ -1070,12 +1156,14 @@ describe('EditorPage', () => {
   });
 
   it('shows the resume when the run that writes it ends', async () => {
-    const { answer, load, answerModels, text } = await open(draft(), facts(), {
+    const { root, answer, load, answerModels, text } = await open(draft(), facts(), {
       draftId: null,
       tailor: { id: 't1', status: 'running' },
       verify: null,
     });
     await answer('GET', 'runs/t1', { id: 't1', status: 'succeeded', steps: [], awaiting: null });
+    // the draft is there and not yet read: a second run would be paid for
+    expect(root.querySelector('app-tailor-start')).toBeNull();
     await load(STATUS, facts());
     await answer('GET', 'applications/a1/draft', draft());
     await answerModels();
@@ -1109,5 +1197,36 @@ describe('EditorPage', () => {
     const unload = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(unload);
     expect(unload.defaultPrevented).toBe(true);
+  });
+
+  it('sends nothing again once the user has agreed to lose the text', async () => {
+    const { type, answer, none } = await open();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await type('u1', 'Not saved');
+
+    const left = TestBed.inject(Router).navigateByUrl('/applications');
+    await vi.advanceTimersByTimeAsync(0);
+    await answer('PATCH', 'drafts/d1/units/u1', { message: 'no' }, 500);
+
+    expect(await left).toBe(true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    none('PATCH', 'drafts/d1/units/u1');
+    none('POST', 'drafts/d1/verify');
+  });
+
+  it('starts a check though a typed line was removed before its text was saved', async () => {
+    const { tick, type, answer, text } = await open();
+    await type('u3', 'Set up the alerts');
+    await tick(400);
+    await type('u1', 'Built the store');
+    await tick(400);
+    // removed in another tab
+    const without = draft({ revision: 6 }, units().slice(1));
+    without.truth['u3'] = unchecked();
+    await answer('PATCH', 'drafts/d1/units/u3', without);
+    await tick(400);
+
+    await answer('POST', 'drafts/d1/verify', { runId: 'v1' });
+    expect(text('[role="alert"]')).toContain('Built the store');
   });
 });
