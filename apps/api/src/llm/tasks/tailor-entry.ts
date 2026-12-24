@@ -47,8 +47,9 @@ export type TailorInput = {
 
 const rows = (items: readonly object[]) => items.map((item) => JSON.stringify(item)).join('\n');
 
-// Picks the facts of one job or project that matter for a posting and words them. Code writes every number
-// into the lines and checks each of them afterwards (drafts/tailor.ts).
+// Picks the facts of one job or project that matter for a posting and words them. Numbers come into a line
+// with the labels of its results, and code checks every line afterwards (drafts/tailor.ts): one that the model
+// types passes only as part of a name or of an exact wording.
 export const tailorEntryTask = defineTask<TailorInput, typeof schema>({
   name: 'tailor_entry',
   promptVersion: 1,

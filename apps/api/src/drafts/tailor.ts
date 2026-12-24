@@ -89,7 +89,8 @@ export function tailorEntries(
 export type TailorSource = {
   // the revision ids of F1, F2 and so on
   facts: string[];
-  labels: Record<string, { fact: number; words: string }>;
+  // `about` is what the result is about: its subject, or what was counted
+  labels: Record<string, { fact: number; words: string; about: string }>;
 };
 
 // The past verb and the "-ing" verb of a result, as far as it has them, out of all its wordings: the verbs of
@@ -117,9 +118,10 @@ export function tailorInput(
     }
     const ways = payload.metrics.map((metric) => {
       results += 1;
+      const about = metric.type === 'count' ? metric.what : metric.subject;
       return forms(metric).map((words, k) => {
         const label = `M${results}${'ab'[k]}`;
-        labels[label] = { fact: i, words };
+        labels[label] = { fact: i, words, about };
         return `{${label}} ${words}`;
       });
     });
@@ -161,30 +163,36 @@ const LABEL = /(\{M\d+[a-z]\})/;
 // the words of a label start with a verb, which these can't stand before: "by reduced"
 const BEFORE_NO_VERB = /(?<![\p{L}\p{N}])(?:by|from|to)$/iu;
 
-// Whether 4 words in a row are written twice, case and punctuation aside: a model may say what a label stands
-// for and add the label too
-function saysTwice(line: string): boolean {
-  const words = line
+// The words of a text, case and punctuation aside
+const wordsOf = (text: string) =>
+  text
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}\s]/gu, '')
     .split(/\s+/)
     .filter(Boolean);
+
+// A model may say what a label stands for and add the label too. Its own words then hold what the result is
+// about, however few they are...
+function restates(own: string, about: string): boolean {
+  const phrase = wordsOf(about).join(' ');
+  return phrase !== '' && ` ${wordsOf(own).join(' ')} `.includes(` ${phrase} `);
+}
+
+// ...and it may copy other words of the line, which then stand there twice
+function saysTwice(line: string): boolean {
+  const words = wordsOf(line);
   const runs = words.slice(3).map((_, i) => words.slice(i, i + 4).join(' '));
   return new Set(runs).size < runs.length;
 }
 
-// The numbers of a text, without the commas of a thousand: digits that start a word, so not the "2" of "EC2"
-const numbers = (text: string): string[] =>
-  text.replace(/(?<=\d),(?=\d{3})/g, '').match(/(?<![\p{L}\p{N}.])\d+(?:\.\d+)?/gu) ?? [];
-
 // The text with each label replaced by its words, or null when a label is not one of a cited fact or stands
-// after "by", "from" or "to", a result is stated twice, words or a label's number are written twice or a brace
-// is left over
+// after "by", "from" or "to", a result is stated twice or said in the model's own words too, words are written
+// twice or a brace is left over
 function filled(text: string, cited: readonly number[], labels: TailorSource['labels']) {
   const stated = new Set<string>();
   // the labels are the parts between the others, which the model typed itself
   const split = text.split(LABEL);
-  const typed = new Set(numbers(split.filter((_, i) => i % 2 === 0).join(' ')));
+  const own = split.filter((_, i) => i % 2 === 0);
   const parts = split.map((part, i) => {
     if (i % 2 === 0) {
       return /[{}]/.test(part) ? null : part;
@@ -196,8 +204,8 @@ function filled(text: string, cited: readonly number[], labels: TailorSource['la
     if (!found || !cited.includes(found.fact) || stated.has(result) || misplaced) {
       return null;
     }
-    // a copy too short or too changed to repeat 4 words: "served 40 teams, {M1a}"
-    if (numbers(found.words).some((number) => typed.has(number))) {
+    // "Reduced costs, {M1b}" would read "reduced costs, reducing costs by 40%"
+    if (own.some((typed) => restates(typed, found.about))) {
       return null;
     }
     stated.add(result);

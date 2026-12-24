@@ -248,7 +248,12 @@ describe('what the model is given', () => {
       quoted.revisionId,
       plain.revisionId,
     ]);
-    expect(source.labels.M4b).toEqual({ fact: 1, words: 'reducing latency from 90 ms to 20 ms' });
+    expect(source.labels.M4b).toEqual({
+      fact: 1,
+      words: 'reducing latency from 90 ms to 20 ms',
+      about: 'latency',
+    });
+    expect(source.labels.M3a).toEqual({ fact: 1, words: 'served 40 teams', about: 'teams' });
     // the form without a verb is not offered
     expect(source.labels).not.toHaveProperty('M4c');
   });
@@ -350,6 +355,10 @@ describe('the lines made of a reply', () => {
     expect(texts(lines([{ facts: ['F1'], text: 'Rewrote queries, thereby {M1b}' }]))).toEqual([
       'Rewrote queries, thereby reducing page load time by 40%',
     ]);
+    // a part of what the result is about, "page load time", is no restatement of it
+    expect(texts(lines([{ facts: ['F1'], text: 'Rewrote the page cache, {M1b}' }]))).toEqual([
+      'Rewrote the page cache, reducing page load time by 40%',
+    ]);
     const twice = 'Wrote a sample tool to test a sample tool';
     expect(texts(lines([{ facts: ['F2'], text: twice }]))).toEqual([twice]);
   });
@@ -382,6 +391,16 @@ describe('the lines made of a reply', () => {
       'Reduced costs by 40%',
       { type: 'change', direction: 'decrease', subject: 'costs', by: 40, unit: '%' },
       'Reduced costs by 40%, {M1b}',
+    ],
+    [
+      'Reduced page load time by 40%',
+      { type: 'change', direction: 'decrease', subject: 'page load time', by: 40, unit: '%' },
+      'Reduced page load time, {M1b}',
+    ],
+    [
+      'Cut costs by 40%',
+      { type: 'change', direction: 'decrease', subject: 'Costs', by: 40, unit: '%' },
+      'Reduced costs: {M1b}',
     ],
   ] as const)('does not write "%s" twice in one line', (line, result, text) => {
     const stated = did(works, line, {
