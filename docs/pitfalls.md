@@ -316,3 +316,6 @@ new class.
   "Project management" made the years of the jobs stop counting. What a rule takes from free entries of the user has to
   be tried with the generic phrases that people put there. Found by the gate on the years of a tool
   (`apps/api/src/scoring/settle.ts`).
+- **One of several decides for all.** An item had two quotes, and the one that offered a choice moved it there, so what
+  the other quote asked for by itself was lost. Where a thing has several sources, ask what each of them says of it.
+  Found by the gate on the reading of postings (`apps/api/src/postings/requirements.ts`).
