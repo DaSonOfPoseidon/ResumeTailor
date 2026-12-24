@@ -29,8 +29,10 @@ export class FactsController {
 
   @Post()
   create(@Body() body: unknown): Promise<{ factId: string; revisionId: string }> {
-    const { containerId, payload } = parseBody(CreateFactRequest, body);
-    return this.facts.createFact(containerId, payload, { kind: 'manual' });
+    const { containerId, newContainer, payload } = parseBody(CreateFactRequest, body);
+    return newContainer === undefined
+      ? this.facts.createFact(containerId, payload, { kind: 'manual' })
+      : this.facts.createFactInNew(newContainer, payload, { kind: 'manual' });
   }
 
   @Get(':id/revisions')

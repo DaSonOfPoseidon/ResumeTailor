@@ -230,10 +230,16 @@ export const ContainerName = line(200);
 export const CreateContainerRequest = z.object({ kind: ContainerKind, name: ContainerName });
 export type CreateContainerRequest = z.infer<typeof CreateContainerRequest>;
 
-export const CreateFactRequest = z.object({
-  containerId: z.uuid().nullable(),
-  payload: FactPayload,
-});
+export const CreateFactRequest = z
+  .object({
+    containerId: z.uuid().nullable(),
+    // a container that is made along with the fact, so that a refused fact leaves none behind
+    newContainer: CreateContainerRequest.optional(),
+    payload: FactPayload,
+  })
+  .refine(({ containerId, newContainer }) => containerId === null || newContainer === undefined, {
+    message: 'takes "containerId" or "newContainer", not both',
+  });
 export type CreateFactRequest = z.infer<typeof CreateFactRequest>;
 
 export const ReviseFactRequest = z.object({

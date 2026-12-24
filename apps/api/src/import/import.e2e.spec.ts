@@ -833,6 +833,51 @@ describe('/api/facts', () => {
       .expect(400);
   });
 
+  it('makes a group along with its first fact, and leaves none when the fact is refused', async () => {
+    const groups = async () => ((await get('facts').expect(200)).body as FactsResponse).containers;
+    const degree = {
+      kind: 'education',
+      schemaVersion: 1,
+      institution: 'Sample College',
+      credential: null,
+      field: null,
+      period: { start: null, end: null },
+    };
+    const before = await groups();
+
+    // a degree belongs in a school, so this one is refused after the group was made
+    await send('facts')
+      .send({ containerId: null, newContainer: { kind: 'job', name: 'No Job' }, payload: degree })
+      .expect(400);
+    await send('facts')
+      .send({ containerId: null, newContainer: { kind: 'school', name: '  ' }, payload: degree })
+      .expect(400);
+    await send('facts')
+      .send({
+        containerId: randomUUID(),
+        newContainer: { kind: 'school', name: 'Both' },
+        payload: degree,
+      })
+      .expect(400);
+    expect(await groups()).toEqual(before);
+
+    const made = await send('facts')
+      .send({
+        containerId: null,
+        newContainer: { kind: 'school', name: ' Sample   College ' },
+        payload: degree,
+      })
+      .expect(201);
+    const { factId } = made.body as { factId: string };
+    const { containers, facts } = (await get('facts').expect(200)).body as FactsResponse;
+    const added = containers.slice(before.length);
+    expect(added).toMatchObject([{ kind: 'school', name: 'Sample College' }]);
+    expect(facts.find(({ id }) => id === factId)).toMatchObject({
+      containerId: added[0]!.id,
+      newest: { status: 'pending', source: { kind: 'manual' } },
+    });
+  });
+
   it('makes a group for a job that was entered by hand', async () => {
     const made = await send('facts/containers')
       .send({ kind: 'job', name: 'Hand Made' })
