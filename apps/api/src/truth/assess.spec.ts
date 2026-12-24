@@ -38,4 +38,14 @@ describe('accountFor', () => {
     // two Hindi words that differ by one vowel sign
     expect(left('काम किया', 'काम', 'कया')).toEqual([['किया', 'unsupported']]);
   });
+
+  it('takes an unspaced script letter by letter, so that claims can part it', () => {
+    expect(left('ツールを書いた', 'ツールを', '書いた')).toEqual([]);
+    expect(left('AWSで書いた', 'AWS', '書いた')).toEqual([['で', 'unsupported']]);
+  });
+
+  it('weighs the joining words of a line that holds nothing else', () => {
+    expect(left('AS', 'AS')).toEqual([]);
+    expect(accountFor('AS', [claim('Go')])).toBeNull();
+  });
 });

@@ -13,6 +13,7 @@ import type {
 } from '@resumetailor/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import stringify from 'safe-stable-stringify';
+import { UNSPACED } from '../common/unspaced.js';
 import type { Tx } from '../db/client.js';
 import { unitValidation } from '../db/schema/documents.js';
 import { skill } from '../db/schema/facts.js';
@@ -31,12 +32,13 @@ export type ValidationRow = typeof unitValidation.$inferSelect;
 
 // Words that join a sentence and say nothing of their own, so a claim may leave them out
 const JOINING = new Set('a an and as at by for from in into of on or s the to with'.split(' '));
-const wordsOf = (text: string): string[] =>
-  text
-    .normalize('NFKC')
-    .toLowerCase()
-    // with their marks, without which two words of some scripts are one
-    .match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+// With their marks, without which two words of some scripts are one. A script that puts no spaces between
+// words is taken letter by letter, so that claims can part it anywhere.
+const WORD = new RegExp(
+  `${UNSPACED.source}\\p{M}*|(?:(?!${UNSPACED.source})[\\p{L}\\p{M}\\p{N}])+`,
+  'gu',
+);
+const wordsOf = (text: string): string[] => text.normalize('NFKC').toLowerCase().match(WORD) ?? [];
 
 // The claims that the checker gave, with one more for the words that they left out; null when they share no
 // word with the line, and so are not about it. This sees words only: it can't tell whether a claim judged its
@@ -44,7 +46,10 @@ const wordsOf = (text: string): string[] =>
 // that the line repeats was claimed.
 export function accountFor(line: string, claims: Claim[]): Claim[] | null {
   const claimed = new Set(claims.flatMap(({ text }) => wordsOf(text)));
-  const said = [...new Set(wordsOf(line))].filter((word) => !JOINING.has(word));
+  const words = [...new Set(wordsOf(line))];
+  const telling = words.filter((word) => !JOINING.has(word));
+  // a line of joining words only, such as a language that is named "AS", says something with them
+  const said = telling.length > 0 ? telling : words;
   const left = said.filter((word) => !claimed.has(word));
   if (left.length === said.length) {
     return null;
