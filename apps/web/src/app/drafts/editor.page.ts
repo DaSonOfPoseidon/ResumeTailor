@@ -1,0 +1,466 @@
+import { Component, computed, inject, input, OnInit, viewChild } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, type CanDeactivateFn, RouterLink } from '@angular/router';
+import type { FactResponse, ResumeEntry, ResumeSection, UnitKind } from '@resumetailor/shared';
+import { map } from 'rxjs';
+import { ModelNote } from '../applications/model-note';
+import { factText, periodText } from '../facts/fact-text';
+import { ConfirmButton } from '../shared/confirm-button';
+import { RunStatus } from '../shared/run-status';
+import { DraftStore, entriesOf } from './draft-store';
+import { DraftsApi } from './drafts-api';
+import { Preview } from './preview';
+import { TailorStart } from './tailor-start';
+import { UnitCard } from './unit-card';
+
+// the sections whose entries can be left out: those that a job, a project or a school heads
+const HEADED = ['Work experience', 'Projects', 'Education'];
+
+type Unused = { revisionId: string; kind: UnitKind; text: string };
+
+// The draft of one application: its lines on the left, its pages on the right
+@Component({
+  selector: 'app-editor-view',
+  imports: [RouterLink, RunStatus, ModelNote, ConfirmButton, Preview, TailorStart, UnitCard],
+  providers: [DraftStore],
+  template: `
+    <a [routerLink]="['/applications', applicationId()]">Back to the application</a>
+    <h1>Your resume</h1>
+    @if (store.loadError()) {
+      <p role="alert" class="error">{{ store.loadError() }}</p>
+      <button type="button" (click)="store.load()">Load again</button>
+    }
+    <div class="said">
+      <p role="status" data-test="notice" tabindex="-1" id="notice">{{ store.notice() }}</p>
+      @if (store.error()) {
+        <p role="alert" class="error" data-test="action-error">{{ store.error() }}</p>
+      }
+    </div>
+    @if (tailorShown(); as run) {
+      <app-run-status [runId]="run" (ended)="store.ended('tailor', $event)" />
+      @if (store.writing()) {
+        <p class="note">The lines can be edited again once the resume is written.</p>
+      }
+    }
+    @if (store.loaded() && !store.draft() && !store.writing()) {
+      <app-tailor-start [applicationId]="applicationId()" (started)="store.tailorStarted($event)" />
+    }
+    @if (store.draft(); as draft) {
+      <div class="columns">
+        <div>
+          <p class="progress" role="status" data-test="progress">
+            {{ approved() }} of {{ store.units().length }} lines approved.
+          </p>
+          <div class="actions">
+            <button
+              type="button"
+              class="primary"
+              data-test="approve-all"
+              [disabled]="locked()"
+              (click)="approveAll()"
+            >
+              Approve all without problems
+            </button>
+            @if (store.unchecked() && !store.checking()) {
+              <button type="button" data-test="check" (click)="store.check()">
+                Check the lines
+              </button>
+            }
+            <span data-test="tailor-again">
+              <app-confirm-button
+                label="Tailor again"
+                question="Write the resume again? Lines that you wrote or changed stay, and new text is offered beside them."
+                [disabled]="locked() || !models.ready()"
+                (confirmed)="store.tailorAgain()"
+              />
+            </span>
+          </div>
+          <fieldset class="pages">
+            <legend>Fit on</legend>
+            @for (pages of [1, 2]; track pages) {
+              <label>
+                <input
+                  #radio
+                  type="radio"
+                  name="pages"
+                  [value]="pages"
+                  [checked]="draft.document.pageTarget === pages"
+                  [disabled]="locked()"
+                  (change)="setTarget(radio)"
+                />
+                {{ pages === 1 ? '1 page' : '2 pages' }}
+              </label>
+            }
+          </fieldset>
+          <app-model-note #models [tasks]="['tailor_entry', 'truth_check']" />
+          @if (verifyShown(); as run) {
+            <app-run-status [runId]="run" (ended)="store.ended('verify', $event)" />
+            @if (store.verifyRun()?.status === 'failed') {
+              <p data-test="check-failed">
+                <a routerLink="/settings/tasks">Open the task settings</a>
+              </p>
+            }
+          }
+          @if (sameModel()) {
+            <p class="note" data-test="same-model">
+              The model that wrote these lines also checked them, so it may pass its own mistakes.
+              <a routerLink="/settings/tasks">Choose another model for the check</a>.
+            </p>
+          }
+          @if (headings().length > 0) {
+            <div data-test="headings">
+              <h2>Headings changed</h2>
+              @for (message of headings(); track $index) {
+                <p>{{ message }}</p>
+              }
+              <button
+                type="button"
+                data-test="refresh-headings"
+                [disabled]="locked()"
+                (click)="refreshHeadings()"
+              >
+                Write the headings again
+              </button>
+            </div>
+          }
+          @for (gone of orphans(); track gone.id) {
+            <div role="alert" class="error">
+              <p>A line that you were editing was removed. You had typed: {{ gone.text }}</p>
+              <button type="button" (click)="store.drop(gone.id)">Discard this text</button>
+            </div>
+          }
+
+          @for (section of sections(); track section.id) {
+            <section data-test="section" [attr.aria-labelledby]="'section-' + section.id">
+              <header>
+                <h2 [id]="'section-' + section.id" tabindex="-1">{{ section.heading }}</h2>
+                <div class="actions">
+                  <button
+                    type="button"
+                    data-test="section-up"
+                    [attr.aria-describedby]="'section-' + section.id"
+                    [disabled]="locked() || $first"
+                    (click)="moveSection(section, -1)"
+                  >
+                    Move up
+                  </button>
+                  <button
+                    type="button"
+                    data-test="section-down"
+                    [attr.aria-describedby]="'section-' + section.id"
+                    [disabled]="locked() || $last"
+                    (click)="moveSection(section, 1)"
+                  >
+                    Move down
+                  </button>
+                </div>
+              </header>
+              @for (entry of section.entries; track entry.id) {
+                <div class="entry" data-test="entry" [id]="'entry-' + entry.id" tabindex="-1">
+                  @if (entry.title || entry.org) {
+                    <h3>{{ name(entry) }}</h3>
+                    <p class="note">{{ period(entry.dates) }}</p>
+                  }
+                  @if (headed(section)) {
+                    <span data-test="leave-out">
+                      @if (entry.units.length > 0) {
+                        <app-confirm-button
+                          label="Leave out"
+                          question="Leave this out and delete its lines?"
+                          [disabled]="locked()"
+                          (confirmed)="leaveOut(entry)"
+                        />
+                      } @else {
+                        <button type="button" [disabled]="locked()" (click)="leaveOut(entry)">
+                          Leave out
+                        </button>
+                      }
+                    </span>
+                  }
+                  @for (unit of entry.units; track unit.id) {
+                    <app-unit-card [unit]="unit" [entry]="entry" [position]="$index" />
+                  }
+                  <details>
+                    <summary>Add a line</summary>
+                    @for (fact of unused().get(entry.id) ?? []; track fact.revisionId) {
+                      <div class="unused" data-test="unused">
+                        <p>{{ fact.text }}</p>
+                        <button
+                          type="button"
+                          data-test="add-line"
+                          [disabled]="locked()"
+                          (click)="add(entry, fact)"
+                        >
+                          Add this line
+                        </button>
+                      </div>
+                    } @empty {
+                      <p class="note">
+                        No approved fact is left to add here.
+                        <a routerLink="/facts">Open your record</a>
+                      </p>
+                    }
+                  </details>
+                </div>
+              }
+            </section>
+          }
+          @if (leftOut().length > 0) {
+            <section data-test="left-out" aria-labelledby="left-out">
+              <h2 id="left-out">Left out</h2>
+              @for (item of leftOut(); track item.id) {
+                <div class="unused">
+                  <p>{{ item.name }}</p>
+                  <button
+                    type="button"
+                    data-test="take-back"
+                    [disabled]="locked()"
+                    (click)="takeBack(item.id)"
+                  >
+                    Take back
+                  </button>
+                </div>
+              }
+            </section>
+          }
+        </div>
+        <app-preview
+          [draftId]="draft.id"
+          [revision]="draft.revision"
+          [target]="draft.document.pageTarget"
+          [lines]="lines()"
+          (goto)="store.focus('unit-' + $event)"
+        />
+      </div>
+    }
+  `,
+  styleUrl: './editor.page.scss',
+  host: { '(window:beforeunload)': 'unload($event)', '(mousedown)': 'keepTyping($event)' },
+})
+export class EditorView implements OnInit {
+  protected readonly store = inject(DraftStore);
+  private readonly api = inject(DraftsApi);
+
+  readonly applicationId = input.required<string>();
+
+  protected readonly period = periodText;
+  protected readonly locked = computed(() => this.store.writing());
+  // a run is followed while it is open, and after it failed
+  protected readonly tailorShown = computed(() =>
+    this.store.writing() || this.store.tailorRun()?.status === 'failed'
+      ? this.store.tailorRun()!.id
+      : null,
+  );
+  protected readonly verifyShown = computed(() =>
+    this.store.checking() || this.store.verifyRun()?.status === 'failed'
+      ? this.store.verifyRun()!.id
+      : null,
+  );
+  protected readonly approved = computed(
+    () => this.store.units().filter(({ id }) => this.store.draft()!.truth[id]?.approvedAt).length,
+  );
+  protected readonly sameModel = computed(() =>
+    Object.values(this.store.draft()?.truth ?? {}).some((truth) => truth.sameModelAsWriter),
+  );
+  protected readonly headings = computed(() => [
+    ...new Set(
+      Object.values(this.store.draft()?.headingChecks ?? {})
+        .flat()
+        .map(({ message }) => message),
+    ),
+  ]);
+  // a section without entries has nothing to show or to order
+  protected readonly sections = computed(
+    () => this.store.draft()?.document.sections.filter(({ entries }) => entries.length > 0) ?? [],
+  );
+  protected readonly lines = computed(
+    () => new Map(this.store.units().map(({ id, text }) => [id, text])),
+  );
+  protected readonly orphans = computed(() =>
+    [...this.store.typed()]
+      .filter(([id]) => !this.lines().has(id))
+      .map(([id, { text }]) => ({ id, text })),
+  );
+  // for each entry, the approved facts that no line says yet
+  protected readonly unused = computed(() => {
+    const cited = new Set(this.store.units().flatMap((unit) => unit.supportingFactRevisionIds));
+    const said = new Set(this.store.units().map(({ text }) => text));
+    const facts = [...this.store.inUse().values()];
+    return new Map(
+      this.sections().flatMap((section) =>
+        section.entries.map((entry): [string, Unused[]] => [
+          entry.id,
+          facts
+            .flatMap((fact) => this.lineOf(fact, section, entry))
+            .filter(({ revisionId, text }) => !cited.has(revisionId) && !said.has(text)),
+        ]),
+      ),
+    );
+  });
+  protected readonly leftOut = computed(() => {
+    const facts = this.store.facts()?.facts ?? [];
+    return (this.store.draft()?.document.removedEntries ?? []).map((id) => {
+      const fact = facts.find((one) => one.id === id);
+      return {
+        id,
+        name: fact
+          ? factText((fact.current ?? fact.newest).payload).main
+          : 'An entry whose fact is no longer in your record',
+      };
+    });
+  });
+
+  ngOnInit(): void {
+    this.store.applicationId = this.applicationId();
+    void this.store.load();
+  }
+
+  // the lines that a fact can add to an entry, as the fact has them
+  private lineOf(fact: FactResponse, section: ResumeSection, entry: ResumeEntry): Unused[] {
+    const { id, payload } = fact.current!;
+    if (payload.kind === 'skill_claim' && section.heading === 'Skills') {
+      return [{ revisionId: id, kind: 'skill_item', text: payload.skill }];
+    }
+    return payload.kind === 'accomplishment' &&
+      entry.containerId !== null &&
+      fact.containerId === entry.containerId
+      ? [{ revisionId: id, kind: 'bullet', text: payload.text }]
+      : [];
+  }
+
+  protected name = ({ title, org }: ResumeEntry) => [title, org].filter(Boolean).join(', ');
+  protected headed = ({ heading }: ResumeSection) => HEADED.includes(heading);
+
+  // Leaving a field saves it, and the answer can move a button away before the click on it ends. So a press
+  // leaves the field focused, and what the button does saves the text first.
+  protected keepTyping(event: Event): void {
+    const pressed = (event.target as Element).closest('button, summary');
+    if (pressed && document.activeElement instanceof HTMLTextAreaElement) {
+      event.preventDefault();
+    }
+  }
+
+  unload(event: Event): void {
+    if (this.store.typed().size > 0) {
+      event.preventDefault();
+    }
+  }
+
+  async canLeave(): Promise<boolean> {
+    return (
+      (await this.store.flush()) || window.confirm('Some text is not saved. Leave and lose it?')
+    );
+  }
+
+  protected approveAll(): void {
+    void this.store.act(
+      'approve-all',
+      'Approved every line without problems.',
+      async (draft) =>
+        this.store.typed().size > 0
+          ? 'Save or discard your unsaved text first.'
+          : this.api.approveAll(draft.id, draft.revision),
+      'notice',
+    );
+  }
+
+  protected async setTarget(radio: HTMLInputElement): Promise<void> {
+    const pages = radio.value === '2' ? 2 : 1;
+    await this.store.act(`pages:${pages}`, 'The page target is set.', (draft) =>
+      this.api.setPageTarget(draft.id, draft.revision, pages),
+    );
+    // a refused change leaves the choice as it was
+    radio.checked = this.store.draft()!.document.pageTarget === pages;
+  }
+
+  protected refreshHeadings(): void {
+    void this.store.edit(
+      'headings',
+      'The headings are written again.',
+      (draft) => this.api.refreshHeadings(draft.id, draft.revision),
+      'notice',
+    );
+  }
+
+  // past the sections that aren't shown, which keep their places
+  protected moveSection(section: ResumeSection, by: -1 | 1): void {
+    const shown = this.sections();
+    const other = shown[shown.findIndex(({ id }) => id === section.id) + by]!;
+    void this.store.act(
+      `section:${section.id}`,
+      'Section moved.',
+      (draft) => {
+        const ids = draft.document.sections.map(({ id }) => id);
+        const order = ids.map((id) =>
+          id === section.id ? other.id : id === other.id ? section.id : id,
+        );
+        return this.api.setSectionOrder(draft.id, draft.revision, order);
+      },
+      `section-${section.id}`,
+    );
+  }
+
+  protected add(entry: ResumeEntry, { revisionId, kind, text }: Unused): void {
+    void this.store.edit(
+      `add:${entry.id}:${revisionId}`,
+      'Line added.',
+      (draft) =>
+        this.api.addUnit(draft.id, entry.id, {
+          expectedRevision: draft.revision,
+          kind,
+          text,
+          supportingFactRevisionIds: [revisionId],
+        }),
+      // the new line, or its entry
+      ({ document }) => {
+        const added = entriesOf(document)
+          .find(({ id }) => id === entry.id)
+          ?.units.at(-1);
+        return added ? `unit-${added.id}` : `entry-${entry.id}`;
+      },
+    );
+  }
+
+  protected leaveOut({ id }: ResumeEntry): void {
+    void this.store.act(
+      `entry:${id}`,
+      'Left out. You can take it back at the end of the list.',
+      (draft) => this.api.removeEntry(draft.id, id, draft.revision),
+      'notice',
+    );
+  }
+
+  protected takeBack(entryId: string): void {
+    void this.store.act(
+      `entry:${entryId}`,
+      'Taken back, without lines.',
+      (draft) => this.api.restoreEntry(draft.id, entryId, draft.revision),
+      `entry-${entryId}`,
+    );
+  }
+}
+
+// Another id in the address makes another view, so nothing of the last one stays or arrives late
+@Component({
+  selector: 'app-editor-page',
+  imports: [EditorView],
+  template: `
+    @for (id of ids(); track id) {
+      <app-editor-view [applicationId]="id" />
+    }
+  `,
+})
+export class EditorPage {
+  private readonly view = viewChild(EditorView);
+  protected readonly ids = toSignal(
+    inject(ActivatedRoute).paramMap.pipe(map((params) => [params.get('id') ?? ''])),
+    { initialValue: [] },
+  );
+
+  canLeave(): Promise<boolean> | boolean {
+    return this.view()?.canLeave() ?? true;
+  }
+}
+
+// a text that waits is saved before the page is left
+export const leaveGuard: CanDeactivateFn<EditorPage> = (page) => page.canLeave();

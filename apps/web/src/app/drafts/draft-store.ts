@@ -1,0 +1,361 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  afterNextRender,
+  computed,
+  DestroyRef,
+  inject,
+  Injectable,
+  Injector,
+  signal,
+} from '@angular/core';
+import type {
+  DraftResponse,
+  DraftStatusResponse,
+  FactResponse,
+  FactsResponse,
+  ResumeDocument,
+  RunResponse,
+} from '@resumetailor/shared';
+import { FactsApi } from '../facts/facts-api';
+import { errorText } from '../shared/error-text';
+import { DraftsApi } from './drafts-api';
+
+export const SAVE_AFTER_MS = 800;
+// while a check runs, its results come one line at a time
+const CHECK_EVERY_MS = 4_000;
+
+// What was typed in a line and isn't saved
+export type Typed = {
+  text: string;
+  // the revision of the line that the text was typed over
+  base: number;
+  // a text in conflict is saved only when the user says so
+  state: 'waiting' | 'saving' | 'conflict' | 'failed';
+  message: string | null;
+};
+type Run = DraftStatusResponse['verify'];
+
+const isOpen = (run: Run) =>
+  run !== null && ['queued', 'running', 'awaiting_user'].includes(run.status);
+// as the API stores a line
+export const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+export const entriesOf = (document: ResumeDocument) =>
+  document.sections.flatMap((section) => section.entries);
+export const unitsOf = ({ document }: DraftResponse) =>
+  entriesOf(document).flatMap((entry) => entry.units);
+const statusOf = (error: unknown) => (error instanceof HttpErrorResponse ? error.status : 0);
+
+// The draft on the page. Every read and change of it goes through one queue, so each is sent with the revision
+// that the last one answered with, and no older answer replaces a newer one.
+@Injectable()
+export class DraftStore {
+  private readonly api = inject(DraftsApi);
+  private readonly factsApi = inject(FactsApi);
+  private readonly injector = inject(Injector);
+
+  applicationId = '';
+  readonly draft = signal<DraftResponse | null>(null);
+  readonly facts = signal<FactsResponse | null>(null);
+  readonly tailorRun = signal<Run>(null);
+  readonly verifyRun = signal<Run>(null);
+  readonly loaded = signal(false);
+  readonly loadError = signal<string | null>(null);
+  readonly error = signal<string | null>(null);
+  readonly notice = signal('');
+  readonly typed = signal<ReadonlyMap<string, Typed>>(new Map());
+
+  readonly units = computed(() => {
+    const draft = this.draft();
+    return draft ? unitsOf(draft) : [];
+  });
+  readonly writing = computed(() => isOpen(this.tailorRun()));
+  readonly checking = computed(() => isOpen(this.verifyRun()));
+  // whether a check has a line to read
+  readonly unchecked = computed(() =>
+    this.units().some(({ id }) =>
+      this.draft()!.truth[id]?.problems.some(({ code }) => code === 'not_checked'),
+    ),
+  );
+  // the facts that are in use, by the revision that a line cites
+  readonly inUse = computed(
+    () =>
+      new Map(
+        (this.facts()?.facts ?? []).flatMap((fact): [string, FactResponse][] =>
+          fact.status === 'active' && fact.current ? [[fact.current.id, fact]] : [],
+        ),
+      ),
+  );
+
+  private tail: Promise<unknown> = Promise.resolve();
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  // a text was saved since a check was last asked for
+  private edited = false;
+  // the changes that are on their way, so that a second click sends none of them again
+  private readonly sending = new Set<string>();
+
+  constructor() {
+    const poll = setInterval(() => {
+      if (this.checking()) {
+        // one that fails is followed by the next
+        void this.queue(() => this.readDraft()).catch(() => undefined);
+      }
+    }, CHECK_EVERY_MS);
+    inject(DestroyRef).onDestroy(() => {
+      clearInterval(poll);
+      void this.flush();
+    });
+  }
+
+  async load(): Promise<void> {
+    try {
+      const [status, facts] = await Promise.all([
+        this.api.status(this.applicationId),
+        this.factsApi.list(),
+      ]);
+      this.facts.set(facts);
+      if (status.draftId) {
+        await this.queue(() => this.readDraft());
+      }
+      this.tailorRun.set(status.tailor);
+      this.verifyRun.set(status.verify);
+      this.loaded.set(true);
+      this.loadError.set(null);
+    } catch (error) {
+      this.loadError.set(errorText(error));
+    }
+  }
+
+  async ended(kind: 'tailor' | 'verify', status: RunResponse['status']): Promise<void> {
+    const run = kind === 'tailor' ? this.tailorRun : this.verifyRun;
+    const before = run();
+    // a run that had ended before the page was loaded brings nothing new
+    if (!before || before.status === status) {
+      return;
+    }
+    run.set({ ...before, status });
+    // the button that cancelled it is gone
+    if (status === 'cancelled') {
+      this.notice.set('Cancelled.');
+      this.focus('notice');
+    }
+    await this.load();
+    this.settled();
+  }
+
+  type(unitId: string, revision: number, text: string): void {
+    const before = this.typed().get(unitId);
+    const conflict = before?.state === 'conflict';
+    this.set(unitId, {
+      text,
+      base: before?.base ?? revision,
+      state: conflict ? 'conflict' : 'waiting',
+      message: null,
+    });
+    clearTimeout(this.timers.get(unitId));
+    if (!conflict) {
+      this.timers.set(
+        unitId,
+        setTimeout(() => void this.save(unitId), SAVE_AFTER_MS),
+      );
+    }
+  }
+
+  save(unitId: string): Promise<void> {
+    clearTimeout(this.timers.get(unitId));
+    return this.queue(() => this.send(unitId));
+  }
+
+  // Saves what waits. False when some text is still not saved.
+  async flush(): Promise<boolean> {
+    for (const unitId of this.typed().keys()) {
+      void this.save(unitId);
+    }
+    await this.tail;
+    return this.typed().size === 0;
+  }
+
+  // the user's answer to a conflict: their text goes over the one that is saved now
+  saveMine(unitId: string): Promise<void> {
+    const typed = this.typed().get(unitId);
+    const unit = this.units().find(({ id }) => id === unitId);
+    if (!typed || !unit) {
+      return Promise.resolve();
+    }
+    this.set(unitId, { ...typed, base: unit.revision, state: 'waiting' });
+    return this.save(unitId);
+  }
+
+  drop(unitId: string): void {
+    clearTimeout(this.timers.get(unitId));
+    this.typed.update((all) => new Map([...all].filter(([id]) => id !== unitId)));
+  }
+
+  // One change at the user's click, after what waits to be saved and after the clicks before it. A string
+  // instead of the changed draft says why nothing was sent. `key` names the change.
+  async act(
+    key: string,
+    done: string,
+    request: (draft: DraftResponse) => Promise<DraftResponse | string>,
+    focus?: string | ((draft: DraftResponse) => string),
+  ): Promise<boolean> {
+    if (this.sending.has(key)) {
+      return false;
+    }
+    this.sending.add(key);
+    this.error.set(null);
+    this.notice.set('');
+    let changed = false;
+    try {
+      await this.flush();
+      await this.queue(async () => {
+        const answer = await request(this.draft()!);
+        if (typeof answer === 'string') {
+          this.notice.set(answer);
+        } else {
+          this.draft.set(answer);
+          this.notice.set(done);
+          changed = true;
+        }
+      });
+      if (focus) {
+        this.focus(typeof focus === 'string' ? focus : focus(this.draft()!));
+      }
+    } catch (error) {
+      if (statusOf(error) === 409) {
+        await this.queue(() => this.readDraft()).catch(() => undefined);
+      }
+      this.error.set(errorText(error));
+    }
+    this.sending.delete(key);
+    return changed;
+  }
+
+  // a change that gives the checker something new to read
+  async edit(...change: Parameters<DraftStore['act']>): Promise<void> {
+    if (await this.act(...change)) {
+      this.edited = true;
+      this.settled();
+    }
+  }
+
+  async check(): Promise<void> {
+    try {
+      const { runId } = await this.api.verify(this.draft()!.id);
+      this.verifyRun.set({ id: runId, status: 'queued' });
+    } catch (error) {
+      this.error.set(errorText(error));
+    }
+  }
+
+  async tailorAgain(): Promise<void> {
+    this.error.set(null);
+    this.notice.set('');
+    // the lines that were not edited are replaced, so a text that waits has to be saved first
+    if (!(await this.flush())) {
+      this.notice.set('Save or discard your unsaved text first.');
+      return;
+    }
+    try {
+      const { runId } = await this.api.tailor(this.applicationId);
+      this.tailorStarted(runId);
+    } catch (error) {
+      this.error.set(errorText(error));
+    }
+  }
+
+  tailorStarted(runId: string): void {
+    this.tailorRun.set({ id: runId, status: 'queued' });
+    this.focus('notice');
+  }
+
+  // once the page shows the change: what is focused may only then be there
+  focus(id: string): void {
+    afterNextRender(() => document.getElementById(id)?.focus(), { injector: this.injector });
+  }
+
+  // Starts a check once the edits have settled. An open one reads the draft again, and the API follows it with
+  // another where that is too late.
+  private settled(): void {
+    const waiting = [...this.typed().values()].some(
+      ({ state }) => state === 'waiting' || state === 'saving',
+    );
+    if (this.edited && !waiting && !this.checking()) {
+      this.edited = false;
+      if (this.unchecked()) {
+        void this.check();
+      }
+    }
+  }
+
+  private async send(unitId: string): Promise<void> {
+    const typed = this.typed().get(unitId);
+    const draft = this.draft();
+    const unit = this.units().find(({ id }) => id === unitId);
+    // a line that is gone keeps its text on the page
+    if (!typed || !draft || !unit || typed.state === 'conflict') {
+      return;
+    }
+    const text = oneLine(typed.text);
+    if (text === unit.text) {
+      this.drop(unitId);
+      return;
+    }
+    if (text === '') {
+      const message = 'A line can’t be empty. Remove it instead.';
+      this.set(unitId, { ...typed, state: 'failed', message });
+      return;
+    }
+    this.set(unitId, { ...typed, state: 'saving', message: null });
+    try {
+      const next = await this.api.updateUnit(draft.id, unitId, {
+        expectedRevision: typed.base,
+        text: typed.text,
+        supportingFactRevisionIds: unit.supportingFactRevisionIds,
+      });
+      this.draft.set(next);
+      const now = this.typed().get(unitId)!;
+      if (now.text === typed.text) {
+        this.drop(unitId);
+      } else {
+        const base = unitsOf(next).find(({ id }) => id === unitId)?.revision ?? now.base;
+        this.set(unitId, { ...now, base });
+      }
+      this.edited = true;
+      this.settled();
+    } catch (error) {
+      // changed or removed somewhere else
+      const conflict = [404, 409].includes(statusOf(error));
+      if (conflict) {
+        await this.readDraft().catch(() => undefined);
+        // saved after all, by a request whose answer was lost
+        if (oneLine(this.typed().get(unitId)!.text) === this.textOf(unitId)) {
+          this.drop(unitId);
+          return;
+        }
+      }
+      this.set(unitId, {
+        ...this.typed().get(unitId)!,
+        state: conflict ? 'conflict' : 'failed',
+        message: conflict ? null : errorText(error),
+      });
+    }
+  }
+
+  private textOf(unitId: string): string | undefined {
+    return this.units().find(({ id }) => id === unitId)?.text;
+  }
+
+  private set(unitId: string, typed: Typed): void {
+    this.typed.update((all) => new Map(all).set(unitId, typed));
+  }
+
+  private async readDraft(): Promise<void> {
+    this.draft.set(await this.api.draft(this.applicationId));
+  }
+
+  private queue<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(task);
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+}

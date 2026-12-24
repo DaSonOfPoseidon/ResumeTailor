@@ -1,0 +1,115 @@
+// the lines and the facts may hold words longer than the screen
+:host {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+// what the last action did stays in view, wherever its line stands
+.said {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sheet);
+
+  p {
+    margin: 0;
+    padding-block: var(--space-1);
+  }
+
+  p:empty {
+    padding: 0;
+  }
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+// the pages stay in view beside the lines
+app-preview {
+  position: sticky;
+  top: var(--space-3);
+  max-height: calc(100vh - var(--space-4));
+  overflow-y: auto;
+}
+
+.progress {
+  font-size: var(--step-2);
+  font-weight: 650;
+}
+
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  width: fit-content;
+  margin-top: var(--space-3);
+
+  label {
+    margin: 0;
+  }
+
+  input {
+    display: inline-block;
+    width: auto;
+    margin: 0 var(--space-1) 0 0;
+  }
+}
+
+section {
+  padding-top: var(--space-3);
+  margin-top: var(--space-4);
+  border-top: 2px solid var(--ink);
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+
+  h2 {
+    margin: 0;
+  }
+}
+
+.entry {
+  margin-bottom: var(--space-4);
+
+  h3 {
+    margin: 0;
+  }
+
+  h3 + .note {
+    margin: 0 0 var(--space-2);
+  }
+
+  app-unit-card {
+    margin-top: var(--space-3);
+  }
+}
+
+.unused {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+
+  p {
+    margin: 0 0 var(--space-1);
+  }
+}
+
+@media (max-width: 60rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  app-preview {
+    position: static;
+    max-height: none;
+  }
+}

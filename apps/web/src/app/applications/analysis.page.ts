@@ -22,6 +22,7 @@ import type {
 } from '@resumetailor/shared';
 import { map } from 'rxjs';
 import { FactsApi } from '../facts/facts-api';
+import { ResumeLink } from '../drafts/tailor-start';
 import { factText } from '../facts/fact-text';
 import { errorText } from '../shared/error-text';
 import { RunStatus } from '../shared/run-status';
@@ -36,7 +37,7 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
 // One application: how the applicant fits it, and why
 @Component({
   selector: 'app-analysis-view',
-  imports: [RouterLink, RunStatus, ScoreLine, ModelNote, GapQuestion],
+  imports: [RouterLink, RunStatus, ScoreLine, ModelNote, GapQuestion, ResumeLink],
   template: `
     @if (loadError()) {
       <p role="alert" class="error">{{ loadError() }}</p>
@@ -71,6 +72,13 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
               </li>
             }
           </ul>
+        </section>
+      }
+
+      @if (d.analysis && !running()) {
+        <section aria-labelledby="resume">
+          <h2 id="resume">Resume</h2>
+          <app-resume-link [applicationId]="applicationId()" />
         </section>
       }
 

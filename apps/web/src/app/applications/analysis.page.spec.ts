@@ -151,6 +151,11 @@ async function open(app = application(), facts = record()) {
     http.expectOne(`/api/applications/${next.id}`).flush(next);
     http.expectOne('/api/facts').flush(nextFacts);
     await settle();
+    // the way to the resume, which has its own spec
+    for (const request of http.match((r) => r.url.endsWith('/draft-status'))) {
+      request.flush({ draftId: 'd1', tailor: null, verify: null });
+    }
+    await settle();
   };
   // the names of the models that "Analyze again" would use
   const answerModels = async () => {
@@ -695,6 +700,7 @@ describe('AnalysisPage', () => {
     http.expectOne('/api/facts').flush(record());
     await settle();
     expect(text('h1')).toBe('Second');
+    http.expectOne('/api/applications/a2/draft-status').flush({ draftId: 'd2' });
     expect(text('[data-test="notice"]')).toBe('');
     for (const request of http.match((r) => r.url.startsWith('/api/settings/'))) {
       request.flush([]);
