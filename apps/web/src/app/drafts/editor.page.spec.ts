@@ -831,9 +831,10 @@ describe('EditorPage', () => {
     const claim = card('u1').querySelector('[data-test="claim"]')!;
 
     const offered = all('[data-test="backing"]', claim).map((e) => e.textContent!);
-    expect(offered).toHaveLength(3);
+    // a quote-only line is used on its own, so it backs no other line
+    expect(offered).toHaveLength(2);
     expect(offered[0]).toContain('Built the billing store in Go');
-    expect(offered.join()).not.toContain('cooking');
+    expect(offered[1]).toContain('Set up the alerts');
 
     await click('back-result', claim);
     const body = await answer('POST', 'drafts/d1/units/u1/clear-flag', draft());
@@ -845,6 +846,31 @@ describe('EditorPage', () => {
       metricId: 'm1',
     });
   });
+
+  it('offers for a flag on a quote-only line the facts that it cites, and no other', async () => {
+    const data = draft();
+    data.truth['u2'] = flagged('delivery routes');
+    const { card, all } = await open(data);
+
+    const offered = all('[data-test="backing"]', card('u2')).map((e) => e.textContent!);
+    expect(offered).toHaveLength(1);
+    expect(offered[0]).toContain('Planned the delivery routes');
+  });
+
+  it.each(['quote_changed', 'evidence_invalid'] as const)(
+    'offers no fact for a flag on a line with %s, which no further fact mends',
+    async (code) => {
+      const data = draft();
+      data.truth['u1'] = flagged('in Go');
+      data.checks['u1'] = [{ code, severity: 'error', quote: null, message: 'It does not hold.' }];
+      const { card, all, text } = await open(data);
+
+      expect(all('[data-test="backing"]', card('u1'))).toEqual([]);
+      expect(text('[data-test="claim"]', card('u1'))).toContain(
+        'No fact of this entry can clear it',
+      );
+    },
+  );
 
   it('shows both texts of each suggestion, and asks before it replaces the line', async () => {
     const suggestion = (id: string, text: string) => ({

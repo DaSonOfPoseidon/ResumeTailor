@@ -9,6 +9,7 @@ import {
   viewChild,
 } from '@angular/core';
 import {
+  backingFacts,
   type Claim,
   type FactResponse,
   type ResumeEntry,
@@ -421,18 +422,22 @@ export class UnitCard {
     this.store.draft()!.suggestions.filter(({ unitId }) => unitId === this.unit().id),
   );
   protected readonly cited = computed(() => this.facts().map((fact) => fact && this.shown(fact)));
-  // what the API takes as evidence for a flag: a cited fact, or work of the same job or project. An entry of
-  // none of them, as that of the skills, takes any work.
+  // what the API takes as evidence for a flag
   protected readonly backing = computed(() => {
-    const { containerId } = this.entry();
-    const work = [...this.store.inUse().values()].filter(
-      (fact) =>
-        (containerId === null || fact.containerId === containerId) &&
-        accomplishmentOf(fact) !== null,
+    const { id, supportingFactRevisionIds: cited } = this.unit();
+    // more evidence mends neither of these, so the API would refuse every choice
+    const stuck = (this.store.draft()!.checks[id] ?? []).some(
+      ({ code }) => code === 'evidence_invalid' || code === 'quote_changed',
     );
-    return [...new Set([...this.facts().flatMap((fact) => fact ?? []), ...work])].map((fact) =>
-      this.shown(fact),
-    );
+    const inUse = [...this.store.inUse()].map(([revisionId, fact]) => ({
+      revisionId,
+      containerId: fact.containerId,
+      payload: fact.current!.payload,
+      fact,
+    }));
+    return stuck
+      ? []
+      : backingFacts(cited, this.entry().containerId, inUse).map(({ fact }) => this.shown(fact));
   });
   protected readonly wordings = computed(() => [
     ...new Set(
