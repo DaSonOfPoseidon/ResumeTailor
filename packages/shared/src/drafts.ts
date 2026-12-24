@@ -1,0 +1,59 @@
+import { z } from 'zod';
+import { ResumeDocument, Unit, UnitKind } from './documents.js';
+import type { CodeCheckResult } from './truth.js';
+
+// What a unit says, and the fact revisions that it rests on: from the user or from a model
+export const UnitContent = Unit.pick({ text: true, supportingFactRevisionIds: true });
+export type UnitContent = z.infer<typeof UnitContent>;
+
+// The revision that the sender saw. A change to a unit's text compares the unit's revision, and a change
+// to what the document holds, or in which order, compares the draft's.
+const expected = { expectedRevision: Unit.shape.revision };
+
+export const UpdateUnitRequest = UnitContent.extend(expected);
+export type UpdateUnitRequest = z.infer<typeof UpdateUnitRequest>;
+
+export const AddUnitRequest = UnitContent.extend({ ...expected, kind: UnitKind });
+export type AddUnitRequest = z.infer<typeof AddUnitRequest>;
+
+export const RemoveUnitRequest = z.object(expected);
+export type RemoveUnitRequest = z.infer<typeof RemoveUnitRequest>;
+
+// A unit is moved within its entry only: elsewhere it would stand under another job's heading
+export const MoveUnitRequest = z.object({ ...expected, position: z.int().nonnegative() });
+export type MoveUnitRequest = z.infer<typeof MoveUnitRequest>;
+
+export const SectionOrderRequest = z.object({
+  ...expected,
+  sectionIds: ResumeDocument.shape.sections.element.shape.id.array(),
+});
+export type SectionOrderRequest = z.infer<typeof SectionOrderRequest>;
+
+export const PageTargetRequest = z.object({
+  ...expected,
+  pageTarget: ResumeDocument.shape.pageTarget,
+});
+export type PageTargetRequest = z.infer<typeof PageTargetRequest>;
+
+export const AcceptSuggestionRequest = z.object(expected);
+export type AcceptSuggestionRequest = z.infer<typeof AcceptSuggestionRequest>;
+
+// A model's text for a unit that was edited while the model wrote it
+export type SuggestionResponse = UnitContent & {
+  id: string;
+  unitId: string;
+  madeForRevision: number;
+  createdAt: string;
+};
+
+export type DraftResponse = {
+  id: string;
+  applicationId: string;
+  revision: number;
+  document: ResumeDocument;
+  // the code checks of each unit, by its id
+  checks: Record<string, CodeCheckResult[]>;
+  // for each entry whose heading no longer matches its fact, what differs
+  headingChecks: Record<string, CodeCheckResult[]>;
+  suggestions: SuggestionResponse[];
+};
