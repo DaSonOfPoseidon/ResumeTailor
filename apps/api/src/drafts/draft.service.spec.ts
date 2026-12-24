@@ -275,15 +275,19 @@ describe('create', () => {
 
   it('keeps the newest entries of a section that has too many', async () => {
     const works = await container('job');
-    for (let year = 1970; year <= 2000; year += 1) {
-      await approve(job(`Title ${year}`, 'Example Works', `${year}`, `${year}`), works);
+    for (let year = 1971; year <= 2000; year += 1) {
+      await approve(job(`Title ${year}`, 'Northwind Labs', `${year}`, `${year}`), works);
     }
+    // the older title at this employer is older than all of them, so it is the one left out
+    const other = await container('job');
+    await approve(job('Title 1970', 'Example Works', '1970', '1970'), other);
+    await approve(job('Title 2001', 'Example Works', '2001', '2001'), other);
 
     const draft = await drafts.create(await newApplication());
 
     const held = section(draft, 'Work experience').entries.map((e) => e.title);
     expect(held).toHaveLength(30);
-    expect([held[0], held.at(-1)]).toEqual(['Title 2000', 'Title 1971']);
+    expect([held[0], held[1], held.at(-1)]).toEqual(['Title 2001', 'Title 2000', 'Title 1972']);
   });
 
   it('is refused for an unknown application, without contact details and a second time', async () => {

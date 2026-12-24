@@ -67,13 +67,15 @@ function entriesOf(facts: ApprovedFact[], kind: (typeof HEADED)[number][1]): Res
       ...entryHeading(payload)!,
       units: [],
     }))
-    .sort(newestFirst);
+    .sort(newestFirst)
+    // cut before the grouping, which would put an old title ahead of a newer job elsewhere
+    .slice(0, MAX_SECTION_ENTRIES);
   const employers = new Map<string, ResumeEntry[]>();
   for (const entry of sorted) {
     const employer = entry.org?.toLowerCase() ?? entry.id;
     employers.set(employer, [...(employers.get(employer) ?? []), entry]);
   }
-  return [...employers.values()].flat().slice(0, MAX_SECTION_ENTRIES);
+  return [...employers.values()].flat();
 }
 
 function newDocument(header: ConfirmedContact, facts: ApprovedFact[]): ResumeDocument {
