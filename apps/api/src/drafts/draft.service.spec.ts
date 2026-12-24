@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { inspect } from 'node:util';
 import {
   BadRequestException,
   ConflictException,
@@ -848,5 +849,99 @@ describe('refreshHeadings', () => {
     await expect(refresh(draft)).rejects.toThrow(ConflictException);
     expect((await read(draft)).document.header).toEqual(contact);
     await expect(drafts.refreshHeadings(randomUUID(), 1)).rejects.toThrow(NotFoundException);
+  });
+});
+
+describe('leaving an entry out', () => {
+  const titles = (draft: DraftResponse) =>
+    section(draft, 'Work experience').entries.map((e) => e.title);
+  async function twoJobs() {
+    const made = await withUnits('Wrote a tool');
+    const other = await approve(
+      job('Intern', 'Northwind Labs', '2015', '2015'),
+      await container('job'),
+    );
+    const draft = await drafts.refreshHeadings(made.draft.id, made.draft.revision);
+    return { ...made, draft, other };
+  }
+
+  it('drops the entry with its text, and keeps it out when the headings are written again', async () => {
+    const { draft, done, entryId, ids } = await twoJobs();
+    await validate(draft, unitOf(draft, ids[0]!));
+    await drafts.updateUnit(draft.id, ids[0]!, 1, content('Typed by me', done.revisionId));
+    await drafts.applyAiUnit(draft.id, ids[0]!, 1, content('From a model', done.revisionId));
+    const before = await read(draft);
+    await validate(before, unitOf(before, ids[0]!));
+
+    const next = await drafts.removeEntry(before.id, entryId, before.revision);
+
+    expect(titles(next)).toEqual(['Intern']);
+    expect(next.revision).toBe(before.revision + 1);
+    expect(units(next)).toEqual([]);
+    expect(next.suggestions).toEqual([]);
+    expect(await validations(next)).toEqual([]);
+    const refreshed = await drafts.refreshHeadings(next.id, next.revision);
+    expect(refreshed).toEqual(next);
+  });
+
+  it('is undone without the text, and the entry is then headed by the record again', async () => {
+    const { draft, entryId } = await twoJobs();
+    const without = await drafts.removeEntry(draft.id, entryId, draft.revision);
+
+    const next = await drafts.restoreEntry(without.id, entryId, without.revision);
+
+    expect(titles(next)).toEqual(['Engineer', 'Intern']);
+    expect(units(next)).toEqual([]);
+    expect(next.document.removedEntries).toEqual([]);
+    expect(next.headingChecks).toEqual({});
+  });
+
+  it('is refused at another revision, for skills and for what is not there', async () => {
+    const { draft, entryId } = await twoJobs();
+    const skills = section(draft, 'Skills').entries[0]!.id;
+
+    await expect(drafts.removeEntry(draft.id, entryId, 1)).rejects.toThrow(ConflictException);
+    await expect(drafts.removeEntry(draft.id, skills, draft.revision)).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(drafts.removeEntry(draft.id, randomUUID(), draft.revision)).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(drafts.restoreEntry(draft.id, entryId, draft.revision)).rejects.toThrow(
+      NotFoundException,
+    );
+    const without = await drafts.removeEntry(draft.id, entryId, draft.revision);
+    await expect(drafts.restoreEntry(without.id, entryId, draft.revision)).rejects.toThrow(
+      ConflictException,
+    );
+  });
+});
+
+describe('a write that the database refuses', () => {
+  it('names no text of the document', async () => {
+    const { draft, done, ids } = await withUnits('Wrote a tool');
+    await admin.query(
+      'ALTER TABLE document_draft ADD CONSTRAINT refuse_all CHECK (false) NOT VALID',
+    );
+    try {
+      const failure = await drafts
+        .updateUnit(draft.id, ids[0]!, 1, content('A private line', done.revisionId))
+        .then(
+          () => undefined,
+          (error: unknown) => error as Error,
+        );
+      const made = await drafts.create(await newApplication()).then(
+        () => undefined,
+        (error: unknown) => error as Error,
+      );
+
+      for (const error of [failure, made]) {
+        expect(error?.message).toContain('refuse_all');
+        // what Nest would log
+        expect(inspect(error, { depth: 10 })).not.toMatch(/private line|Alex Example/);
+      }
+    } finally {
+      await admin.query('ALTER TABLE document_draft DROP CONSTRAINT refuse_all');
+    }
   });
 });

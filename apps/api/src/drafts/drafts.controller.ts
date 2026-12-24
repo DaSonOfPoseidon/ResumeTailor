@@ -47,6 +47,28 @@ export class DraftsController {
     return this.drafts.updateUnit(id, unitId, expectedRevision, content);
   }
 
+  @Post('drafts/:id/entries/:entryId/remove')
+  @HttpCode(200)
+  removeEntry(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('entryId', ParseUUIDPipe) entryId: string,
+    @Body() body: unknown,
+  ): Promise<DraftResponse> {
+    const { expectedRevision } = parseBody(DraftRevisionRequest, body);
+    return this.drafts.removeEntry(id, entryId, expectedRevision);
+  }
+
+  @Post('drafts/:id/entries/:entryId/restore')
+  @HttpCode(200)
+  restoreEntry(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('entryId', ParseUUIDPipe) entryId: string,
+    @Body() body: unknown,
+  ): Promise<DraftResponse> {
+    const { expectedRevision } = parseBody(DraftRevisionRequest, body);
+    return this.drafts.restoreEntry(id, entryId, expectedRevision);
+  }
+
   @Post('drafts/:id/entries/:entryId/units')
   add(
     @Param('id', ParseUUIDPipe) id: string,

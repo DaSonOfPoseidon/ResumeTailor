@@ -10,6 +10,11 @@ export const MAX_SECTION_ENTRIES = 30;
 export const UnitKind = z.enum(['bullet', 'summary', 'skill_item']);
 export type UnitKind = z.infer<typeof UnitKind>;
 
+// How the text of a unit was written by tailoring: by the model, as the user's own line that a fact holds
+// word for word, or as that line because what the model wrote did not pass the checks
+export const UnitOrigin = z.enum(['worded', 'quoted', 'fallback']);
+export type UnitOrigin = z.infer<typeof UnitOrigin>;
+
 // One piece of text of a resume, and the fact revisions that it rests on
 export const Unit = z.object({
   id: z.uuid(),
@@ -21,6 +26,8 @@ export const Unit = z.object({
   kind: UnitKind,
   text: line(1000),
   supportingFactRevisionIds: list(z.uuid(), MAX_UNIT_FACTS),
+  // only while the text is as tailoring wrote it: any edit takes it away
+  origin: UnitOrigin.optional(),
 });
 export type Unit = z.infer<typeof Unit>;
 
@@ -57,6 +64,8 @@ export const ResumeDocument = z
     header: ConfirmedContact,
     sections: list(ResumeSection, 12),
     pageTarget: z.union([z.literal(1), z.literal(2)]),
+    // the jobs, projects and schools that the user left out, by the ids of their entries
+    removedEntries: list(z.uuid(), 1000).optional(),
   })
   .refine(uniqueIds, { message: 'two parts of the document have the same id' });
 export type ResumeDocument = z.infer<typeof ResumeDocument>;

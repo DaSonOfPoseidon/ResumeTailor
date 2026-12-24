@@ -113,6 +113,8 @@ describe('drafts', () => {
     await post(`/api/drafts/${id}/refresh-headings`).expect(400);
     await post(`/api/draft-suggestions/${id}/accept`).expect(400);
     await post(`/api/draft-suggestions/1/discard`).expect(400);
+    await post(`/api/drafts/${id}/entries/${id}/remove`).expect(400);
+    await post(`/api/drafts/${id}/entries/1/restore`, { expectedRevision: 1 }).expect(400);
   });
 
   it('are made, edited and read', async () => {
@@ -188,5 +190,15 @@ describe('drafts', () => {
     );
     expect(units(draft)[0]).toMatchObject({ text: 'Wrote less Go', revision: 3 });
     expect(draft.suggestions).toEqual([]);
+
+    const entry = `${base}/entries/${entryId}`;
+    draft = draftOf(
+      await post(`${entry}/remove`, { expectedRevision: draft.revision }).expect(200),
+    );
+    expect(draft.document.removedEntries).toEqual([entryId]);
+    draft = draftOf(
+      await post(`${entry}/restore`, { expectedRevision: draft.revision }).expect(200),
+    );
+    expect(draft.document.removedEntries).toEqual([]);
   });
 });
