@@ -3,8 +3,6 @@
 A self-hosted web app that tailors a resume to a job posting without making anything up. Every claim in a finished
 document has to trace back to a fact you approved.
 
-**Status: in development.** It isn't usable yet.
-
 ## How it works
 
 1. Import a resume. The app turns it into separate facts, and you approve, edit or reject each one.
@@ -16,13 +14,20 @@ It can use local or paid AI models. It never switches from a local model to an e
 
 ## Deploy
 
-You need Docker Engine 25 or later with Compose 2.24 or later, and a Cloudflare tunnel whose manager reads the
-`cloudflare-tunnel.*` labels. Use the app through Cloudflare Access: every API request that reads or changes data needs a
-valid Access token, which the app checks itself. On the local network, only the empty pages and the health status are
-served; everything else gets a 403.
+You need an x86-64 Linux server with `git`, Docker Engine 25 or later with Compose 2.24 or later, and a Cloudflare tunnel
+whose manager reads the `cloudflare-tunnel.*` labels. Use the app through Cloudflare Access: every API request that reads or
+changes data needs a valid Access token, which the app checks itself. The app is also on port 3020 of the server, but
+there only the empty pages and the health status are served; everything else gets a 403.
 
-1. **Settings.** Copy `.env.example` to `.env`, run `chmod 600 .env` and fill in the "Docker Compose only" and "both" parts.
-   Give each database role its own `openssl rand -hex 24`. Set `CF_ACCESS_AUD=pending` for now.
+Clone this repository on the server and run every command below in its folder.
+
+1. **Settings.** Copy `.env.example` to `.env`, run `chmod 600 .env` and fill in the "Docker Compose only" and "both" parts:
+   - each password gets its own `openssl rand -hex 24`;
+   - `APP_ORIGIN` is the address you will open the app at, exactly, such as `https://resumetailor.example.com` (the tunnel
+     uses the `resumetailor` subdomain). A change that comes from any other address is refused;
+   - `CF_ACCESS_TEAM_DOMAIN` is the host name alone, such as `yourteam.cloudflareaccess.com`;
+   - `ALLOWED_EMAILS` are the addresses that may use the app, separated by commas;
+   - `CF_ACCESS_AUD=pending` for now. The provider keys can stay empty until you use a paid model.
 2. **Database.** The first start creates the roles and the database.
    ```bash
    docker compose build
@@ -34,11 +39,15 @@ served; everything else gets a 403.
      docker compose run --rm -e MIGRATE_DATABASE_URL web node apps/api/dist/db/migrate.js
    ```
 4. **Start.** `docker compose up -d --wait web`. The tunnel manager creates the Access application now. Put its audience tag in
-   `CF_ACCESS_AUD` and run `docker compose up -d --wait web` again. Until then every API request for data gets a 403.
+   `CF_ACCESS_AUD` and run `docker compose up -d --wait web` again. Until then every API request for data gets a 403. Check
+   in Cloudflare that the application's policy lets your addresses sign in.
 
 5. **Backups** (optional at first). Until they run, the only copy of your data is on this server and `/api/health` answers 503,
-   so monitor `/api/health/live`. To switch them on, follow `ops/backup/backup.env.example`. **Save the backup key in your
-   password manager:** without it no backup can be read. [ops/backup/RESTORE.md](ops/backup/RESTORE.md) says how to get the data back.
+   so monitor `/api/health/live`. They need systemd, `age`, `rclone`, `jq`, `node` and `flock` on the server, and a place on
+   another machine for the copies: there is no backup to this server alone. To switch them on, follow
+   `ops/backup/backup.env.example`, and set its `COMPOSE_FILE` to the `docker-compose.yml` of your own folder. **Save the
+   backup key in your password manager:** without it no backup can be read. [ops/backup/RESTORE.md](ops/backup/RESTORE.md)
+   says how to get the data back.
 
 **To update:** pull, then repeat steps 2 to 4 (`docker compose build`, migrate, `up`). With backups on, also run
 `sudo ops/backup/install.sh` again, because the timers run a copy of the scripts. With the local models (below), also run
@@ -89,6 +98,23 @@ cloud models are switched off. `web` doesn't wait for it, so skip this part if y
 it after 5 idle minutes) and about 18 GB of disk: 5 GB for the image and 13 GB for the two models. The 8 GB was tried
 with contexts up to 12,288 tokens. A larger context takes more memory: if the container is killed, raise `mem_limit` and
 `memswap_limit` of `ollama`.
+
+## First use
+
+Open the app at its address. It needs models before it can import a resume or read a posting.
+
+1. **Models.** Add a provider on the Providers page (a paid one needs its key on the server, see **Provider keys** above,
+   and the variable's name in the form), then its models on the Models page. **Test connection** there checks one. A model with a price also needs a
+   **Max cost per call** and a **Monthly budget**, or no call is made. On the Tasks page choose a model for each task:
+   `import_resume`, `posting_analysis`, `fit_assessment`, `tailor_entry` and `truth_check`. For the app's own Ollama,
+   follow [Local models](#local-models) instead.
+2. **Import your resume** on the Import page: a PDF or Word document (`.docx`) of up to 10 MB. A scan holds no text and is
+   refused. Check the contact details that it shows: they head your resumes, and they are taken out of the text before a
+   model outside your network sees it.
+3. **Approve the facts** on Your record. Nothing is used until you approve it. Correct what was read wrongly, and add what
+   your old resume leaves out.
+4. **Add a posting** on the Applications page. Answer its questions about what your record doesn't show, then **Tailor a
+   resume**, approve each line, and **Finalize** to download the PDF.
 
 ## Development
 
