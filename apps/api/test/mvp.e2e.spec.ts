@@ -400,10 +400,21 @@ it('goes on after its worker is killed while tailoring, and asks before a failin
     [1, 'external', 'succeeded'],
   ]);
 
-  // one draft, and the dead worker changes nothing when its model does answer at last
+  // one draft, and the dead worker changes nothing when its model does answer at last: neither the record
+  // of the calls nor what the steps saved
+  const steps = async () =>
+    (
+      await pg.pool.query(
+        `SELECT idx, status, attempt, output, finished_at FROM job_step
+         WHERE workflow_run_id = $1 ORDER BY idx`,
+        [runId],
+      )
+    ).rows;
+  const saved = await steps();
   release();
   await dead.close();
   expect(await written()).toEqual(rows);
+  expect(await steps()).toEqual(saved);
   const drafts = await pg.pool.query('SELECT id FROM document_draft WHERE application_id = $1', [
     applicationId,
   ]);

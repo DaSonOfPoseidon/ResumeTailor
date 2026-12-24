@@ -103,8 +103,8 @@ with contexts up to 12,288 tokens. A larger context takes more memory: if the co
 
 Open the app at its address. It needs models before it can import a resume or read a posting.
 
-1. **Models.** Add a provider on the Providers page (a paid one needs its key in `.env`, and the variable's name in the
-   form), then its models on the Models page. **Test connection** there checks one. A model with a price also needs a
+1. **Models.** Add a provider on the Providers page (a paid one needs its key on the server, see **Provider keys** above,
+   and the variable's name in the form), then its models on the Models page. **Test connection** there checks one. A model with a price also needs a
    **Max cost per call** and a **Monthly budget**, or no call is made. On the Tasks page choose a model for each task:
    `import_resume`, `posting_analysis`, `fit_assessment`, `tailor_entry` and `truth_check`. For the app's own Ollama,
    follow [Local models](#local-models) instead.
