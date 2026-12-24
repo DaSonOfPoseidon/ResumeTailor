@@ -361,8 +361,8 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   - The model returns no groups. It gives a required and a preferred list of single requirements, and the
     duties apart from them, which are thrown away. Code makes one `any_of` group of the items of a list that
     share a quote of the posting that has all their terms, each parted from the next by nothing but commas,
-    spaces, "or" and "and/or", with at least one of the two words. Every other item is a group
-    of its own, so an alternative with more words, such as "BS in CS or 4 years' experience", comes out as two
+    spaces, "or" and "and/or". One of the two words parts the last two terms, and after it no comma stands
+    alone, so "Java or Kotlin, Python or Go" is not read as one choice. Every other item is a group of its own, so an alternative with more words, such as "BS in CS or 4 years' experience", comes out as two
     requirements. A "/" is not read as "or": in "Java/Kotlin or Scala" all three are asked for, on purpose, which
     errs on the strict side. An item of a choice that another quote of the posting asks for apart from it is also
     a group of its own.
@@ -381,7 +381,7 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   - A model doesn't know today's date, so an education with dates is shown to it, here and to the truth check,
     without them: as a completed degree, or as one that is not finished yet, with the date it is expected.
   - Code checks the dates of the evidence. A fact that has not started yet (a certification not issued, a period
-    that begins later) is no evidence, nor is a certification that may have expired (a year alone counts as its
+    that begins later; the single date of an education is its graduation, not its start) is no evidence, nor is a certification that may have expired (a year alone counts as its
     January). What only a degree still being earned shows is `partial` at most.
   - `not_met_confirmed` is set **only** by the user's gap answer or a contradiction code can see (for
     example, the recorded degree level is lower). The AI can never label something a confirmed deficiency.

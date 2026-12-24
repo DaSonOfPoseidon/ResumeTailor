@@ -207,6 +207,7 @@ describe('readAnalysis', () => {
     ['TypeScript,  Python or\nC#', ['TypeScript', 'Python', 'C#']],
     ['C# or C', ['C', 'C#']],
     ['Java and/or C#', ['Java', 'C#']],
+    ['Java or Kotlin, or Scala', ['Java', 'Kotlin', 'Scala']],
     ['Embedded devices or networking', ['Embedded devices', 'networking']],
   ])('makes one choice of the terms that "%s" offers', (quote, terms) => {
     const analysis = read(
@@ -226,6 +227,11 @@ describe('readAnalysis', () => {
     ['Java or C# and Go', ['Java', 'C#', 'Go']],
     ['Java or similar, such as C#', ['Java', 'C#']],
     ['Java for C#', ['Java', 'C#']],
+    // two choices side by side are not one, which would let one side meet both
+    ['Java or Kotlin, Python or Go', ['Java', 'Kotlin', 'Python', 'Go']],
+    ['Java, Kotlin or Scala, SQL or Rust', ['Java', 'Kotlin', 'Scala', 'SQL', 'Rust']],
+    // the last two are parted by "or", or the comma after it starts something else
+    ['Java or Kotlin, SQL', ['Java', 'Kotlin', 'SQL']],
     // a slash is none of them, so this is meant to err on the strict side
     ['Java/Kotlin or Scala', ['Java', 'Kotlin', 'Scala']],
     // a term that the quote doesn't say, and one that has no place of its own
