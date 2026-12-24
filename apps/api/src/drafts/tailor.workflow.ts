@@ -5,7 +5,8 @@ import {
   NotFoundException,
   type OnModuleInit,
 } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import type { DraftStatusResponse } from '@resumetailor/shared';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
 import { documentDraft } from '../db/schema/documents.js';
 import { profile, skill } from '../db/schema/facts.js';
@@ -18,7 +19,7 @@ import { WorkflowService } from '../jobs/workflow.service.js';
 import { LlmService } from '../llm/llm.module.js';
 import { hasAnswer } from '../llm/run-task.js';
 import { tailorEntryTask } from '../llm/tasks/tailor-entry.js';
-import { startVerify } from '../truth/verify-run.js';
+import { startVerify, VERIFY_WORKFLOW } from '../truth/verify-run.js';
 import { DraftService } from './draft.service.js';
 import { type EntryReply, tailoredText, tailorEntries, tailorInput } from './tailor.js';
 
@@ -50,6 +51,32 @@ export class TailorService implements OnModuleInit {
         onDone: (tx, _, ctx) => this.save(tx, ctx),
       },
     ]);
+  }
+
+  async status(applicationId: string): Promise<DraftStatusResponse> {
+    const [row] = await this.db
+      .select({ draftId: documentDraft.id })
+      .from(application)
+      .leftJoin(documentDraft, eq(documentDraft.applicationId, application.id))
+      .where(eq(application.id, applicationId));
+    if (!row) {
+      throw new NotFoundException(`No application ${applicationId}`);
+    }
+    return {
+      draftId: row.draftId,
+      tailor: await this.newestRun(WORKFLOW, applicationId),
+      verify: row.draftId ? await this.newestRun(VERIFY_WORKFLOW, row.draftId) : null,
+    };
+  }
+
+  private async newestRun(kind: string, subjectId: string): Promise<DraftStatusResponse['tailor']> {
+    const [run] = await this.db
+      .select({ id: workflowRun.id, status: workflowRun.status })
+      .from(workflowRun)
+      .where(and(eq(workflowRun.kind, kind), eq(workflowRun.subjectId, subjectId)))
+      .orderBy(desc(workflowRun.createdAt))
+      .limit(1);
+    return run ?? null;
   }
 
   async start(applicationId: string): Promise<string> {

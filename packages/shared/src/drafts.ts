@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ResumeDocument, Unit, UnitKind } from './documents.js';
 import type { CodeCheckResult, UnitTruth } from './truth.js';
+import type { RunResponse } from './uploads.js';
 
 // What a unit says, and the fact revisions that it rests on: from the user or from a model
 export const UnitContent = Unit.pick({ text: true, supportingFactRevisionIds: true });
@@ -53,6 +54,14 @@ export const ClearFlagRequest = z.object({
   metricId: z.uuid().nullable().default(null),
 });
 export type ClearFlagRequest = z.input<typeof ClearFlagRequest>;
+
+// The draft of an application, if it has one, with the newest run that wrote it and the newest that checked it,
+// so that a page finds them again after it was left
+export type DraftStatusResponse = {
+  draftId: string | null;
+  tailor: Pick<RunResponse, 'id' | 'status'> | null;
+  verify: Pick<RunResponse, 'id' | 'status'> | null;
+};
 
 // The pages of a draft as they would be printed, one SVG each, of the document at `revision`, so that a page can
 // drop an answer that is older than what it shows. An SVG goes into an <img> through a blob URL, never into the

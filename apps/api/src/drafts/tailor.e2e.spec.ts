@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import type {
   DraftResponse,
+  DraftStatusResponse,
   FactPayload,
   PostingAnalysis,
   RunResponse,
@@ -314,6 +315,38 @@ describe('tailoring', () => {
     await tailored(applicationId);
 
     expect(await checks()).toEqual([{ status: 'awaiting_user' }]);
+  });
+
+  it('tells a page which draft there is and which runs wrote and checked it last', async () => {
+    await record();
+    goodReplies();
+    const applicationId = await newApplication();
+    const status = async () =>
+      (await get(`applications/${applicationId}/draft-status`).expect(200))
+        .body as DraftStatusResponse;
+
+    expect(await status()).toEqual({ draftId: null, tailor: null, verify: null });
+
+    const { runId } = (await send(`applications/${applicationId}/tailor`).expect(201))
+      .body as RunStartedResponse;
+    expect((await status()).tailor?.id).toBe(runId);
+    await reaches(runId, 'succeeded');
+    const draft = await draftOf(applicationId);
+    // it has no model to ask here, which fails the check
+    await vi.waitFor(async () => expect((await status()).verify?.status).toBe('failed'), {
+      timeout: 20_000,
+      interval: 100,
+    });
+    const first = await status();
+    expect(first).toMatchObject({ draftId: draft.id, tailor: { id: runId, status: 'succeeded' } });
+
+    // the newest of each, not the first
+    const again = (await send(`drafts/${draft.id}/verify`).expect(200)).body as { runId: string };
+    expect((await status()).verify?.id).toBe(again.runId);
+    expect(again.runId).not.toBe(first.verify?.id);
+
+    await get(`applications/${randomUUID()}/draft-status`).expect(404);
+    await request(srv).get(`/api/applications/${applicationId}/draft-status`).expect(403);
   });
 
   it('writes nothing unsupported, whatever the posting asks of the model', async () => {
