@@ -13,6 +13,8 @@ export type StepContext = {
   previous: Record<string, unknown>;
   // the external model revisions the user approved for this step
   approvedExternalRevisionIds: string[];
+  // what the step last had an AwaitingUserError keep; null before it kept anything
+  kept?: unknown;
   db: Db;
 };
 

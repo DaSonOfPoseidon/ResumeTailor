@@ -251,6 +251,9 @@ new class.
   organisation "Developer Tools" also showed the title "Developer" that had been left out. Give each thing a place that
   no other has taken, and test with one that holds another. Found by Codex on PR #83
   (`apps/api/src/render/extraction-check.ts`).
+- **Sent after a preview that didn't show it.** The user approved an external model on a preview of the data as it was,
+  and the step read the data again, so text added or edited since went out unseen. Keep what a preview showed, and ask
+  again before anything else is sent. Found by the gate on the truth checks (`apps/api/src/truth/truth.service.ts`).
 - **A guard sized to the examples in hand.** A model said a result in its own words and added its label too, and the
   check looked for 4 words written twice, as in the two lines that had been seen, so "served 40 teams" twice passed, and
   so did "reduced costs, reducing costs by 40%". Compare with the thing that must not be said again, not with a length,

@@ -1,9 +1,15 @@
-import { CodeCheckResult, ResumeDocument, Unit } from '@resumetailor/shared';
+import {
+  ClearingEvidence,
+  CodeCheckResult,
+  ResumeDocument,
+  Unit,
+  ValidatorVersions,
+  VerifierResult,
+} from '@resumetailor/shared';
 import {
   foreignKey,
   index,
   integer,
-  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -64,8 +70,7 @@ export const draftSuggestion = pgTable(
   (table) => [index('draft_suggestion_draft_idx').on(table.draftId)],
 );
 
-// What was checked and approved of one revision of a unit. Every edit of the unit deletes its rows. Nothing
-// writes them yet.
+// What was checked and approved of one revision of a unit. Every edit of the unit deletes its rows.
 export const unitValidation = pgTable(
   'unit_validation',
   {
@@ -75,10 +80,9 @@ export const unitValidation = pgTable(
     unitId: uuid('unit_id').notNull(),
     unitRevision: integer('unit_revision').notNull(),
     codeResults: zjsonb('code_results', z.array(CodeCheckResult)).notNull(),
-    // without a shape until something writes them
-    verifierClaims: jsonb('verifier_claims'),
-    clearingEvidence: jsonb('clearing_evidence'),
-    validatorVersions: jsonb('validator_versions').notNull(),
+    verifierClaims: zjsonb('verifier_claims', VerifierResult),
+    clearingEvidence: zjsonb('clearing_evidence', ClearingEvidence),
+    validatorVersions: zjsonb('validator_versions', ValidatorVersions).notNull(),
     approvedAt: timestamp('approved_at', { withTimezone: true }),
   },
   (table) => [primaryKey({ columns: [table.draftId, table.unitId, table.unitRevision] })],

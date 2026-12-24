@@ -9,6 +9,7 @@ import { connectionTestTask } from './tasks/connection-test.js';
 import { fitAssessmentTask } from './tasks/fit-assessment.js';
 import { importResumeTask } from './tasks/import-resume.js';
 import { postingAnalysisTask } from './tasks/posting-analysis.js';
+import { truthCheckTask } from './tasks/truth-check.js';
 import { tailorEntryTask } from './tasks/tailor-entry.js';
 
 // Every task the app can run. Each one is recorded in prompt_version when the app starts.
@@ -17,6 +18,7 @@ export const TASKS: readonly TaskDef<never>[] = [
   importResumeTask,
   postingAnalysisTask,
   fitAssessmentTask,
+  truthCheckTask,
   tailorEntryTask,
 ];
 

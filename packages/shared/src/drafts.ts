@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ResumeDocument, Unit, UnitKind } from './documents.js';
-import type { CodeCheckResult } from './truth.js';
+import type { CodeCheckResult, UnitTruth } from './truth.js';
 
 // What a unit says, and the fact revisions that it rests on: from the user or from a model
 export const UnitContent = Unit.pick({ text: true, supportingFactRevisionIds: true });
@@ -40,6 +40,20 @@ export type PageTargetRequest = z.infer<typeof PageTargetRequest>;
 export const AcceptSuggestionRequest = z.object(expected);
 export type AcceptSuggestionRequest = z.infer<typeof AcceptSuggestionRequest>;
 
+export const ApproveUnitRequest = z.object(expected);
+export type ApproveUnitRequest = z.infer<typeof ApproveUnitRequest>;
+
+// A flag is cleared only by pointing at a fact, and at the result of it where there is one
+export const ClearFlagRequest = z.object({
+  ...expected,
+  claim: z.int().nonnegative(),
+  // the words of that claim, as the user saw them
+  claimText: z.string(),
+  factRevisionId: z.uuid(),
+  metricId: z.uuid().nullable().default(null),
+});
+export type ClearFlagRequest = z.input<typeof ClearFlagRequest>;
+
 // The pages of a draft as they would be printed, one SVG each, of the document at `revision`, so that a page can
 // drop an answer that is older than what it shows. An SVG goes into an <img> through a blob URL, never into the
 // markup of a page.
@@ -66,6 +80,8 @@ export type DraftResponse = {
   document: ResumeDocument;
   // the code checks of each unit, by its id
   checks: Record<string, CodeCheckResult[]>;
+  // what the second model and the user found of each unit, and what still stops its approval, by its id
+  truth: Record<string, UnitTruth>;
   // for each entry whose heading no longer matches its fact, what differs
   headingChecks: Record<string, CodeCheckResult[]>;
   suggestions: SuggestionResponse[];

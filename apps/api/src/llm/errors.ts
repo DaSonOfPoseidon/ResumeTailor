@@ -9,9 +9,13 @@ import {
 import { ZodError } from 'zod';
 
 // Thrown by a step when it needs the user (budget, context, fallback approval): the workflow parks
-// the run as awaiting_user and pg-boss does not retry the job.
+// the run as awaiting_user and pg-boss does not retry the job. `keep` is saved with the parked step and
+// given back to it as `kept` when it runs again.
 export class AwaitingUserError extends Error {
-  constructor(readonly reason: AwaitingUserReason) {
+  constructor(
+    readonly reason: AwaitingUserReason,
+    readonly keep?: unknown,
+  ) {
     super(`Awaiting user: ${reason.kind}`);
     this.name = 'AwaitingUserError';
   }

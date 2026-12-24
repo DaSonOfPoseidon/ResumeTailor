@@ -22,11 +22,11 @@ import { and, asc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
 import { withoutValues } from '../db/errors.js';
 import { documentDraft, draftSuggestion, unitValidation } from '../db/schema/documents.js';
-import { factRevision, profile, skill } from '../db/schema/facts.js';
+import { factRevision, profile } from '../db/schema/facts.js';
 import { application } from '../db/schema/postings.js';
 import { FactService } from '../facts/facts.service.js';
 import { DB } from '../jobs/jobs.module.js';
-import { checkEntry, checkPlacement, checkUnit } from '../truth/code-checks.js';
+import { readAssessment, writerAmongCheckers } from '../truth/assess.js';
 import { entriesIn, HEADED, headed, holding, newDocument } from './entries.js';
 import type { NewUnit } from './tailor.js';
 
@@ -96,12 +96,12 @@ export class DraftService {
   // The draft of an application with the text that was written for it, by entry id. It is made if there is
   // none. In one that there is, the headings are written again, the text that is still as it was written is
   // replaced, and what the user wrote or changed stays, with the new text beside it as a suggestion. All of it
-  // is part of `tx`.
+  // is part of `tx`, which holds the draft locked from then on. Returns the draft's id.
   async tailor(
     tx: Tx,
     applicationId: string,
     write: (document: ResumeDocument) => ReadonlyMap<string, readonly NewUnit[]>,
-  ): Promise<void> {
+  ): Promise<string> {
     const made = await this.insert(tx, applicationId);
     const [draft] = await tx
       .select()
@@ -133,6 +133,7 @@ export class DraftService {
         .set({ document, revision: made ? 1 : next(draft!.revision), updatedAt: sql`now()` })
         .where(eq(documentDraft.id, draftId));
     }
+    return draftId;
   }
 
   // Adds new lines to an entry that holds only the user's own texts. A line of a fact that such a text
@@ -454,8 +455,8 @@ export class DraftService {
   }
 
   // Runs `apply` with the draft locked, so changes of one draft come one after another. What it changed in
-  // the document is saved, and counted by the draft's revision.
-  private change<T>(draftId: string, apply: (tx: Tx, draft: Draft) => T | Promise<T>): Promise<T> {
+  // the document is saved, and counted by the draft's revision. Approvals are written under this lock too.
+  change<T>(draftId: string, apply: (tx: Tx, draft: Draft) => T | Promise<T>): Promise<T> {
     return withoutValues(
       this.db.transaction(async (tx) => {
         const [draft] = await tx
@@ -559,36 +560,36 @@ export class DraftService {
         if (!draft) {
           throw new NotFoundException('There is no such draft');
         }
-        const facts = await this.facts.approvedFacts(tx);
-        const now = new Date();
-        const heads = holding(facts, now);
-        const skills = await tx.select().from(skill);
         const suggestions = await tx
           .select()
           .from(draftSuggestion)
           .where(and(eq(draftSuggestion.draftId, draft.id), eq(draftSuggestion.status, 'open')))
           .orderBy(asc(draftSuggestion.createdAt), asc(draftSuggestion.id));
-        const entries = entriesIn(draft.document);
+        const { entries, rows } = await readAssessment(tx, this.facts, draft);
+        const sameAsWriter = await writerAmongCheckers(tx, rows);
+        const units = entries.flatMap((entry) => entry.units);
         return {
           id: draft.id,
           applicationId: draft.applicationId,
           revision: draft.revision,
           document: draft.document,
-          checks: Object.fromEntries(
-            entries.flatMap((entry) =>
-              entry.units.map((unit) => [
-                unit.id,
-                [...checkUnit(unit, facts, skills, now), ...checkPlacement(unit, entry, facts)],
-              ]),
-            ),
+          checks: Object.fromEntries(units.map(({ unit, checks }) => [unit.id, checks])),
+          truth: Object.fromEntries(
+            units.map(({ unit, row, claims, problems, approvedAt }) => [
+              unit.id,
+              {
+                claims,
+                problems,
+                approvedAt: approvedAt?.toISOString() ?? null,
+                sameModelAsWriter:
+                  claims !== null && sameAsWriter.has(row!.validatorVersions.modelConfigRevisionId),
+              },
+            ]),
           ),
           headingChecks: Object.fromEntries(
-            entries.flatMap((entry) => {
-              // against its own fact: another title of the same job doesn't make it right
-              const own = heads.filter(({ factId }) => factId === entry.id);
-              const results = checkEntry(entry, own);
-              return results.length > 0 ? [[entry.id, results]] : [];
-            }),
+            entries.flatMap(({ entry, heading }) =>
+              heading.length > 0 ? [[entry.id, heading]] : [],
+            ),
           ),
           suggestions: suggestions.map((row) => ({
             id: row.id,
