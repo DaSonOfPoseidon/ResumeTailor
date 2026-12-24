@@ -5,7 +5,13 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import type { DraftResponse, FactPayload, RunResponse, Unit } from '@resumetailor/shared';
+import type {
+  ContactInfo,
+  DraftResponse,
+  FactPayload,
+  RunResponse,
+  Unit,
+} from '@resumetailor/shared';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { eq } from 'drizzle-orm';
@@ -48,13 +54,21 @@ let registry: WorkflowRegistry;
 let checkerModel: string;
 
 type Said = { text: string; status: string; facts: string[]; explanation: string };
-type Asked = { line: string; refs: string[]; prompt: string; provider: string };
+type Asked = {
+  line: string;
+  refs: string[];
+  prompt: string;
+  provider: string;
+  providerId: string;
+};
 // every call of the checker
 let asked: Asked[];
 // what the checker says of a line; by default that all of it stands in every fact given
 let answer: (asked: Asked) => Said[] | Promise<Said[]>;
 // the local model is down
 let localDown: boolean;
+// and these providers are too
+let downProviders: Set<string>;
 
 const supported = ({ line, refs }: Asked): Said[] => [
   { text: line, status: 'supported', facts: refs, explanation: 'The facts say so.' },
@@ -63,10 +77,10 @@ const said = (status: string, refs?: string[]) => (call: Asked) => [
   { text: call.line, status, facts: refs ?? call.refs, explanation: 'Because.' },
 ];
 
-const modelFor = (locality: string) =>
+const modelFor = ({ id, locality }: { id: string; locality: string }) =>
   new MockLanguageModelV4({
     doGenerate: async ({ prompt }) => {
-      if (locality === 'local' && localDown) {
+      if ((locality === 'local' && localDown) || downProviders.has(id)) {
         throw new APICallError({
           message: 'down',
           url: 'http://localhost',
@@ -82,6 +96,7 @@ const modelFor = (locality: string) =>
         refs: facts.split('\n').map((row) => (JSON.parse(row) as { ref: string }).ref),
         prompt: JSON.stringify(prompt),
         provider: locality,
+        providerId: id,
       };
       asked.push(call);
       return textReply(JSON.stringify({ claims: await answer(call) }));
@@ -101,12 +116,7 @@ beforeAll(async () => {
     configure: (builder) =>
       builder.overrideProvider(LlmService).useValue({
         run: (task: never, input: never, opts: never) =>
-          runTask(
-            { db: pg.db, env, createModel: (provider) => modelFor(provider.locality) },
-            task,
-            input,
-            opts,
-          ),
+          runTask({ db: pg.db, env, createModel: modelFor }, task, input, opts),
       }),
   });
   srv = app.getHttpServer();
@@ -136,6 +146,7 @@ beforeEach(async () => {
   asked = [];
   answer = supported;
   localDown = false;
+  downProviders = new Set();
   checkerModel = (await seedModel(pg.db, 'truth_check')).configId;
   await pg.pool.query('DELETE FROM ai_call_cache');
   await pg.pool.query("UPDATE fact SET status = 'retired'");
@@ -522,6 +533,66 @@ describe('the verify step', () => {
     ]);
   });
 
+  it('asks again once less is taken out of a text than the preview took out', async () => {
+    const { draft } = await withUnits('Robin Sample wrote a sample tool');
+    const external = await withExternalFallback();
+    localDown = true;
+    const first = await stoppedAt(draft.id);
+    const [{ contact }] = (await pg.db.select().from(profile)) as [{ contact: ContactInfo }];
+    await pg.db.update(profile).set({ contact: { ...contact, name: 'Alex Invented' } });
+    try {
+      await expect(
+        step().handler(context(draft.id, approvedAfter(first!, external.revision.id))),
+      ).rejects.toThrow(AwaitingUserError);
+      expect(asked).toEqual([]);
+    } finally {
+      await pg.db.update(profile).set({ contact });
+    }
+  });
+
+  it('counts an approval only for what a preview showed of that model', async () => {
+    const { draft, entryId, done } = await withUnits('Wrote a sample tool');
+    const first = await seedModel(pg.db, 'other_task', { provider: { locality: 'external' } });
+    const second = await seedModel(pg.db, 'another_task', { provider: { locality: 'external' } });
+    await pg.db
+      .update(taskModel)
+      .set({
+        modelConfigId: checkerModel,
+        fallbackModelConfigIds: [first.configId, second.configId],
+      })
+      .where(eq(taskModel.taskName, 'truth_check'));
+    localDown = true;
+    const askedFor = (stopped: AwaitingUserError | null) =>
+      stopped!.reason.kind === 'external_fallback_approval' &&
+      stopped!.reason.toModelConfigRevisionId;
+    const resume = (draftId: string, stopped: AwaitingUserError, approved: string[]) =>
+      Promise.resolve(
+        step().handler(
+          context(draftId, { approvedExternalRevisionIds: approved, kept: stopped.keep }),
+        ),
+      ).then(
+        () => null,
+        (error: unknown) => error as AwaitingUserError,
+      );
+
+    const one = await stoppedAt(draft.id);
+    expect(askedFor(one)).toBe(first.revision.id);
+    const at = await add(draft, entryId, 'Wrote a tool', [done.revisionId]);
+    downProviders.add(first.provider.id);
+    // the second model is asked for, over a preview that has the new line too
+    const two = await resume(at.id, one!, [first.revision.id]);
+    expect(askedFor(two)).toBe(second.revision.id);
+
+    downProviders.clear();
+    const three = await resume(at.id, two!, [first.revision.id, second.revision.id]);
+
+    // the line that only the second model's preview had does not go to the first
+    expect(asked.map(({ line, providerId }) => [line, providerId])).toEqual([
+      ['Wrote a sample tool', first.provider.id],
+    ]);
+    expect(askedFor(three)).toBe(first.revision.id);
+  });
+
   it('asks before an external model, showing all that it would get, without contact details', async () => {
     const { draft, entryId, done } = await withUnits('Robin Sample wrote a sample tool');
     const at = await add(draft, entryId, 'Wrote a tool, ask robin.sample@example.org', [
@@ -683,8 +754,17 @@ describe('approval', () => {
     await expect(truth.approve(checked.id, randomUUID(), 1)).rejects.toThrow(NotFoundException);
     await expect(truth.approve(randomUUID(), ids[0]!, 1)).rejects.toThrow(NotFoundException);
 
+    // checked by an earlier release
+    const [row] = await validations(checked);
+    await pg.db
+      .update(unitValidation)
+      .set({ validatorVersions: { ...row!.validatorVersions, codeChecks: 0 } })
+      .where(eq(unitValidation.draftId, checked.id));
+
     const approved = await truth.approve(checked.id, ids[0]!, 1);
 
+    // the results that the approval stores are of the checks as they are now
+    expect((await validations(checked))[0]!.validatorVersions.codeChecks).toBe(1);
     expect(approved.truth[ids[0]!]!.approvedAt).toEqual(expect.any(String));
     expect(approved.revision).toBe(checked.revision);
     const again = await truth.approve(checked.id, ids[0]!, 1);
@@ -853,11 +933,35 @@ describe('clearing a flag', () => {
     const clear = (revisionId: string, metricId?: string) =>
       truth.clearFlag(draft.id, id, 1, 0, LINE, revisionId, metricId);
 
+    // facts in use that show one thing each, which the text doesn't cite
+    const permit = await approve(
+      {
+        kind: 'eligibility',
+        schemaVersion: 1,
+        topic: 'work_authorization',
+        statement: 'May work here',
+      },
+      null,
+    );
+    const certificate = await approve(
+      {
+        kind: 'certification',
+        schemaVersion: 1,
+        name: 'Other Permit',
+        issuer: null,
+        issued: null,
+        expires: null,
+      },
+      null,
+    );
+
     for (const revisionId of [
       pending.revisionId,
       randomUUID(),
       elsewhere.revisionId,
       expired.revisionId,
+      permit.revisionId,
+      certificate.revisionId,
     ]) {
       await expect(clear(revisionId)).rejects.toThrow(UnprocessableEntityException);
     }
@@ -883,6 +987,22 @@ describe('clearing a flag', () => {
     // the fact that the unit cites already may be the one that the checker missed
     await clear(done.revisionId);
     await expect(clear(done.revisionId)).rejects.toThrow(/nothing to clear/);
+  });
+
+  it('takes a fact of any kind that the unit cites', async () => {
+    const { draft, entryId } = await withUnits();
+    const skill = await approve(
+      { kind: 'skill_claim', schemaVersion: 1, skill: 'Go', detail: null },
+      null,
+    );
+    const at = await add(draft, entryId, 'Go', [skill.revisionId]);
+    const [{ id }] = units(at) as [Unit];
+    answer = said('unsupported');
+    const checked = await check(at);
+
+    const cleared = await truth.clearFlag(checked.id, id, 1, 0, 'Go', skill.revisionId);
+
+    expect(codes(cleared, id)).toEqual([]);
   });
 
   it('clears nothing of a unit that is not checked', async () => {

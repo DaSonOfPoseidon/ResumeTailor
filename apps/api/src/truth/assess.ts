@@ -188,7 +188,7 @@ const claimProblem = ({ text, status }: Claim): TruthProblem => ({
   quote: text,
   message:
     status === 'supported'
-      ? `The checker names no fact of this text that shows “${text}”.`
+      ? `The checker says that “${text}” is shown, but not by which facts of this text.`
       : `The checker finds “${text}” ${status}.`,
 });
 

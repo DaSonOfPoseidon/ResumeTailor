@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   ConflictException,
   Inject,
@@ -40,7 +41,7 @@ const WORKFLOW = 'verify';
 const OPEN = ['queued', 'running', 'awaiting_user'] as const;
 // what the step saves of itself: what it has asked, whether or not the answer was of use
 const Asked = z.object({ asked: z.array(z.string()) });
-// what it keeps while it waits for the user: what a preview of an external model has shown
+// what it keeps while it waits for the user: what the previews of external models have shown
 const Shown = z.object({ shown: z.array(z.string()) });
 type Draft = typeof documentDraft.$inferSelect;
 
@@ -52,8 +53,16 @@ const NOT_APPROVED: TruthProblem = {
   message: 'You have not approved this text.',
 };
 
+// A call as a preview shows it: the prompt that an external model would get
+const asShown = ({ input }: PendingCheck, redaction: ContactInfo | null) =>
+  createRedactor(redaction).redact(truthCheckTask.buildPrompt(input));
+// that one model's preview had this text
+const shownAs = (revisionId: string, text: string) =>
+  `${revisionId}:${createHash('sha256').update(text).digest('hex')}`;
+
 // One approval of an external model covers the whole step, so the preview shows everything that the step
-// has left to send, not only its next call. What it showed is kept: the approval is for that and no more.
+// has left to send, not only its next call. What it showed is kept: the approval is for that, to that model,
+// and no more.
 function showingAll(
   error: AwaitingUserError,
   next: PendingCheck,
@@ -65,11 +74,11 @@ function showingAll(
   if (reason.kind !== 'external_fallback_approval') {
     return error;
   }
-  const others = rest.map(({ input }) =>
-    createRedactor(redaction).redact(truthCheckTask.buildPrompt(input)),
-  );
+  const others = rest.map((check) => asShown(check, redaction));
   const prompt = [reason.preview.prompt, ...others].join('\n\n');
-  const now = [next, ...rest].map(({ inputSha256 }) => inputSha256);
+  // runTask always names the revision
+  const model = reason.toModelConfigRevisionId!;
+  const now = [next, ...rest].map((check) => shownAs(model, asShown(check, redaction)));
   return new AwaitingUserError(
     { ...reason, preview: { ...reason.preview, prompt } },
     { shown: [...new Set([...shown, ...now])] },
@@ -149,10 +158,11 @@ export class TruthService implements OnModuleInit {
     });
   }
 
-  // A flag that the user holds to be a mistake is cleared by pointing at the fact that backs the claim. The
-  // code checks run again with that fact beside the cited ones, and have to pass. It counts only while the fact
-  // revision is in use. A claim is named by its number and its words: the text may have been checked again
-  // since the user saw it, and another claim may have that number now.
+  // A flag that the user holds to be a mistake is cleared by pointing at the fact that backs the claim: an
+  // accomplishment, or a fact that the text cites. The code checks run again with that fact beside the cited
+  // ones, and have to pass. It counts only while the fact revision is in use. A claim is named by its number
+  // and its words: the text may have been checked again since the user saw it, and another claim may have
+  // that number now.
   clearFlag(
     draftId: string,
     unitId: string,
@@ -186,6 +196,13 @@ export class TruthService implements OnModuleInit {
       if (!payload) {
         throw new UnprocessableEntityException(
           'Only an approved fact that is in use can clear a flag',
+        );
+      }
+      // Work that was done can back a claim as it is. Any other fact shows one thing, so it has to be one
+      // that the text cites, which the checker has read beside the line.
+      if (payload.kind !== 'accomplishment' && !citedBy(found.unit).includes(factRevisionId)) {
+        throw new UnprocessableEntityException(
+          'Only an accomplishment, or a fact that the text cites, can clear a flag. Cite this fact in the text and check the draft again.',
         );
       }
       const results = payload.kind === 'accomplishment' ? payload.metrics : [];
@@ -286,6 +303,7 @@ export class TruthService implements OnModuleInit {
       .set({
         approvedAt: sql`coalesce(${unitValidation.approvedAt}, now())`,
         codeResults: found.checks,
+        validatorVersions: { ...found.row!.validatorVersions, codeChecks: CODE_CHECKS_VERSION },
       })
       .where(this.rowFor(draftId, found));
   }
@@ -323,14 +341,16 @@ export class TruthService implements OnModuleInit {
       // as confirmed now: this step runs long
       const [row] = await this.db.select({ contact: profile.contact }).from(profile);
       const redaction: ContactInfo | null = row?.contact ?? null;
+      const text = asShown(next, redaction);
       try {
         const { output, aiCallIds } = await this.llm.run(truthCheckTask, next.input, {
           stepId: ctx.stepId,
           signal: ctx.signal,
-          // a text that no preview showed, added or changed since, is asked about again
-          approvedExternalRevisionIds: shown.has(next.inputSha256)
-            ? ctx.approvedExternalRevisionIds
-            : [],
+          // a model is approved only for a text that its preview showed: one added or changed since is
+          // asked about again
+          approvedExternalRevisionIds: ctx.approvedExternalRevisionIds.filter((id) =>
+            shown.has(shownAs(id, text)),
+          ),
           redaction,
           bypassCache: next.again,
         });
