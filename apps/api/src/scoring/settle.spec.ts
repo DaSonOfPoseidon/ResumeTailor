@@ -696,6 +696,8 @@ describe('years with a named tool', () => {
     '1+ years of software work with Java and Kotlin',
     '1+ years: C#, Java & Kotlin',
     'at least a year of Kotlin and/or Java',
+    '1+ years of Java/Kotlin',
+    '1+ years of Java / Kotlin',
   ])('counts nothing for a tool of the list in "%s" that no fact names', (quote) => {
     const items = [asked('Java', quote), asked('Kotlin', quote)];
     expect(first(items, [job, goWork])).toMatchObject({ status: 'unknown', evidence: [] });

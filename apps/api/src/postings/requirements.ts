@@ -66,9 +66,9 @@ function offersChoice(quote: string, terms: readonly string[]): boolean {
   );
 }
 
-const JOINS = new Set(['and', 'or', 'and/or', '&']);
+const JOINS = new Set(['and', 'or', 'and/or', '&', '/']);
 
-// The terms that a quote lists: those parted from the next one by commas, spaces and such a word, with it
+// The terms that a quote lists: those parted from the next one by commas, spaces and such a word or mark, with it
 export function listedTerms(quote: string, terms: readonly string[]): Set<string> {
   const places = placeTerms(quote, terms);
   return new Set(
