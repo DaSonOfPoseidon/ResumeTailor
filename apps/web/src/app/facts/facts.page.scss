@@ -101,9 +101,14 @@ ul > li {
   margin-left: calc(5rem + var(--space-3) * 2 + 4px);
 }
 
-app-fact-editor.beside {
+app-fact-editor.beside,
+app-add-fact.beside {
   display: block;
   max-width: 60ch;
+}
+
+app-add-fact.top {
+  margin-top: var(--space-3);
 }
 
 .history {
