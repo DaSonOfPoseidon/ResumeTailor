@@ -156,11 +156,11 @@ export async function compilePdf(
   source: string,
   data: unknown,
   signal?: AbortSignal,
-): Promise<{ bytes: Buffer; pageCount: number }> {
+): Promise<Layout & { bytes: Buffer }> {
   return inFolder(tools, source, data, async (run) => {
     await typst(tools, run, ['compile', '-j', '1', 'main.typ', 'out.pdf'], signal);
-    const { pageCount } = await layout(tools, run, signal);
-    return { bytes: await readFile(join(run.folder, 'out.pdf')), pageCount };
+    const found = await layout(tools, run, signal);
+    return { ...found, bytes: await readFile(join(run.folder, 'out.pdf')) };
   });
 }
 
