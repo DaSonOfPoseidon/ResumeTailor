@@ -81,7 +81,7 @@ describe('what the checker is given of a degree', () => {
 
   it.each([
     ['2026-12', { degree: 'not finished yet', expected: '2027-05' }],
-    ['2027-05', { degree: 'completed', graduated: '2027-05' }],
+    ['2027-05', { degree: 'completed' }],
   ])('says in %s how far it is, and gives no period', (month, degree) => {
     expect(sent(month).input.facts).toStrictEqual([
       { ref: 'F1', payload: { ...plain, ...degree } },

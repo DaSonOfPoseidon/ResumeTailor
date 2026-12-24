@@ -55,7 +55,7 @@ function factLine({ ref, payload }: TruthCheckInput['facts'][number]): string {
 // words mean is this model's part.
 export const truthCheckTask = defineTask<TruthCheckInput, typeof schema>({
   name: 'truth_check',
-  promptVersion: 3,
+  promptVersion: 2,
   schemaVersion: 1,
   schema,
   system: `You check one line of a resume against the facts that it rests on. Be strict: the applicant has to defend every word of it in an interview.
@@ -68,7 +68,6 @@ For each claim:
 - "status" is "supported" when the facts say it, also in other words with the same meaning.
 - "status" is "exaggerated" when the facts show something weaker or narrower: a stronger verb ("led" where they say "helped"), a wider scope ("every service" where they name one), a greater part in the work than they show, or a thing that still goes on where the fact is over.
 - "status" is "unsupported" when the facts don't say it, or say the opposite.
-- A fact of a degree may say that it is "completed" or "not finished yet". A line that says or implies that one which is "not finished yet" is earned is "exaggerated". One that calls it expected at its "expected" date, such as "expected May 2027" for "2027-05", is "supported".
 - "facts" lists the "ref" of every fact that says it. A "supported" claim needs at least one.
 - "explanation" says why in one short sentence.
 
@@ -79,10 +78,17 @@ Code has already compared the numbers and the known names of the line with the f
 - A tool, a technology or a name that the facts don't mention is unsupported.
 
 The job title only says which job it was. It doesn't show that any work was done.`,
+  // What a degree shows is said only beside the fact of one: in the system text it disturbed the small local models
+  // on every other line. It is written here, so that the recorded template holds it.
   buildPrompt: ({ line, jobTitle, facts }) =>
     [
       block('line', line, 'job_title', 'facts'),
       block('job_title', jobTitle ?? '(none)', 'line', 'facts'),
       block('facts', facts.map(factLine).join('\n'), 'line', 'job_title'),
+      ...(facts.some(({ payload }) => 'degree' in payload)
+        ? [
+            'A fact of a degree may say that it is "completed" or "not finished yet". A line that says or implies that one which is "not finished yet" is earned is "exaggerated". One that calls it expected at its "expected" date, such as "expected May 2027" for "2027-05", is "supported".',
+          ]
+        : []),
     ].join('\n\n'),
 });

@@ -12,16 +12,17 @@ import { isUnfinished } from './settle.js';
 // What a model is given to compare, and what its answer stands for
 
 type Education = Extract<FactPayload, { kind: 'education' }>;
-type HowFar = 'completed' | 'not finished yet';
 // an education as a model is shown it, once a date says how far it is
 export type ShownEducation = Omit<Education, 'period'> &
-  ({ degree: HowFar; graduated?: string } | { study: 'ended' | HowFar; ended?: string }) & {
+  ({ degree: 'completed' | 'not finished yet' } | { study: 'ended' | 'not finished yet' }) & {
+    ended?: string;
     expected?: string;
   };
 
 // What a model is shown of a fact, in every prompt that asks it what a degree shows. A model doesn't know
-// today's date, so it isn't left to judge the period of an education: it is told whether that is over, with the
-// date it was or is expected to be. A study that names no degree is not called one.
+// today's date, so it isn't left to judge the period of an education: it is told whether a degree is finished,
+// and only for one that isn't, when that is expected. A study that names no degree is not called one, and keeps
+// the date it ended.
 export function shownToModel(payload: FactPayload, today: number): FactPayload | ShownEducation {
   if (payload.kind !== 'education') {
     return payload;
@@ -44,7 +45,7 @@ export function shownToModel(payload: FactPayload, today: number): FactPayload |
   }
   return payload.credential === null
     ? { ...school, study: 'ended', ...(date && { ended: date }) }
-    : { ...school, degree: 'completed', ...(date && { graduated: date }) };
+    : { ...school, degree: 'completed' };
 }
 
 // Short names, because a model copies them better than ids

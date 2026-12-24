@@ -43,11 +43,11 @@ describe('fitInput', () => {
 
   // a model does not know today's date, so it is told what a date means and not left to judge it
   it.each([
-    ['its single date this month', '2026-12', null, '2026-12'],
-    ['its single date last year', null, '2025', '2025'],
-    ['an end that is behind', '2018-09', '2022-05', '2022-05'],
-  ])('shows a degree with %s as completed, with its graduation', (_, start, end, graduated) => {
-    expect(shown([degree(start, end)])).toEqual([{ ...plain, degree: 'completed', graduated }]);
+    ['its single date this month', '2026-12', null],
+    ['its single date last year', null, '2025'],
+    ['an end that is behind', '2018-09', '2022-05'],
+  ])('shows a degree with %s as completed, and without its dates', (_, start, end) => {
+    expect(shown([degree(start, end)])).toEqual([{ ...plain, degree: 'completed' }]);
   });
 
   it.each([

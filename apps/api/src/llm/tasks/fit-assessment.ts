@@ -49,7 +49,6 @@ Give one item for each requirement:
 - "requirement" is its "ref".
 - "status" is "met" if the facts show all of it, "partial" if they show a part of it or something closely related, and "unknown" if they don't show it. Facts are never complete, so what is missing is "unknown". Never conclude that the applicant lacks something.
 - "evidence" lists the "ref" of every fact that shows it. "met" and "partial" need at least one. For "unknown" it is empty.
-- A "degree" that is "completed" is a finished one; one that is "not finished yet" is "partial".
 - For a requirement of the kind "years", list every fact about work of that sort, jobs included, and use "partial". The years are counted separately.
 - "reason" says in one short sentence what the facts show. Name no fact by its "ref".
 

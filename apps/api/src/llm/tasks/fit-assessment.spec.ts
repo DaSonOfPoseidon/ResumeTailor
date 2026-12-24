@@ -24,10 +24,10 @@ describe('the limits of the scoring tasks', () => {
 });
 
 describe('the fit prompt', () => {
-  it('says what a degree that is completed, or not finished yet, shows', () => {
-    expect(fitAssessmentTask.system).toContain(
-      'A "degree" that is "completed" is a finished one; one that is "not finished yet" is "partial".',
-    );
+  // a sentence about degrees disturbed the small local models on everything else, and code holds an unfinished
+  // degree at "partial" anyway
+  it('says nothing about degrees, which the fact and the code take care of', () => {
+    expect(fitAssessmentTask.system).not.toContain('degree');
     expect(fitAssessmentTask.promptVersion).toBe(3);
   });
 

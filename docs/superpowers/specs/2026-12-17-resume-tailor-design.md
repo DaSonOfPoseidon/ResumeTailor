@@ -379,8 +379,10 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
   - A model doesn't know today's date, so an education with dates is shown to it, here and to the truth check,
-    without its period: as a completed degree, with the date of its graduation, or as one that is not finished
-    yet, with the date it is expected. An education that names no degree is shown as a study, not as a degree.
+    without its period: as a completed degree, or as one that is not finished yet, with the date it is expected.
+    An education that names no degree is shown as a study, not as a degree. The truth check is told what a
+    degree's state supports after the facts, and only when a fact of a degree is among them; the fit prompt says
+    nothing about it.
   - Code checks the dates of the evidence. A fact that has not started yet (a certification not issued, a period
     that begins later; the single date of an education is its graduation, not its start) is no evidence, nor is a certification that may have expired (a year alone counts as its
     January). What only a degree still being earned shows is `partial` at most.

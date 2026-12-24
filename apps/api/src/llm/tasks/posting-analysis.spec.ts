@@ -25,7 +25,7 @@ describe('postingAnalysisTask', () => {
       'required',
       'preferred',
     ]);
-    expect(postingAnalysisTask).toMatchObject({ promptVersion: 4, schemaVersion: 2 });
+    expect(postingAnalysisTask).toMatchObject({ promptVersion: 2, schemaVersion: 2 });
   });
 
   it('shows an example that its own schema takes, and that reads as the posting means it', () => {

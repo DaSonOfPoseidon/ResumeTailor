@@ -49,7 +49,7 @@ export type AnalyzedPosting = z.infer<typeof schema>;
 // Finds what a posting asks of an applicant. Code checks every quote afterwards.
 export const postingAnalysisTask = defineTask<{ text: string }, typeof schema>({
   name: 'posting_analysis',
-  promptVersion: 4,
+  promptVersion: 2,
   schemaVersion: 2,
   schema,
   system: `You find what a job posting asks of an applicant. Report only what the posting says. Add nothing that is usual for such a job.
