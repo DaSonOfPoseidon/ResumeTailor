@@ -205,10 +205,10 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
 
       @if (d.analysis && d.analysis.dropped.length > 0) {
         <section data-test="dropped" aria-labelledby="dropped">
-          <h2 id="dropped">Quotes that are not in the posting</h2>
+          <h2 id="dropped">Quotes that could not be used</h2>
           <p>
-            The analysis gave these quotes, but the posting does not have these words. Nothing is
-            counted from them.
+            The analysis asked for these, but the posting does not have the words of its quote, or
+            no quote of it was kept. Nothing is counted from them.
           </p>
           <ul>
             @for (dropped of d.analysis.dropped; track $index) {
