@@ -4,6 +4,8 @@ import { line, list } from './text.js';
 
 // A summary or a skills item can rest on many facts
 export const MAX_UNIT_FACTS = 100;
+export const MAX_ENTRY_UNITS = 40;
+export const MAX_SECTION_ENTRIES = 30;
 
 export const UnitKind = z.enum(['bullet', 'summary', 'skill_item']);
 export type UnitKind = z.infer<typeof UnitKind>;
@@ -30,14 +32,14 @@ export const ResumeEntry = z.object({
   title: line(402).nullable(),
   org: line(200).nullable(),
   dates: Period.nullable(),
-  units: list(Unit, 40),
+  units: list(Unit, MAX_ENTRY_UNITS),
 });
 export type ResumeEntry = z.infer<typeof ResumeEntry>;
 
 export const ResumeSection = z.object({
   id: z.uuid(),
   heading: line(100),
-  entries: list(ResumeEntry, 30),
+  entries: list(ResumeEntry, MAX_SECTION_ENTRIES),
 });
 export type ResumeSection = z.infer<typeof ResumeSection>;
 
