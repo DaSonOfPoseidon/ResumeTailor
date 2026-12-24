@@ -361,10 +361,11 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   - The model returns no groups. It gives a required and a preferred list of single requirements, and the
     duties apart from them, which are thrown away. Code makes one `any_of` group of the items of a list that
     share a quote of the posting that has all their terms, each parted from the next by nothing but commas,
-    spaces and "or", with at least one "or". Every other item is a group
+    spaces, "or" and "and/or", with at least one of the two words. Every other item is a group
     of its own, so an alternative with more words, such as "BS in CS or 4 years' experience", comes out as two
-    requirements. An item of a choice that another quote of the posting asks for apart from it is also a group of
-    its own.
+    requirements. A "/" is not read as "or": in "Java/Kotlin or Scala" all three are asked for, on purpose, which
+    errs on the strict side. An item of a choice that another quote of the posting asks for apart from it is also
+    a group of its own.
   - Code checks that each `source_quote` really appears in the posting, which catches invented
     requirements.
   - A choice is made only from a quote that the posting has, so each side of it has one. An analysis stored by an

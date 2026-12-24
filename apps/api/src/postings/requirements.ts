@@ -53,15 +53,18 @@ function placeTerms(quote: string, terms: readonly string[]) {
   });
 }
 
+const OR = new Set(['or', 'and/or']);
+
 // Whether a quote offers the terms as a choice: it has them all, and from the first to the last each is parted
-// from the next by commas, spaces and "or", with at least one "or". Nothing cleverer: an "and", or any other
-// word, and each is asked for by itself.
+// from the next by commas, spaces, "or" and "and/or", with at least one of the two words. Nothing cleverer: an
+// "and", a "/" or any other word, and each is asked for by itself. So in "Java/Kotlin or Scala" all three are,
+// which errs on the strict side.
 function offersChoice(quote: string, terms: readonly string[]): boolean {
   const places = placeTerms(quote, terms);
   const between = places.slice(0, -1);
   return (
     places.length === terms.length &&
-    between.every(({ parted, words }) => parted && words.every((word) => word === 'or')) &&
+    between.every(({ parted, words }) => parted && words.every((word) => OR.has(word))) &&
     between.some(({ words }) => words.length > 0)
   );
 }

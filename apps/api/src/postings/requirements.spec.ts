@@ -179,6 +179,7 @@ describe('readAnalysis', () => {
     ['3 years of experience in Java OR Kotlin', ['Java', 'Kotlin']],
     ['TypeScript,  Python or\nC#', ['TypeScript', 'Python', 'C#']],
     ['C# or C', ['C', 'C#']],
+    ['Java and/or C#', ['Java', 'C#']],
     ['Embedded devices or networking', ['Embedded devices', 'networking']],
   ])('makes one choice of the terms that "%s" offers', (quote, terms) => {
     const analysis = read(
@@ -194,11 +195,12 @@ describe('readAnalysis', () => {
     ['C++, Python, and C#', ['C++', 'Python', 'C#']],
     ['Java, C#', ['Java', 'C#']],
     ['Docker and monitoring tools such as Grafana', ['Docker', 'Grafana']],
-    // only commas, spaces and "or" may stand between the terms
-    ['Java and/or C#', ['Java', 'C#']],
+    // only commas, spaces, "or" and "and/or" may stand between the terms
     ['Java or C# and Go', ['Java', 'C#', 'Go']],
     ['Java or similar, such as C#', ['Java', 'C#']],
     ['Java for C#', ['Java', 'C#']],
+    // a slash is none of them, so this is meant to err on the strict side
+    ['Java/Kotlin or Scala', ['Java', 'Kotlin', 'Scala']],
     // a term that the quote doesn't say, and one that has no place of its own
     ['Java or a related language', ['Java', 'Kotlin']],
     ['Developer Tools or Rust', ['Developer', 'Developer Tools', 'Rust']],
