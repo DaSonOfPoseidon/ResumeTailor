@@ -51,6 +51,7 @@ export class VersionService {
           id: documentVersion.id,
           number: documentVersion.number,
           createdAt: documentVersion.createdAt,
+          draftRevision: documentVersion.draftRevision,
           evidence: documentVersion.evidence,
           pageCount: storedFile.pageCount,
         })
@@ -59,11 +60,12 @@ export class VersionService {
         .where(eq(documentVersion.applicationId, applicationId))
         .orderBy(desc(documentVersion.number));
       const inUse = await this.inUse(tx);
-      return rows.map(({ id, number, createdAt, evidence, pageCount }) => ({
+      return rows.map(({ id, number, createdAt, draftRevision, evidence, pageCount }) => ({
         id,
         number,
         createdAt: createdAt.toISOString(),
         pageCount: pageCount!,
+        draftRevision,
         factsChanged: changed(evidence, inUse),
       }));
     }, SNAPSHOT);

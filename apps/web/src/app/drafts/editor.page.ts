@@ -5,6 +5,7 @@ import {
   inject,
   input,
   OnInit,
+  signal,
   untracked,
   viewChild,
 } from '@angular/core';
@@ -16,8 +17,10 @@ import { ModelNote } from '../applications/model-note';
 import { dateText, factText, periodText } from '../facts/fact-text';
 import { ConfirmButton } from '../shared/confirm-button';
 import { RunStatus } from '../shared/run-status';
+import { VersionsList } from '../versions/versions-list';
 import { CHANGED, DraftStore, entriesOf, unitsOf } from './draft-store';
 import { DraftsApi } from './drafts-api';
+import { Finalize } from './finalize';
 import { Preview } from './preview';
 import { TailorStart } from './tailor-start';
 import { UnitCard } from './unit-card';
@@ -36,7 +39,17 @@ function headingPeriod(period: ResumeEntry['dates']): string {
 // The draft of one application: its lines on the left, its pages on the right
 @Component({
   selector: 'app-editor-view',
-  imports: [RouterLink, RunStatus, ModelNote, ConfirmButton, Preview, TailorStart, UnitCard],
+  imports: [
+    RouterLink,
+    RunStatus,
+    ModelNote,
+    ConfirmButton,
+    Preview,
+    TailorStart,
+    UnitCard,
+    Finalize,
+    VersionsList,
+  ],
   providers: [DraftStore],
   template: `
     <a [routerLink]="['/applications', applicationId()]">Back to the application</a>
@@ -70,9 +83,12 @@ function headingPeriod(period: ResumeEntry['dates']): string {
     @if (store.draft(); as draft) {
       <div class="columns" [class.large]="preview.large()">
         <div [hidden]="preview.large()">
-          <p class="progress" role="status" data-test="progress">
-            {{ approved() }} of {{ store.units().length }} lines approved.
-          </p>
+          <div class="finish">
+            <p class="progress" role="status" data-test="progress">
+              {{ approved() }} of {{ store.units().length }} lines approved.
+            </p>
+            <app-finalize (tried)="tries.set(tries() + 1)" />
+          </div>
           <div class="actions">
             <button
               type="button"
@@ -284,6 +300,11 @@ function headingPeriod(period: ResumeEntry['dates']): string {
           (goto)="store.focus('unit-' + $event)"
         />
       </div>
+      <app-versions-list
+        [applicationId]="applicationId()"
+        [revision]="draft.revision"
+        [made]="tries()"
+      />
     }
   `,
   styleUrl: './editor.page.scss',
@@ -296,6 +317,8 @@ export class EditorView implements OnInit {
   readonly applicationId = input.required<string>();
 
   private readonly note = viewChild(ModelNote);
+  // of finalizing, after each of which the list of the versions is read again
+  protected readonly tries = signal(0);
 
   constructor() {
     effect(() => {
@@ -317,9 +340,7 @@ export class EditorView implements OnInit {
       ? this.store.verifyRun()!.id
       : null,
   );
-  protected readonly approved = computed(
-    () => this.store.units().filter(({ id }) => this.store.draft()!.truth[id]?.approvedAt).length,
-  );
+  protected readonly approved = computed(() => this.store.units().length - this.store.openLines());
   protected readonly sameModel = computed(() =>
     Object.values(this.store.draft()?.truth ?? {}).some((truth) => truth.sameModelAsWriter),
   );

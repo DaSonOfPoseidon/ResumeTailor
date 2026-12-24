@@ -77,13 +77,14 @@ export type VersionSummary = {
   number: number;
   createdAt: string;
   pageCount: number;
+  // the revision of the draft that it was made from
+  draftRevision: number;
   // a fact that the version rests on is no longer the one in use
   factsChanged: boolean;
 };
 
 export type VersionResponse = VersionSummary & {
   applicationId: string;
-  draftRevision: number;
   document: ResumeDocument;
   evidence: VersionEvidence;
   postingRevisionId: string;

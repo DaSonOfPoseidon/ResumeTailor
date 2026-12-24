@@ -6,6 +6,7 @@ import type {
   DraftPreviewResponse,
   DraftResponse,
   DraftStatusResponse,
+  FinalizeResponse,
   RunStartedResponse,
   UpdateUnitRequest,
 } from '@resumetailor/shared';
@@ -55,6 +56,8 @@ export class DraftsApi {
     this.post(`draft-suggestions/${suggestionId}/accept`, { expectedRevision });
   discard = (suggestionId: string) => this.post(`draft-suggestions/${suggestionId}/discard`);
 
+  finalize = (id: string, expectedRevision: number) =>
+    this.post<FinalizeResponse>(`drafts/${id}/finalize`, { expectedRevision });
   verify = (id: string) => this.post<RunStartedResponse>(`drafts/${id}/verify`);
   approve = (id: string, unitId: string, expectedRevision: number) =>
     this.post(`drafts/${id}/units/${unitId}/approve`, { expectedRevision });

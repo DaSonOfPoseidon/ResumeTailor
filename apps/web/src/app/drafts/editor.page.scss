@@ -55,6 +55,14 @@ app-preview {
   }
 }
 
+// the count of approved lines, with the button that needs them all
+.finish {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: center;
+}
+
 .progress {
   font-size: var(--step-2);
   font-weight: 650;

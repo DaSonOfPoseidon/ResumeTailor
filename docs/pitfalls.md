@@ -308,6 +308,11 @@ new class.
   itself, and then wrote the old runs over the check that had started meanwhile. Around every await that precedes a write
   of state, ask what else can set it, and write only what is still the newest. Found by the gate on the draft editor
   (`apps/web/src/app/drafts/draft-store.ts`).
+- **A message that outlives what it names.** A refusal to finalize was hidden only when the draft's revision changed,
+  but an approval or a check changes what stands against a line without a new revision, so the refusal stayed after the
+  user had fixed it. Clear a message about a state when any part of the state that it speaks of changes, and test a fix
+  that changes each part. Clear it rather than hide it, or it comes back once the state reads as before. Found by the
+  gate on finalizing (`apps/web/src/app/drafts/finalize.ts`).
 - **A date that a model is left to judge.** A model doesn't know today's date: a bare graduation date was read as ahead
   by one prompt, and could be read as behind by another, so a degree still being earned passed as earned. Code compares
   dates and tells the model what they mean, in every prompt that carries them. Found by a local model trial and the gate

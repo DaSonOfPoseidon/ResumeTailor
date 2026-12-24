@@ -346,6 +346,7 @@ describe('finalizing', () => {
         number: 1,
         createdAt: expect.any(String),
         pageCount: 1,
+        draftRevision: draft.revision,
         factsChanged: false,
       },
     ]);
