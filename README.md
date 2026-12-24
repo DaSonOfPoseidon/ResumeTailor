@@ -41,16 +41,44 @@ served; everything else gets a 403.
    password manager:** without it no backup can be read. [ops/backup/RESTORE.md](ops/backup/RESTORE.md) says how to get the data back.
 
 **To update:** pull, then repeat steps 2 to 4 (`docker compose build`, migrate, `up`). With backups on, also run
-`sudo ops/backup/install.sh` again, because the timers run a copy of the scripts.
+`sudo ops/backup/install.sh` again, because the timers run a copy of the scripts. With the local models (below), also run
+`docker compose up -d --wait ollama`.
 
-**Model servers on the host** are at `http://host.docker.internal:<port>`, which is all Ollama needs. For an OpenAI-compatible
-server such as vLLM add its path: `http://host.docker.internal:<port>/v1`. They must listen on more than
-127.0.0.1, or the container can't reach them; for Ollama set `OLLAMA_HOST=0.0.0.0` and keep the port closed to the
-outside with a firewall.
+**Other model servers on the host** are at `http://host.docker.internal:<port>`. For an OpenAI-compatible server such as
+vLLM add its path: `http://host.docker.internal:<port>/v1`. They must listen on more than 127.0.0.1, or the container
+can't reach them; keep their ports closed to the outside.
 
 **Provider keys:** the standard ones go in `.env`. Any other goes in `providers.env` as `RT_PROVIDER_KEY_<NAME>=...`; run
 `chmod 600 providers.env` too. After changing either file run `docker compose up -d web`: `docker compose restart` would keep the
 old values.
+
+### Local models
+
+The app comes with its own Ollama, the `ollama` service: it publishes no port, so nothing off the server reaches it, and its
+cloud models are switched off. `web` doesn't wait for it, so skip this part if you use another provider.
+
+1. **Start it and pull the models** (about 13 GB to download):
+   ```bash
+   docker compose up -d --wait ollama
+   docker compose exec ollama ollama pull qwen3.5:9b
+   docker compose exec ollama ollama pull gemma4
+   ```
+2. **Add the provider** in Settings: kind `ollama`, locality `local`, base URL `http://ollama:11434/api`, no key variable.
+3. **Add one model for each** of the two, and change these values in the form. Its defaults are meant for hosted models:
+   a CPU needs minutes for one call.
+
+   | Field             | Value                                                             |
+   | ----------------- | ----------------------------------------------------------------- |
+   | Context tokens    | 16384                                                             |
+   | Max output tokens | 7000                                                              |
+   | Timeout (ms)      | 1800000 (30 minutes, the most there is; loading the model counts) |
+   | Temperature       | 0                                                                 |
+
+4. **Choose the models for the tasks** in Settings: `qwen3.5:9b` for `import_resume`, `posting_analysis`,
+   `fit_assessment` and `tailor_entry`, and `gemma4` for `truth_check`.
+
+**It needs** up to 8 GB of memory while a model is loaded (the container's limit; one model at a time, and Ollama frees
+it after 5 idle minutes) and about 18 GB of disk: 5 GB for the image and 13 GB for the two models.
 
 ## Development
 
