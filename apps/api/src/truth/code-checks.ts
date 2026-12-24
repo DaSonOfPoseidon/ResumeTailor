@@ -5,14 +5,17 @@
 //   2. A cited quote-only fact is used as exactly that line, and with no other fact.
 //   3. These are masked, as whole occurrences: every wording of a result of a cited fact, a name of a skill
 //      or of the record that the text may use and that holds a number, and a compound such as "four-person"
-//      that stands in a cited fact. An occurrence doesn't count where the number goes on before or after it.
-//   4. A length of experience passes only as "N years of experience" at the start of the text, when the dates
-//      of the cited facts show it.
+//      that stands in the line or a part of a cited accomplishment. An occurrence doesn't count where the
+//      number goes on before or after it.
+//   4. A length of experience passes only as "N years of experience" (or months) at the start of the text,
+//      also after "With", "Over" or "<job title> with", optionally "with <skill>" or "in <skill>", and then the
+//      end of the text or a full stop. The cited facts' dates have to show that much time in jobs, for a skill
+//      in the facts that name it, and after "Over" more than that.
 //   5. Whatever numbersIn still finds is an error, years and dates included: dates stand in the entry heading.
 // Left to the AI verifier and the user's approval, on purpose: misleading words around a right wording
 // ("helped a team that cut load time by 30%", "failed to cut load time by 30%", "cut load time by 30% for
 // some users") or around a name that holds a number, which cited fact a compound came from, the word "one",
-// "a third", "a quarter" and "a fifth", and vague amounts ("many", "several").
+// a fraction named in the singular ("a third", "a tenth"), and vague amounts ("many", "several").
 // A false error is put right by rewording. The skill and name checks read the text as English, and a
 // technology or a name that neither the dictionary nor the record knows is left to the verifier.
 import {
@@ -85,17 +88,19 @@ function textsOf(payload: FactPayload): (string | null)[] {
       return [payload.name];
     case 'eligibility':
       return [payload.statement];
+    case 'project':
+      return [payload.name];
   }
 }
 
-// The employers, schools, job titles, degrees and certifications of the record
+// The employers, schools, job titles, degrees, certifications and projects of the record
 function recordNames(payload: FactPayload): Name[] {
   const written =
     payload.kind === 'employment'
       ? [payload.employer, payload.title]
       : payload.kind === 'education'
         ? [payload.institution, payload.credential]
-        : payload.kind === 'certification'
+        : payload.kind === 'certification' || payload.kind === 'project'
           ? [payload.name]
           : [];
   return written
@@ -314,13 +319,13 @@ export function checkUnit(
   if (accomplishments.some((payload) => asLine(payload.text) === line)) {
     return once();
   }
-  // the jobs and schools that the evidence belongs to
+  // the jobs, schools and projects that the evidence belongs to
   const homes = new Set(used.map(({ containerId }) => containerId).filter((id) => id !== null));
   const around = facts.filter(
     ({ containerId, payload }) =>
       containerId !== null &&
       homes.has(containerId) &&
-      (payload.kind === 'employment' || payload.kind === 'education'),
+      (payload.kind === 'employment' || payload.kind === 'education' || payload.kind === 'project'),
   );
   const own = [...new Set([...used, ...around])];
   // the names of the record that the text may use
@@ -468,7 +473,7 @@ export function checkUnit(
   return once();
 }
 
-// The title, organisation and dates of the entry that stands for a job or a school
+// The title, organisation and dates of the entry that stands for a job, a school or a project
 export function entryHeading(
   payload: FactPayload,
 ): Pick<ResumeEntry, 'title' | 'org' | 'dates'> | null {
@@ -478,6 +483,9 @@ export function entryHeading(
   if (payload.kind === 'education') {
     const title = [payload.credential, payload.field].filter((part) => part !== null).join(', ');
     return { title: title || null, org: payload.institution, dates: payload.period };
+  }
+  if (payload.kind === 'project') {
+    return { title: payload.name, org: null, dates: payload.period };
   }
   return null;
 }

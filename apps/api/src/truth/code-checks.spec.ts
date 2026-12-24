@@ -103,6 +103,19 @@ const employment = (
     location: null,
     period: { start, end },
   });
+const project = (
+  containerId: string,
+  name: string,
+  start: string | null = '2020-01',
+  end: string | null = '2021-06',
+) =>
+  fact(containerId, {
+    kind: 'project',
+    schemaVersion: 1,
+    name,
+    period: { start, end },
+    url: null,
+  });
 const certification = (name: string, issued: string | null, expires: string | null) =>
   fact(null, { kind: 'certification', schemaVersion: 1, name, issuer: null, issued, expires });
 
@@ -447,8 +460,12 @@ describe('numbers: compounds of the evidence', () => {
     expect(codes(text, own, all)).toEqual(['number_unsupported']);
   });
 
-  it('takes a compound only from a cited fact', () => {
+  it('takes a compound only from a cited accomplishment', () => {
     expect(codes('Built tools for a four-person team', [work], all)).toEqual([
+      'number_unsupported',
+    ]);
+    const held = certification('Certified four-person crew lead', '2024-01', null);
+    expect(codes('Ran a four-person shift', [held], [...all, held])).toEqual([
       'number_unsupported',
     ]);
   });
@@ -628,6 +645,63 @@ describe('name_mismatch', () => {
     const junior = employment(otherJob, 'Northwind Labs', 'Software Engineer', '2012', '2015');
     const all = [senior, junior, work];
     expect(codes('Hired as Senior Software Engineer', [work], all)).toEqual([]);
+  });
+});
+
+describe('a project of the record', () => {
+  const [side, other] = [randomUUID(), randomUUID()];
+  const tracker = project(side, 'Meal Tracker 2');
+  const weather = project(other, 'Weather Station');
+  const made = did('Built the pages', [], [], side);
+  const all = [...facts, tracker, weather, made];
+
+  it('takes the name of the project that the evidence belongs to, digits included', () => {
+    expect(codes('Built the pages of Meal Tracker 2', [made], all)).toEqual([]);
+    expect(codes('Meal Tracker 2', [tracker], all)).toEqual([]);
+  });
+
+  it('refuses the name of another project', () => {
+    expect(codes('Built the pages of Weather Station', [made], all)).toEqual(['name_mismatch']);
+    expect(codes('Built the pages of Meal Tracker 2', [work], all)).toEqual([
+      'number_unsupported',
+      'name_mismatch',
+    ]);
+  });
+
+  it('counts the name as words of the fact', () => {
+    const dashboard = project(side, 'React');
+    expect(codes('Built React', [dashboard], [dashboard])).toEqual([]);
+    expect(codes('Built React', [work], [...facts, dashboard])).toContain('skill_unsupported');
+  });
+
+  it('does not count its time as experience', () => {
+    expect(codes('6 months of experience', [made], all)).toEqual(['number_unsupported']);
+  });
+
+  it('refuses a project that has not started', () => {
+    const later = project(side, 'Meal Tracker 2', '2027-03', null);
+    expect(codes('Meal Tracker 2', [later], [later])).toContain('evidence_invalid');
+  });
+
+  it('heads an entry with its name and dates, and no organisation', () => {
+    const entry: ResumeEntry = {
+      id: randomUUID(),
+      containerId: side,
+      title: 'Meal Tracker 2',
+      org: null,
+      dates: { start: '2020-01', end: '2021-06' },
+      units: [],
+    };
+    expect(checkEntry(entry, all)).toEqual([]);
+    for (const wrong of [
+      { title: 'Meal Tracker' },
+      { org: 'Example Works Inc.' },
+      { dates: null },
+    ]) {
+      expect(checkEntry({ ...entry, ...wrong }, all), JSON.stringify(wrong)).toMatchObject([
+        { code: 'name_mismatch' },
+      ]);
+    }
   });
 });
 
