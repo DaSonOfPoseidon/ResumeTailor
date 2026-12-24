@@ -74,11 +74,21 @@ cloud models are switched off. `web` doesn't wait for it, so skip this part if y
    | Timeout (ms)      | 1800000 (30 minutes, the most there is; loading the model counts) |
    | Temperature       | 0                                                                 |
 
+   These values leave 9,384 tokens (context minus output) for what a call sends, counted at one token per three plain
+   characters. An import's instructions take about 2,500 of them, which leaves roughly 20,000 characters of resume, so a
+   usual resume or posting fits. The app accepts much longer ones (a resume up to 100,000 characters, a posting up to
+   50,000), and `fit_assessment` sends all your approved facts. A run that doesn't fit stops with "This text is too long
+   for …": raise **Context tokens** on that model and press **Try again**. A very long resume can also need a reply of
+   more than 7,000 tokens, which is cut off and fails as invalid output: raise **Max output tokens** and the context by
+   the same amount.
+
 4. **Choose the models for the tasks** in Settings: `qwen3.5:9b` for `import_resume`, `posting_analysis`,
    `fit_assessment` and `tailor_entry`, and `gemma4:e4b` for `truth_check`.
 
 **It needs** up to 8 GB of memory while a model is loaded (the container's limit; one model at a time, and Ollama frees
-it after 5 idle minutes) and about 18 GB of disk: 5 GB for the image and 13 GB for the two models.
+it after 5 idle minutes) and about 18 GB of disk: 5 GB for the image and 13 GB for the two models. The 8 GB was tried
+with contexts up to 12,288 tokens. A larger context takes more memory: if the container is killed, raise `mem_limit` and
+`memswap_limit` of `ollama`.
 
 ## Development
 

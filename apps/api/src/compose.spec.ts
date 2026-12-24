@@ -129,6 +129,17 @@ describe('the README', () => {
       expect(model).toMatch(/^[\w.-]+:(?!latest$)[\w.-]+$/);
     }
   });
+
+  // the app accepts far longer resumes and postings than the recommended values have room for
+  it('says how much room its model settings leave, and what to do about a longer text', () => {
+    const readme = read('README.md').replace(/\s+/g, ' ');
+    const value = (field: string) =>
+      Number(new RegExp(`\\| ${field} *\\| (\\d+)`).exec(readme)![1]);
+    const left = value('Context tokens') - value('Max output tokens');
+
+    expect(readme).toContain(`${left.toLocaleString('en-US')} tokens`);
+    expect(readme).toContain('This text is too long for');
+  });
 });
 
 describe('the image', () => {
