@@ -10,6 +10,7 @@ import {
 } from 'pg-boss';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
+import { describeDatabaseError } from '../db/errors.js';
 import { jobStep, workflowRun } from '../db/schema/workflow.js';
 import { storableJson, storableText } from '../db/storable.js';
 import { AwaitingUserError, PermanentTaskError } from '../llm/errors.js';
@@ -52,16 +53,6 @@ function failureMessage(output: unknown): string {
   const { message, value } = record(output);
   const text = typeof message === 'string' ? message : record(value).message;
   return typeof text === 'string' ? text : 'the job failed';
-}
-
-// What went wrong, without the statement and values that drizzle puts in its message
-function describeDatabaseError(error: unknown): string {
-  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
-  const { code, constraint } = cause as { code?: unknown; constraint?: unknown };
-  if (typeof code === 'string') {
-    return `Postgres error ${code}${typeof constraint === 'string' ? ` (${constraint})` : ''}`;
-  }
-  return cause instanceof Error ? cause.name : 'unknown error';
 }
 
 // The step while it still belongs to this claim
