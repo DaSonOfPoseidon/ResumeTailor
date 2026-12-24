@@ -122,9 +122,9 @@ function recordNames(payload: FactPayload): Name[] {
 // Skills that are also everyday words count only with a capital letter
 const EVERYDAY = new Set(
   (
-    'access assembly c chef d dart excel express flask go helm hive julia less make node notion outlook ' +
-    'pig processing puppet r react rest ruby rust salt sass sketch slack snowflake spark spring storm ' +
-    'swift teams unity unreal word'
+    'access angular assembly bash c chef d dart elixir excel express flask go helm hive julia less make ' +
+    'node notion outlook pig processing puppet r react rest ruby rust salesforce salt sass sketch slack ' +
+    'snowflake spark spring storm svelte swift teams unity unreal word'
   ).split(' '),
 );
 
