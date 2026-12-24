@@ -323,4 +323,5 @@ new class.
   (`apps/api/src/scoring/settle.ts`).
 - **One of several decides for all.** An item had two quotes, and the one that offered a choice moved it there, so what
   the other quote asked for by itself was lost. Where a thing has several sources, ask what each of them says of it.
+  (For a choice in a posting this was then decided the other way, on purpose: see section 6 of the design.)
   Found by the gate on the reading of postings (`apps/api/src/postings/requirements.ts`).

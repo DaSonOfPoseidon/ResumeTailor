@@ -362,10 +362,14 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     duties apart from them, which are thrown away. Code makes one `any_of` group of the items of a list that
     share a quote of the posting that has all their terms, each parted from the next by nothing but commas,
     spaces, "or" and "and/or". One of the two words parts the last two terms, and after it no comma stands
-    alone, so "Java or Kotlin, Python or Go" is not read as one choice. Every other item is a group of its own, so an alternative with more words, such as "BS in CS or 4 years' experience", comes out as two
+    alone, so "Java or Kotlin, Python or Go" is not read as one choice. Every other item is a group of its own,
+    so an alternative with more words, such as "BS in CS or 4 years' experience", comes out as two
     requirements. A "/" is not read as "or": in "Java/Kotlin or Scala" all three are asked for, on purpose, which
-    errs on the strict side. An item of a choice that another quote of the posting asks for apart from it is also
-    a group of its own.
+    errs on the strict side.
+  - An item of a choice is never also a group of its own, whatever its other quotes say. This is decided: a
+    posting that offers "Java or Kotlin" and elsewhere asks for Java alone is read as the choice. It errs on the
+    lenient side, touches only the application's score and never what a resume says, and the user sees all the
+    quotes. An item can stand in more than one choice.
   - Code checks that each `source_quote` really appears in the posting, which catches invented
     requirements.
   - A choice is made only from a quote that the posting has, so each side of it has one. An analysis stored by an
@@ -378,8 +382,9 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     importance wins, and all source quotes are kept. A cut term matches only one with the same source quotes.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
-  - A `skill` item that an approved claim or accomplishment names is `met` by code, whatever the model said. The
-    user's own answer comes first.
+  - A `skill` item that an approved skill claim, or the skill list of an approved accomplishment, names is `met`
+    by code, whatever the model said. The text of an accomplishment doesn't count for this. The user's own answer
+    comes first.
   - A model doesn't know today's date, so an education with dates is shown to it, here and to the truth check,
     without its period: as a completed degree, or as one that is not finished yet, with the date it is expected.
     An education that names no degree is shown as a study, not as a degree. The truth check is told what a

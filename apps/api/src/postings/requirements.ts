@@ -74,8 +74,11 @@ function offersChoice(quote: string, terms: readonly string[]): boolean {
 
 type Found = AnalyzedPosting['required'][number];
 
-// The groups of one list: what a quote of the posting offers as a choice is one of them. An item is also a
-// group of its own when it stands in no choice, or when a quote apart from its choices asks for it.
+// The groups of one list: what a quote of the posting offers as a choice is one of them, and every other item
+// is a group of its own. An item of a choice is never also asked for by itself, whatever its other quotes say,
+// as decided: a posting that offers "Java or Kotlin" and elsewhere asks for Java alone is read as the choice.
+// This errs on the lenient side. It touches only the application's score, never what a resume says, and the
+// user sees all the quotes.
 function groupsOf(found: readonly Found[], importance: Requirement['importance'], posting: string) {
   const inPosting = (quote: string) => contains(posting, comparable(quote));
   const quoting = new Map<string, Found[]>();
@@ -85,38 +88,23 @@ function groupsOf(found: readonly Found[], importance: Requirement['importance']
       quoting.set(quote, [...(quoting.get(quote) ?? []), item]);
     }
   }
-  const choices = [...quoting].filter(([quote, sides]) => {
-    const terms = [...new Set(sides.map(({ term }) => comparable(term)))];
-    return terms.length > 1 && offersChoice(quote, terms);
-  });
+  const choices = [...quoting]
+    .filter(([quote, sides]) => {
+      const terms = [...new Set(sides.map(({ term }) => comparable(term)))];
+      return terms.length > 1 && offersChoice(quote, terms);
+    })
+    .map(([, sides]) => sides);
   const group = (mode: RequirementGroup['mode'], items: readonly Found[]): RequirementGroup => ({
     id: randomUUID(),
     mode,
     items: items.map((item) => ({ ...item, importance, ...yearsOf(item), id: randomUUID() })),
   });
   return found.flatMap((item): RequirementGroup[] => {
-    const mine = choices.filter(([, sides]) => sides.includes(item));
-    // a choice stands where its first item does
-    const begun = mine
-      .filter(([, sides]) => sides[0] === item)
-      .map(([quote, sides]) =>
-        group(
-          'any_of',
-          sides.map((side) => ({
-            ...side,
-            sourceQuotes: side.sourceQuotes.filter((own) => contains(quote, comparable(own))),
-          })),
-        ),
-      );
-    if (mine.length === 0) {
+    if (!choices.some((sides) => sides.includes(item))) {
       return [group('all_of', [item])];
     }
-    const apart = item.sourceQuotes.filter(
-      (own) => inPosting(own) && !mine.some(([quote]) => contains(quote, comparable(own))),
-    );
-    return apart.length > 0
-      ? [...begun, group('all_of', [{ ...item, sourceQuotes: apart }])]
-      : begun;
+    // a choice stands where its first item does
+    return choices.filter((sides) => sides[0] === item).map((sides) => group('any_of', sides));
   });
 }
 

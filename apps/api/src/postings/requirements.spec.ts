@@ -268,18 +268,16 @@ describe('readAnalysis', () => {
     sourceQuotes,
   });
 
-  it('asks by itself too for what the posting asks for apart from a choice', () => {
+  it('reads what is also asked for by itself as the choice, with all of its quotes', () => {
     const [alone, choice] = ['You must know Java', 'written in Java or Kotlin'];
     const analysis = read(
-      [several('Java', alone, choice), several('Kotlin', choice)],
+      [several('Java', alone, choice, 'Java is a must'), several('Kotlin', choice)],
       [],
       'You must know Java. Our services are written in Java or Kotlin.',
     );
 
-    expect(quoted(analysis)).toEqual([
-      ['any_of', `Java: ${choice}`, `Kotlin: ${choice}`],
-      ['all_of', `Java: ${alone}`],
-    ]);
+    expect(quoted(analysis)).toEqual([['any_of', `Java: ${alone},${choice}`, `Kotlin: ${choice}`]]);
+    expect(analysis.dropped).toEqual([]);
   });
 
   it('keeps both of two choices that share a term', () => {
@@ -291,24 +289,9 @@ describe('readAnalysis', () => {
     );
 
     expect(quoted(analysis)).toEqual([
-      ['any_of', `Java: ${first}`, `Kotlin: ${first}`],
-      ['any_of', `Java: ${second}`, `Scala: ${second}`],
+      ['any_of', `Java: ${first},${second}`, `Kotlin: ${first}`],
+      ['any_of', `Java: ${first},${second}`, `Scala: ${second}`],
     ]);
-  });
-
-  it.each([
-    ['is a part of the choice', 'Kotlin'],
-    ['the posting does not have', 'Java is a must'],
-  ])('asks for a side only in its choice when its other quote %s', (_, other) => {
-    const choice = 'Java or Kotlin';
-    const analysis = read(
-      [several('Java', choice), several('Kotlin', choice, other)],
-      [],
-      `${choice}.`,
-    );
-
-    expect(modes(analysis)).toEqual([['any_of', 'Java', 'Kotlin']]);
-    expect(analysis.dropped).toEqual([]);
   });
 
   it('makes no choice of a quote that the posting does not have', () => {
