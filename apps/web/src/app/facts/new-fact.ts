@@ -92,26 +92,31 @@ export const headOf = (container: ContainerResponse, facts: FactResponse[]) =>
       fact.containerId === container.id && fact.kind === HEADS[container.kind] && isLive(fact),
   );
 
-// The container's name, where it is that of its employer, school or project. Null where an import or a form
-// had to name it after something else: a degree, a title, or nothing at all.
+// What a fact gives as the name of its employer, school or project
+const statedName = (payload: FactPayload): string | null =>
+  payload.kind === 'employment'
+    ? payload.employer
+    : payload.kind === 'education'
+      ? payload.institution
+      : payload.kind === 'project'
+        ? payload.name
+        : null;
+
+// The container's name, where it is that of its employer, school or project. Null where it may not be: an
+// import or a form names a container after a degree or a title when nothing else is stated, and nothing at all
+// gets a placeholder. So where facts head the container, one of them must state the name.
 export function ownName(container: ContainerResponse, facts: FactResponse[]): string | null {
-  const standsIn =
-    (container.kind === 'project' && container.name === UNTITLED_PROJECT) ||
-    facts.some((fact) => {
-      const payload = (fact.current ?? fact.newest).payload;
-      const other =
-        payload.kind === 'employment'
-          ? payload.title
-          : payload.kind === 'education'
-            ? payload.credential
-            : null;
-      return (
-        fact.containerId === container.id &&
-        other !== null &&
-        nameKey(other) === nameKey(container.name)
-      );
-    });
-  return standsIn ? null : container.name;
+  if (container.kind === 'project' && container.name === UNTITLED_PROJECT) {
+    return null;
+  }
+  const heads = facts.filter(
+    (fact) => fact.containerId === container.id && fact.kind === HEADS[container.kind],
+  );
+  const stated = heads.some((fact) => {
+    const name = statedName((fact.current ?? fact.newest).payload);
+    return name !== null && nameKey(name) === nameKey(container.name);
+  });
+  return heads.length === 0 || stated ? container.name : null;
 }
 
 function detailOf(container: ContainerResponse, facts: FactResponse[]): string {

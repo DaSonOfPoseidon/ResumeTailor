@@ -583,6 +583,24 @@ describe('adding a fact by hand', () => {
     }
   });
 
+  it('fills in no degree as the school, also after the degree was edited', async () => {
+    const page = await render({
+      ...HEADLESS,
+      facts: [
+        fact('d1', DIPLOMA, {
+          kind: 'education',
+          schemaVersion: 1,
+          institution: null,
+          credential: 'Welding diploma, level 2',
+          field: null,
+          period: { start: null, end: null },
+        }),
+      ],
+    });
+    await page.openIn('Welding diploma');
+    expect(page.inForm('[name="institution"]')!.value).toBe('');
+  });
+
   it('fills in the name of the school or project that is chosen at the top', async () => {
     const page = await render();
     await page.open();
