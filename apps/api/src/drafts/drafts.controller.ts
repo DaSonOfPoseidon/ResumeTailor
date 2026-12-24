@@ -12,9 +12,9 @@ import {
 import {
   AcceptSuggestionRequest,
   AddUnitRequest,
+  DraftRevisionRequest,
   MoveUnitRequest,
   PageTargetRequest,
-  RemoveUnitRequest,
   SectionOrderRequest,
   UpdateUnitRequest,
   type DraftResponse,
@@ -64,7 +64,7 @@ export class DraftsController {
     @Param('unitId', ParseUUIDPipe) unitId: string,
     @Body() body: unknown,
   ): Promise<DraftResponse> {
-    const { expectedRevision } = parseBody(RemoveUnitRequest, body);
+    const { expectedRevision } = parseBody(DraftRevisionRequest, body);
     return this.drafts.removeUnit(id, unitId, expectedRevision);
   }
 
@@ -96,8 +96,9 @@ export class DraftsController {
 
   @Post('drafts/:id/refresh-headings')
   @HttpCode(200)
-  refresh(@Param('id', ParseUUIDPipe) id: string): Promise<DraftResponse> {
-    return this.drafts.refreshHeadings(id);
+  refresh(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown): Promise<DraftResponse> {
+    const { expectedRevision } = parseBody(DraftRevisionRequest, body);
+    return this.drafts.refreshHeadings(id, expectedRevision);
   }
 
   @Post('draft-suggestions/:id/accept')

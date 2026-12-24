@@ -273,6 +273,17 @@ describe('create', () => {
     expect(await drafts.get(applicationId)).toEqual(draft);
   });
 
+  it('heads nothing with a fact that has not started yet', async () => {
+    await approve(job('Engineer', 'Example Works', '2099-02', 'present'), await container('job'));
+    await approve(project('Route Planner', '2099', 'present'), await container('project'));
+    await approve({ ...school, period: { start: '2099', end: null } }, await container('school'));
+
+    const draft = await drafts.create(await newApplication());
+
+    expect(entries(draft)).toHaveLength(1);
+    expect(entries(draft)[0]).toMatchObject({ containerId: null, title: null });
+  });
+
   it('keeps the newest entries of a section that has too many', async () => {
     const works = await container('job');
     for (let year = 1971; year <= 2000; year += 1) {
@@ -672,49 +683,137 @@ describe('changes to the structure', () => {
 });
 
 describe('refreshHeadings', () => {
+  const refresh = (draft: DraftResponse) => drafts.refreshHeadings(draft.id, draft.revision);
+  const titles = (draft: DraftResponse, heading = 'Work experience') =>
+    section(draft, heading).entries.map((e) => [e.id, e.title]);
+  const write = (draft: DraftResponse, entryId: string, revisionId: string) =>
+    drafts.addUnit(draft.id, entryId, draft.revision, {
+      kind: 'bullet',
+      ...content('Wrote a sample tool', revisionId),
+    });
+
   it('writes each entry and the header from the facts as they are now', async () => {
     const works = await container('job');
     const junior = await approve(job('Junior Engineer', 'Example Works', '2016', '2018'), works);
     const senior = await approve(job('Senior Engineer', 'Example Works', '2019', 'present'), works);
-    const gone = await approve(job('Intern', 'Northwind Labs', '2015', '2015'), works);
     const done = await approve(did('Wrote a sample tool'), works);
     let draft = await drafts.create(await newApplication());
-    draft = await drafts.addUnit(draft.id, junior.factId, draft.revision, {
-      kind: 'bullet',
-      ...content('Wrote a sample tool', done.revisionId),
-    });
+    draft = await write(draft, junior.factId, done.revisionId);
     const [unit] = units(draft);
     await validate(draft, unit!);
 
-    expect(await drafts.refreshHeadings(draft.id)).toEqual(draft);
+    expect(await refresh(draft)).toEqual(draft);
 
     // both titles change, and each entry must get its own
     await revise(senior.factId, job('Staff Engineer', 'Example Works', '2019', '2025'));
     await revise(junior.factId, job('Engineer', 'Example Works', '2016', '2018'));
-    await facts.retire(gone.factId);
     const moved = { ...contact, emails: ['new@example.com'] };
     await saveContact(moved);
     const stale = await read(draft);
-    expect(Object.keys(stale.headingChecks).sort()).toEqual(
-      [senior.factId, junior.factId, gone.factId].sort(),
-    );
+    expect(Object.keys(stale.headingChecks).sort()).toEqual([senior.factId, junior.factId].sort());
 
-    const next = await drafts.refreshHeadings(draft.id);
+    const next = await refresh(draft);
 
     expect(next.revision).toBe(draft.revision + 1);
     expect(next.document.header).toEqual(moved);
-    expect(section(next, 'Work experience').entries.map((e) => [e.id, e.title])).toEqual([
+    expect(titles(next)).toEqual([
       [senior.factId, 'Staff Engineer'],
       [junior.factId, 'Engineer'],
-      // nothing says what it should be now, so it stays and is still reported
-      [gone.factId, 'Intern'],
     ]);
-    expect(Object.keys(next.headingChecks)).toEqual([gone.factId]);
+    expect(next.headingChecks).toEqual({});
     expect(units(next)).toEqual([unit]);
     expect(await validations(next)).toEqual([unit!.id]);
   });
 
-  it('refuses an unknown draft', async () => {
-    await expect(drafts.refreshHeadings(randomUUID())).rejects.toThrow(NotFoundException);
+  it('adds an entry for each fact that was approved since, newest first', async () => {
+    const works = await container('job');
+    const junior = await approve(job('Junior Engineer', 'Example Works', '2016', '2018'), works);
+    const done = await approve(did('Wrote a sample tool'), works);
+    let draft = await drafts.create(await newApplication());
+    draft = await write(draft, junior.factId, done.revisionId);
+    const skills = section(draft, 'Skills');
+
+    const other = await approve(
+      job('Engineer', 'Northwind Labs', '2019', '2020'),
+      await container('job'),
+    );
+    const senior = await approve(job('Senior Engineer', 'Example Works', '2022', 'present'), works);
+    const degree = await approve(school, await container('school'));
+    const tool = await approve(
+      project('Route Planner', '2024', 'present'),
+      await container('project'),
+    );
+    const next = await refresh(draft);
+
+    expect(titles(next)).toEqual([
+      [senior.factId, 'Senior Engineer'],
+      [junior.factId, 'Junior Engineer'],
+      [other.factId, 'Engineer'],
+    ]);
+    expect(titles(next, 'Education')).toEqual([[degree.factId, 'Bachelor of Science, Physics']]);
+    expect(titles(next, 'Projects')).toEqual([[tool.factId, 'Route Planner']]);
+    expect(section(next, 'Skills')).toEqual(skills);
+    expect(units(next)).toEqual(units(draft));
+    expect(await refresh(next)).toEqual(next);
+  });
+
+  it('drops an entry without text whose fact is no longer in use, and keeps one with text', async () => {
+    const works = await container('job');
+    const kept = await approve(job('Engineer', 'Example Works', '2016', '2018'), works);
+    const done = await approve(did('Wrote a sample tool'), works);
+    const gone = await approve(
+      job('Intern', 'Northwind Labs', '2015', '2015'),
+      await container('job'),
+    );
+    const later = await approve(
+      job('Advisor', 'Sample Trust', '2014', '2014'),
+      await container('job'),
+    );
+    let draft = await drafts.create(await newApplication());
+    draft = await write(draft, kept.factId, done.revisionId);
+    await facts.retire(kept.factId);
+    await facts.retire(gone.factId);
+    // revised to a date that is still ahead, so it heads nothing yet
+    await revise(later.factId, job('Advisor', 'Sample Trust', '2099', 'present'));
+    expect(Object.keys((await read(draft)).headingChecks).sort()).toEqual(
+      [kept.factId, gone.factId, later.factId].sort(),
+    );
+
+    const next = await refresh(draft);
+
+    // nothing says what its heading should be now, so it stays and is still reported
+    expect(titles(next)).toEqual([[kept.factId, 'Engineer']]);
+    expect(Object.keys(next.headingChecks)).toEqual([kept.factId]);
+    expect(units(next)).toEqual(units(draft));
+    const emptied = await drafts.removeUnit(next.id, units(next)[0]!.id, next.revision);
+    expect(titles(await refresh(emptied))).toEqual([]);
+  });
+
+  it('never drops text to make room in a full section', async () => {
+    const works = await container('job');
+    const oldest = await approve(job('First', 'Example Works', '1970', '1970'), works);
+    const done = await approve(did('Wrote a sample tool'), works);
+    let draft = await drafts.create(await newApplication());
+    draft = await write(draft, oldest.factId, done.revisionId);
+    for (let year = 1971; year <= 2000; year += 1) {
+      await approve(job(`Title ${year}`, 'Northwind Labs', `${year}`, `${year}`), works);
+    }
+
+    const next = await refresh(draft);
+
+    const held = section(next, 'Work experience').entries.map((e) => e.title);
+    expect(held).toHaveLength(30);
+    expect([held[0], held.at(-2), held.at(-1)]).toEqual(['Title 2000', 'Title 1972', 'First']);
+    expect(units(next)).toEqual(units(draft));
+  });
+
+  it('is refused at another revision of the draft, and for an unknown one', async () => {
+    const draft = await drafts.create(await newApplication());
+    await saveContact({ ...contact, emails: ['new@example.com'] });
+    await drafts.setPageTarget(draft.id, draft.revision, 2);
+
+    await expect(refresh(draft)).rejects.toThrow(ConflictException);
+    expect((await read(draft)).document.header).toEqual(contact);
+    await expect(drafts.refreshHeadings(randomUUID(), 1)).rejects.toThrow(NotFoundException);
   });
 });

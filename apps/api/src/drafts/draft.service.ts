@@ -27,6 +27,8 @@ import { profile, skill } from '../db/schema/facts.js';
 import { application } from '../db/schema/postings.js';
 import { type ApprovedFact, FactService } from '../facts/facts.service.js';
 import { DB } from '../jobs/jobs.module.js';
+import { monthNow } from '../scoring/experience.js';
+import { isValid } from '../scoring/settle.js';
 import { checkEntry, checkUnit, entryHeading } from '../truth/code-checks.js';
 
 // as much as an integer column holds
@@ -56,26 +58,51 @@ const newestFirst = (a: ResumeEntry, b: ResumeEntry) => {
   return bEnd!.localeCompare(aEnd!) || bStart!.localeCompare(aStart!);
 };
 
-// One entry for each fact of the kind, with that fact's id, so that its heading can be written again. The
-// titles at one employer stand next to each other.
-function entriesOf(facts: ApprovedFact[], kind: (typeof HEADED)[number][1]): ResumeEntry[] {
-  const sorted = facts
-    .filter(({ payload }) => payload.kind === kind)
-    .map(({ factId, containerId, payload }) => ({
-      id: factId,
-      containerId,
-      ...entryHeading(payload)!,
-      units: [],
-    }))
-    .sort(newestFirst)
-    // cut before the grouping, which would put an old title ahead of a newer job elsewhere
-    .slice(0, MAX_SECTION_ENTRIES);
+// The facts that may head an entry now: none that has not started yet
+const holding = (facts: ApprovedFact[], now: Date) =>
+  facts.filter(({ payload }) => isValid(payload, monthNow(now)));
+
+// The titles at one employer next to each other, the employer with the newest first
+function byEmployer(sorted: ResumeEntry[]): ResumeEntry[] {
   const employers = new Map<string, ResumeEntry[]>();
   for (const entry of sorted) {
     const employer = entry.org?.toLowerCase() ?? entry.id;
     employers.set(employer, [...(employers.get(employer) ?? []), entry]);
   }
   return [...employers.values()].flat();
+}
+
+// The entries of a section that facts of one kind head: one for each fact, with that fact's id, so that its
+// heading can be written again. An entry of `before` whose fact is not among them stays only while it has
+// text.
+function headed(
+  facts: ApprovedFact[],
+  kind: (typeof HEADED)[number][1],
+  before: ResumeEntry[] = [],
+): ResumeEntry[] {
+  const units = new Map(before.map((entry) => [entry.id, entry.units]));
+  const current = facts
+    .filter(({ payload }) => payload.kind === kind)
+    .map(({ factId, containerId, payload }) => ({
+      id: factId,
+      containerId,
+      ...entryHeading(payload)!,
+      units: units.get(factId) ?? [],
+    }));
+  const ids = new Set(current.map(({ id }) => id));
+  const all = [...current, ...before.filter(({ id, units }) => !ids.has(id) && units.length > 0)];
+  // text is never dropped, and the room that is left goes to the newest of the others
+  const written = all.filter((entry) => entry.units.length > 0);
+  const fitting = new Set(
+    all
+      .filter((entry) => entry.units.length === 0)
+      .sort(newestFirst)
+      .slice(0, MAX_SECTION_ENTRIES - written.length),
+  );
+  // cut before the grouping, which would put an old title ahead of a newer job elsewhere
+  return byEmployer(
+    all.filter((entry) => entry.units.length > 0 || fitting.has(entry)).sort(newestFirst),
+  );
 }
 
 function newDocument(header: ConfirmedContact, facts: ApprovedFact[]): ResumeDocument {
@@ -93,7 +120,7 @@ function newDocument(header: ConfirmedContact, facts: ApprovedFact[]): ResumeDoc
       ...HEADED.map(([heading, kind]) => ({
         id: randomUUID(),
         heading,
-        entries: entriesOf(facts, kind),
+        entries: headed(facts, kind),
       })),
       skills,
     ],
@@ -129,8 +156,9 @@ function expectDraft(draft: Draft, revision: number): void {
   }
 }
 
-// The resume that is being worked on for an application. Every write locks the draft, and compares the
-// revision that its sender saw: a unit's for its text, the draft's for what it holds and in which order.
+// The resume that is being worked on for an application. Every write locks the draft. A change of the
+// document compares the revision that its sender saw: a unit's for its text, the draft's for what it holds
+// and in which order. A suggestion is decided once.
 // Text is stored whatever the checks say of it: they are worked out again on every read.
 @Injectable()
 export class DraftService {
@@ -153,7 +181,8 @@ export class DraftService {
       if (!posting) {
         throw new NotFoundException(`No application ${applicationId}`);
       }
-      const document = newDocument(await this.contact(tx), await this.facts.approvedFacts(tx));
+      const facts = holding(await this.facts.approvedFacts(tx), new Date());
+      const document = newDocument(await this.contact(tx), facts);
       const added = await tx
         .insert(documentDraft)
         .values({ applicationId, jobPostingRevisionId: posting.revisionId, document })
@@ -323,17 +352,17 @@ export class DraftService {
     return this.byId(draftId);
   }
 
-  // Writes the header and the headings again from the record as it is now. An entry whose fact is no longer
-  // in use stays as it is, and every read reports it.
-  async refreshHeadings(draftId: string): Promise<DraftResponse> {
-    await this.change(draftId, async (tx, { document }) => {
-      document.header = await this.contact(tx);
-      const facts = new Map(
-        (await this.facts.approvedFacts(tx)).map((fact) => [fact.factId, fact.payload]),
-      );
-      for (const entry of entriesIn(document)) {
-        const payload = facts.get(entry.id);
-        Object.assign(entry, payload && entryHeading(payload));
+  // Writes the header and the headed sections again from the record as it is now, which also adds what was
+  // approved since. An entry with text whose fact is no longer in use stays, and every read reports it.
+  async refreshHeadings(draftId: string, expectedRevision: number): Promise<DraftResponse> {
+    await this.change(draftId, async (tx, draft) => {
+      expectDraft(draft, expectedRevision);
+      draft.document.header = await this.contact(tx);
+      const facts = holding(await this.facts.approvedFacts(tx), new Date());
+      for (const [heading, kind] of HEADED) {
+        // no route changes the heading of a section
+        const section = draft.document.sections.find((one) => one.heading === heading)!;
+        section.entries = headed(facts, kind, section.entries);
       }
     });
     return this.byId(draftId);
@@ -434,6 +463,8 @@ export class DraftService {
           throw new NotFoundException('There is no such draft');
         }
         const facts = await this.facts.approvedFacts(tx);
+        const now = new Date();
+        const heads = holding(facts, now);
         const skills = await tx.select().from(skill);
         const suggestions = await tx
           .select()
@@ -441,7 +472,6 @@ export class DraftService {
           .where(and(eq(draftSuggestion.draftId, draft.id), eq(draftSuggestion.status, 'open')))
           .orderBy(asc(draftSuggestion.createdAt), asc(draftSuggestion.id));
         const entries = entriesIn(draft.document);
-        const now = new Date();
         return {
           id: draft.id,
           applicationId: draft.applicationId,
@@ -455,7 +485,7 @@ export class DraftService {
           headingChecks: Object.fromEntries(
             entries.flatMap((entry) => {
               // against its own fact: another title of the same job doesn't make it right
-              const own = facts.filter(({ factId }) => factId === entry.id);
+              const own = heads.filter(({ factId }) => factId === entry.id);
               const results = checkEntry(entry, own);
               return results.length > 0 ? [[entry.id, results]] : [];
             }),

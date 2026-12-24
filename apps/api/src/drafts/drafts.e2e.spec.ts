@@ -110,6 +110,7 @@ describe('drafts', () => {
     await post(`/api/drafts/${id}/units/${id}/move`, { expectedRevision: 1 }).expect(400);
     await put(`/api/drafts/${id}/section-order`, { expectedRevision: 1 }).expect(400);
     await put(`/api/drafts/${id}/page-target`, { expectedRevision: 1, pageTarget: 3 }).expect(400);
+    await post(`/api/drafts/${id}/refresh-headings`).expect(400);
     await post(`/api/draft-suggestions/${id}/accept`).expect(400);
     await post(`/api/draft-suggestions/1/discard`).expect(400);
   });
@@ -166,7 +167,9 @@ describe('drafts', () => {
       }).expect(200),
     );
     expect(draft.document.pageTarget).toBe(2);
-    expect(draftOf(await post(`${base}/refresh-headings`).expect(200))).toEqual(draft);
+    const at = { expectedRevision: draft.revision };
+    expect(draftOf(await post(`${base}/refresh-headings`, at).expect(200))).toEqual(draft);
+    await post(`${base}/refresh-headings`, { expectedRevision: 1 }).expect(409);
 
     // a model's text that came too late, for each of the two answers
     const service = app.get(DraftService);

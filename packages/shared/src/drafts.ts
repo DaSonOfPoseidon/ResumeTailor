@@ -16,8 +16,9 @@ export type UpdateUnitRequest = z.infer<typeof UpdateUnitRequest>;
 export const AddUnitRequest = UnitContent.extend({ ...expected, kind: UnitKind });
 export type AddUnitRequest = z.infer<typeof AddUnitRequest>;
 
-export const RemoveUnitRequest = z.object(expected);
-export type RemoveUnitRequest = z.infer<typeof RemoveUnitRequest>;
+// For a change that only needs the draft's revision: removing a unit, and writing the headings again
+export const DraftRevisionRequest = z.object(expected);
+export type DraftRevisionRequest = z.infer<typeof DraftRevisionRequest>;
 
 // A unit is moved within its entry only: elsewhere it would stand under another job's heading
 export const MoveUnitRequest = z.object({ ...expected, position: z.int().nonnegative() });

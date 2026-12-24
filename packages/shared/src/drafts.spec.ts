@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   AcceptSuggestionRequest,
   AddUnitRequest,
+  DraftRevisionRequest,
   MoveUnitRequest,
   PageTargetRequest,
   SectionOrderRequest,
@@ -53,5 +54,7 @@ describe('structure requests', () => {
     expect(PageTargetRequest.safeParse({ expectedRevision: 1, pageTarget: 3 }).success).toBe(false);
     expect(AcceptSuggestionRequest.safeParse({ expectedRevision: 1 }).success).toBe(true);
     expect(AcceptSuggestionRequest.safeParse({}).success).toBe(false);
+    expect(DraftRevisionRequest.safeParse({ expectedRevision: 1 }).success).toBe(true);
+    expect(DraftRevisionRequest.safeParse({}).success).toBe(false);
   });
 });
