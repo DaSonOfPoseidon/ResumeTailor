@@ -23,7 +23,6 @@ import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
 import { fact, factRevision, factRevisionDecision, profile, skill } from '../db/schema/facts.js';
-import { aiCall } from '../db/schema/llm.js';
 import {
   application,
   gapQuestion,
@@ -39,6 +38,7 @@ import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
 import { LlmService } from '../llm/llm.module.js';
+import { hasAnswer } from '../llm/run-task.js';
 import { orNull } from '../llm/tasks/fields.js';
 import { type AssessedFit, fitAssessmentTask, type FitInput } from '../llm/tasks/fit-assessment.js';
 import { type AnalyzedPosting, postingAnalysisTask } from '../llm/tasks/posting-analysis.js';
@@ -393,21 +393,11 @@ export class ApplicationsService implements OnModuleInit {
       {
         ...(await this.options(ctx)),
         // the cache holds the reading that found nothing. A retry of this step takes what it paid for from it.
-        bypassCache: row!.analysis !== null && !(await this.answered(ctx.stepId)),
+        bypassCache: row!.analysis !== null && !(await hasAnswer(this.db, ctx.stepId)),
       },
     );
     const checked = checkQuotes(withIds(output), row!.text);
     return dedupeRequirements(checked, await this.db.select().from(skill));
-  }
-
-  // Whether a model call of this step went through, so that its answer is in the cache
-  private async answered(stepId: string): Promise<boolean> {
-    const [call] = await this.db
-      .select({ id: aiCall.id })
-      .from(aiCall)
-      .where(and(eq(aiCall.jobStepId, stepId), eq(aiCall.outcome, 'succeeded')))
-      .limit(1);
-    return call !== undefined;
   }
 
   private async compareFacts(ctx: StepContext): Promise<ItemAssessment[]> {
@@ -436,7 +426,7 @@ export class ApplicationsService implements OnModuleInit {
       ...(await this.options(ctx)),
       // as for the posting: the cache may hold the answer that could not be used
       bypassCache:
-        (await this.lastUnusable(ctx.subjectId!, items)) && !(await this.answered(ctx.stepId)),
+        (await this.lastUnusable(ctx.subjectId!, items)) && !(await hasAnswer(this.db, ctx.stepId)),
     });
     const at = <T>(list: readonly T[], letter: string, ref: string) =>
       ref.startsWith(letter) ? list[Number(ref.slice(1)) - 1] : undefined;

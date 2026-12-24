@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { inspect } from 'node:util';
 import {
   BadRequestException,
   ConflictException,
@@ -848,5 +849,343 @@ describe('refreshHeadings', () => {
     await expect(refresh(draft)).rejects.toThrow(ConflictException);
     expect((await read(draft)).document.header).toEqual(contact);
     await expect(drafts.refreshHeadings(randomUUID(), 1)).rejects.toThrow(NotFoundException);
+  });
+});
+
+describe('leaving an entry out', () => {
+  const titles = (draft: DraftResponse) =>
+    section(draft, 'Work experience').entries.map((e) => e.title);
+  async function twoJobs() {
+    const made = await withUnits('Wrote a tool');
+    const other = await approve(
+      job('Intern', 'Northwind Labs', '2015', '2015'),
+      await container('job'),
+    );
+    const draft = await drafts.refreshHeadings(made.draft.id, made.draft.revision);
+    return { ...made, draft, other };
+  }
+
+  it('drops the entry with its text, and keeps it out when the headings are written again', async () => {
+    const { draft, done, entryId, ids } = await twoJobs();
+    await validate(draft, unitOf(draft, ids[0]!));
+    await drafts.updateUnit(draft.id, ids[0]!, 1, content('Typed by me', done.revisionId));
+    await drafts.applyAiUnit(draft.id, ids[0]!, 1, content('From a model', done.revisionId));
+    const before = await read(draft);
+    await validate(before, unitOf(before, ids[0]!));
+
+    const next = await drafts.removeEntry(before.id, entryId, before.revision);
+
+    expect(titles(next)).toEqual(['Intern']);
+    expect(next.revision).toBe(before.revision + 1);
+    expect(units(next)).toEqual([]);
+    expect(next.suggestions).toEqual([]);
+    expect(await validations(next)).toEqual([]);
+    const refreshed = await drafts.refreshHeadings(next.id, next.revision);
+    expect(refreshed).toEqual(next);
+  });
+
+  it('is undone without the text, and the entry is then headed by the record again', async () => {
+    const { draft, entryId } = await twoJobs();
+    const without = await drafts.removeEntry(draft.id, entryId, draft.revision);
+
+    const next = await drafts.restoreEntry(without.id, entryId, without.revision);
+
+    expect(titles(next)).toEqual(['Engineer', 'Intern']);
+    expect(units(next)).toEqual([]);
+    expect(next.document.removedEntries).toEqual([]);
+    expect(next.headingChecks).toEqual({});
+  });
+
+  it('is refused at another revision, for skills and for what is not there', async () => {
+    const { draft, entryId } = await twoJobs();
+    const skills = section(draft, 'Skills').entries[0]!.id;
+
+    await expect(drafts.removeEntry(draft.id, entryId, 1)).rejects.toThrow(ConflictException);
+    await expect(drafts.removeEntry(draft.id, skills, draft.revision)).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(drafts.removeEntry(draft.id, randomUUID(), draft.revision)).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(drafts.restoreEntry(draft.id, entryId, draft.revision)).rejects.toThrow(
+      NotFoundException,
+    );
+    const without = await drafts.removeEntry(draft.id, entryId, draft.revision);
+    await expect(drafts.restoreEntry(without.id, entryId, draft.revision)).rejects.toThrow(
+      ConflictException,
+    );
+  });
+});
+
+describe('the text that tailoring writes', () => {
+  const line = (text: string, revisionId: string) => ({
+    kind: 'bullet' as const,
+    ...content(text, revisionId),
+    origin: 'worded' as const,
+  });
+  // tailoring that writes these lines under the first job
+  const tailor = (applicationId: string, ...lines: ReturnType<typeof line>[]) =>
+    pg.db.transaction((tx) =>
+      drafts.tailor(tx, applicationId, (document) => {
+        const [first, ...others] = document.sections[0]!.entries;
+        return new Map([[first!.id, lines], ...others.map((e) => [e.id, []] as const)]);
+      }),
+    );
+  async function oneJob() {
+    const works = await container('job');
+    await approve(job('Engineer', 'Example Works', '2020', 'present'), works);
+    const tool = await approve(did('Wrote a sample tool'), works);
+    const docs = await approve(did('Wrote the docs'), works);
+    return { works, tool, docs, applicationId: await newApplication() };
+  }
+
+  it('makes the draft when there is none', async () => {
+    const { tool, applicationId } = await oneJob();
+
+    await tailor(applicationId, line('Wrote a tool', tool.revisionId));
+
+    const draft = await drafts.get(applicationId);
+    expect(draft).toMatchObject({ revision: 1, suggestions: [] });
+    expect(units(draft)).toEqual([
+      {
+        id: expect.any(String),
+        revision: 1,
+        ...line('Wrote a tool', tool.revisionId),
+      },
+    ]);
+  });
+
+  it('replaces what it wrote before, and takes the approval with it', async () => {
+    const { tool, docs, applicationId } = await oneJob();
+    await tailor(applicationId, line('Wrote a tool', tool.revisionId));
+    const before = await drafts.get(applicationId);
+    await validate(before, units(before)[0]!);
+
+    await tailor(applicationId, line('Wrote docs', docs.revisionId));
+
+    const next = await drafts.get(applicationId);
+    expect(units(next).map((u) => u.text)).toEqual(['Wrote docs']);
+    expect(next.revision).toBe(2);
+    expect(await validations(next)).toEqual([]);
+  });
+
+  it('keeps what the user wrote or changed, with its own line beside it as a suggestion', async () => {
+    const { tool, docs, applicationId } = await oneJob();
+    await tailor(applicationId, line('Wrote a tool', tool.revisionId));
+    let draft = await drafts.get(applicationId);
+    const [mine] = units(draft);
+    draft = await drafts.updateUnit(draft.id, mine!.id, 1, content('My tool', tool.revisionId));
+    expect(units(draft)[0]!.origin).toBeUndefined();
+    const entryId = section(draft, 'Work experience').entries[0]!.id;
+    draft = await drafts.addUnit(draft.id, entryId, draft.revision, {
+      kind: 'bullet',
+      ...content('Added by me', tool.revisionId),
+    });
+    const kept = units(draft);
+    await validate(draft, kept[0]!);
+    // the fact was revised since the user's line was written
+    const revised = await revise(tool.factId, did('Wrote a better sample tool'));
+
+    const again = () =>
+      tailor(
+        applicationId,
+        line('Wrote the docs', docs.revisionId),
+        line('Wrote a better tool', revised),
+      );
+    await again();
+    await again();
+
+    const next = await drafts.get(applicationId);
+    expect(units(next).map((u) => u.text)).toEqual(['Wrote the docs', 'My tool', 'Added by me']);
+    expect(units(next).slice(1)).toEqual(kept);
+    expect(await validations(next)).toEqual([kept[0]!.id]);
+    expect(next.suggestions).toMatchObject([
+      {
+        unitId: kept[0]!.id,
+        madeForRevision: 2,
+        text: 'Wrote a better tool',
+        supportingFactRevisionIds: [revised],
+      },
+    ]);
+  });
+
+  it('offers every line of the facts that one text of the user cites', async () => {
+    const { tool, docs, applicationId } = await oneJob();
+    await tailor(applicationId);
+    let draft = await drafts.get(applicationId);
+    const entryId = section(draft, 'Work experience').entries[0]!.id;
+    draft = await drafts.addUnit(draft.id, entryId, draft.revision, {
+      kind: 'bullet',
+      text: 'Wrote a tool and its docs',
+      supportingFactRevisionIds: [tool.revisionId, docs.revisionId],
+    });
+    const again = () =>
+      tailor(
+        applicationId,
+        line('Wrote a tool', tool.revisionId),
+        line('Wrote docs', docs.revisionId),
+      );
+
+    await again();
+    await again();
+
+    const next = await drafts.get(applicationId);
+    expect(units(next)).toEqual(units(draft));
+    expect(next.suggestions.map((s) => [s.unitId, s.text]).sort()).toEqual([
+      [units(draft)[0]!.id, 'Wrote a tool'],
+      [units(draft)[0]!.id, 'Wrote docs'],
+    ]);
+  });
+
+  // puts the user's text about `fact` under the first job entry
+  async function mine(applicationId: string, fact: string) {
+    await tailor(applicationId);
+    const draft = await drafts.get(applicationId);
+    const entryId = section(draft, 'Work experience').entries[0]!.id;
+    return drafts.addUnit(draft.id, entryId, draft.revision, {
+      kind: 'bullet',
+      ...content('My tool', fact),
+    });
+  }
+  const underJobs = async (applicationId: string) => {
+    const draft = await drafts.get(applicationId);
+    return {
+      jobs: section(draft, 'Work experience').entries.map((entry) => [
+        entry.title,
+        entry.units.map((unit) => unit.text),
+      ]),
+      suggested: draft.suggestions.map((s) => [s.unitId, s.text]),
+    };
+  };
+
+  it('offers a line for the user’s text of its fact under an older title of the job', async () => {
+    const { works, tool, docs, applicationId } = await oneJob();
+    const draft = await mine(applicationId, tool.revisionId);
+    // newer, so the work without dates is its work now
+    await approve(job('Senior Engineer', 'Example Works', '2024', 'present'), works);
+    const again = () =>
+      tailor(
+        applicationId,
+        line('Wrote a tool', tool.revisionId),
+        line('Wrote docs', docs.revisionId),
+      );
+
+    await again();
+    await again();
+
+    expect(await underJobs(applicationId)).toEqual({
+      jobs: [
+        ['Senior Engineer', ['Wrote docs']],
+        ['Engineer', ['My tool']],
+      ],
+      suggested: [[units(draft)[0]!.id, 'Wrote a tool']],
+    });
+  });
+
+  it('writes a line although a text under another employer cites its fact', async () => {
+    const { tool, applicationId } = await oneJob();
+    const other = await container('job');
+    await approve(job('Intern', 'Sample Trust', '2015', '2015'), other);
+    await tailor(applicationId);
+    const draft = await drafts.get(applicationId);
+    const older = section(draft, 'Work experience').entries[1]!.id;
+    await drafts.addUnit(draft.id, older, draft.revision, {
+      kind: 'bullet',
+      ...content('My tool', tool.revisionId),
+    });
+
+    await tailor(applicationId, line('Wrote a tool', tool.revisionId));
+
+    expect(await underJobs(applicationId)).toEqual({
+      jobs: [
+        ['Engineer', ['Wrote a tool']],
+        ['Intern', ['My tool']],
+      ],
+      suggested: [],
+    });
+  });
+
+  it('suggests nothing that the user’s own text already says', async () => {
+    const { tool, applicationId } = await oneJob();
+    await tailor(applicationId);
+    let draft = await drafts.get(applicationId);
+    const entryId = section(draft, 'Work experience').entries[0]!.id;
+    draft = await drafts.addUnit(draft.id, entryId, draft.revision, {
+      kind: 'bullet',
+      ...content('Wrote a tool', tool.revisionId),
+    });
+
+    await tailor(applicationId, line('Wrote a tool', tool.revisionId));
+
+    expect(await drafts.get(applicationId)).toEqual(draft);
+  });
+
+  it('never gives an entry more texts than it holds, at the cost of its own', async () => {
+    const { tool, docs, applicationId } = await oneJob();
+    await tailor(applicationId);
+    let draft = await drafts.get(applicationId);
+    const entryId = section(draft, 'Work experience').entries[0]!.id;
+    for (let i = 0; i < 39; i += 1) {
+      draft = await drafts.addUnit(draft.id, entryId, draft.revision, {
+        kind: 'bullet',
+        ...content(`Mine ${'x'.repeat(i + 1)}`, tool.revisionId),
+      });
+    }
+
+    await tailor(
+      applicationId,
+      line('Wrote the docs', docs.revisionId),
+      line('Wrote docs too', docs.revisionId),
+    );
+
+    const next = await drafts.get(applicationId);
+    expect(units(next).map((u) => u.text)).toEqual([
+      'Wrote the docs',
+      ...units(draft).map((u) => u.text),
+    ]);
+  });
+
+  it('adds what was approved since, and leaves out what the user removed', async () => {
+    const { tool, applicationId } = await oneJob();
+    await tailor(applicationId, line('Wrote a tool', tool.revisionId));
+    const draft = await drafts.get(applicationId);
+    const [entry] = section(draft, 'Work experience').entries;
+    await approve(job('Intern', 'Northwind Labs', '2015', '2015'), await container('job'));
+    await drafts.removeEntry(draft.id, entry!.id, draft.revision);
+
+    await tailor(applicationId);
+
+    const next = await drafts.get(applicationId);
+    expect(section(next, 'Work experience').entries.map((e) => e.title)).toEqual(['Intern']);
+    expect(next.document.removedEntries).toEqual([entry!.id]);
+  });
+});
+
+describe('a write that the database refuses', () => {
+  it('names no text of the document', async () => {
+    const { draft, done, ids } = await withUnits('Wrote a tool');
+    await admin.query(
+      'ALTER TABLE document_draft ADD CONSTRAINT refuse_all CHECK (false) NOT VALID',
+    );
+    try {
+      const failure = await drafts
+        .updateUnit(draft.id, ids[0]!, 1, content('A private line', done.revisionId))
+        .then(
+          () => undefined,
+          (error: unknown) => error as Error,
+        );
+      const made = await drafts.create(await newApplication()).then(
+        () => undefined,
+        (error: unknown) => error as Error,
+      );
+
+      for (const error of [failure, made]) {
+        expect(error?.message).toContain('refuse_all');
+        // what Nest would log
+        expect(inspect(error, { depth: 10 })).not.toMatch(/private line|Alex Example/);
+      }
+    } finally {
+      await admin.query('ALTER TABLE document_draft DROP CONSTRAINT refuse_all');
+    }
   });
 });

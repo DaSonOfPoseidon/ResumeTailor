@@ -596,6 +596,16 @@ async function closeStarted(db: Pick<Db, 'transaction'>, which: SQL): Promise<vo
   });
 }
 
+// Whether a model call of a step went through, so that its answer is in the cache
+export async function hasAnswer(db: Pick<Db, 'select'>, stepId: string): Promise<boolean> {
+  const [call] = await db
+    .select({ id: aiCall.id })
+    .from(aiCall)
+    .where(and(eq(aiCall.jobStepId, stepId), eq(aiCall.outcome, 'succeeded')))
+    .limit(1);
+  return call !== undefined;
+}
+
 // The workflow engine calls this when a step's worker is gone: it picks the step up again, gives up on it,
 // or the user cancelled it
 export async function markPossiblyBilled(
