@@ -52,8 +52,8 @@ function headingPeriod(period: ResumeEntry['dates']): string {
       <app-tailor-start [applicationId]="applicationId()" (started)="store.tailorStarted($event)" />
     }
     @if (store.draft(); as draft) {
-      <div class="columns">
-        <div>
+      <div class="columns" [class.large]="preview.large()">
+        <div [hidden]="preview.large()">
           <p class="progress" role="status" data-test="progress">
             {{ approved() }} of {{ store.units().length }} lines approved.
           </p>
@@ -241,6 +241,7 @@ function headingPeriod(period: ResumeEntry['dates']): string {
           }
         </div>
         <app-preview
+          #preview
           [draftId]="draft.id"
           [revision]="draft.revision"
           [target]="draft.document.pageTarget"

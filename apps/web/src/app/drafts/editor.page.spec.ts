@@ -240,6 +240,24 @@ describe('EditorPage', () => {
     expect(card('s2').querySelector('[data-test="back-fact"]')).not.toBeNull();
   });
 
+  it('hides the lines while the preview is large', async () => {
+    const { root, tick, answer, click } = await open();
+    await tick(600);
+    await answer('GET', 'drafts/d1/preview', {
+      revision: 5,
+      pages: ['<svg/>'],
+      pageCount: 1,
+      overflow: null,
+    });
+    const lines = root.querySelector<HTMLElement>('.columns > div')!;
+    expect(lines.hidden).toBe(false);
+
+    await click('larger');
+
+    expect(lines.hidden).toBe(true);
+    expect(root.querySelector('.columns')!.classList).toContain('large');
+  });
+
   it('saves a text once typing stops, and keeps what was typed while it was saved', async () => {
     const { tick, type, sent, answer, none, field } = await open();
 

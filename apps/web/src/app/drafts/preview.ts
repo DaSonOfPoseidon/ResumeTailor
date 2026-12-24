@@ -1,10 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  afterNextRender,
   Component,
   computed,
   DestroyRef,
   effect,
+  ElementRef,
   inject,
+  Injector,
   input,
   output,
   signal,
@@ -23,7 +26,14 @@ type Shown = Omit<DraftPreviewResponse, 'pages'> & { urls: string[] };
 @Component({
   selector: 'app-preview',
   template: `
-    <h2 id="preview">Preview</h2>
+    <div class="head">
+      <h2 id="preview">Preview</h2>
+      @if (shown()) {
+        <button type="button" data-test="larger" #larger (click)="toggle(larger)">
+          {{ large() ? 'Back to the lines' : 'Larger preview' }}
+        </button>
+      }
+    </div>
     @if (error()) {
       <p role="alert" class="error">{{ error() }}</p>
       <button type="button" data-test="retry" (click)="load()">Try again</button>
@@ -42,7 +52,7 @@ type Shown = Omit<DraftPreviewResponse, 'pages'> & { urls: string[] };
             <ul>
               @for (id of p.overflow.unitIds; track id) {
                 <li>
-                  <button type="button" data-test="past" (click)="goto.emit(id)">
+                  <button type="button" data-test="past" (click)="toLine(id)">
                     {{ lines().get(id) ?? 'A line' }}
                   </button>
                 </li>
@@ -51,15 +61,22 @@ type Shown = Omit<DraftPreviewResponse, 'pages'> & { urls: string[] };
           }
         </div>
       }
-      @for (url of p.urls; track url) {
-        <figure>
-          <img
-            [src]="url"
-            [alt]="'Page ' + ($index + 1) + ' of ' + p.pageCount + ' of your resume'"
-          />
-          <figcaption class="note">Page {{ $index + 1 }} of {{ p.pageCount }}</figcaption>
-        </figure>
-      }
+      <div
+        class="sheets"
+        [attr.tabindex]="large() ? 0 : null"
+        [attr.role]="large() ? 'region' : null"
+        [attr.aria-label]="large() ? 'Pages' : null"
+      >
+        @for (url of p.urls; track url) {
+          <figure>
+            <img
+              [src]="url"
+              [alt]="'Page ' + ($index + 1) + ' of ' + p.pageCount + ' of your resume'"
+            />
+            <figcaption class="note">Page {{ $index + 1 }} of {{ p.pageCount }}</figcaption>
+          </figure>
+        }
+      </div>
     } @else if (!error()) {
       <p class="note" role="status">Making the preview…</p>
     }
@@ -68,8 +85,16 @@ type Shown = Omit<DraftPreviewResponse, 'pages'> & { urls: string[] };
     :host {
       display: block;
     }
+    .head {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2) var(--space-3);
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: var(--space-3);
+    }
     h2 {
-      margin-top: 0;
+      margin: 0;
     }
     figure {
       margin: 0 0 var(--space-3);
@@ -79,6 +104,14 @@ type Shown = Omit<DraftPreviewResponse, 'pages'> & { urls: string[] };
       width: 100%;
       background: var(--paper);
       border: 1px solid var(--line);
+    }
+    // on a narrow screen a large page would be no larger than before: it is kept wide enough to be read, and
+    // is scrolled sideways
+    :host.large .sheets {
+      overflow-x: auto;
+    }
+    :host.large img {
+      min-width: 42rem;
     }
     ul {
       padding: 0;
@@ -92,6 +125,7 @@ type Shown = Omit<DraftPreviewResponse, 'pages'> & { urls: string[] };
       white-space: nowrap;
     }
   `,
+  host: { '[class.large]': 'large()' },
 })
 export class Preview {
   private readonly api = inject(DraftsApi);
@@ -104,12 +138,18 @@ export class Preview {
   readonly lines = input.required<ReadonlyMap<string, string>>();
   readonly goto = output<string>();
 
+  // whether the pages are shown at the full width of the content, in place of the lines
+  readonly large = signal(false);
   protected readonly shown = signal<Shown | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly old = computed(() => (this.shown()?.revision ?? 0) < this.revision());
   private timer: ReturnType<typeof setTimeout> | undefined;
   // counts the requests, so that an answer to an older one changes nothing
   private turn = 0;
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  // how far down the lines were read when the pages took their place
+  private scrolled = 0;
 
   constructor() {
     effect(() => {
@@ -149,6 +189,32 @@ export class Preview {
         this.error.set(errorText(error));
       }
     }
+  }
+
+  protected toggle(button: HTMLButtonElement): void {
+    const large = !this.large();
+    if (large) {
+      this.scrolled = window.scrollY;
+    }
+    this.large.set(large);
+    afterNextRender(
+      () => {
+        if (large) {
+          this.host.nativeElement.scrollIntoView();
+        } else {
+          window.scrollTo(0, this.scrolled);
+        }
+        // a press with a mouse leaves the focus in a field that is now hidden
+        button.focus({ preventScroll: true });
+      },
+      { injector: this.injector },
+    );
+  }
+
+  // the line is hidden while the pages are large
+  protected toLine(id: string): void {
+    this.large.set(false);
+    this.goto.emit(id);
   }
 
   private schedule(ms: number): void {

@@ -32,6 +32,18 @@ app-preview {
   top: var(--space-3);
   max-height: calc(100vh - var(--space-4));
   overflow-y: auto;
+  // below what the last action did, which stays at the top
+  scroll-margin-top: 3rem;
+}
+
+// the larger preview takes the whole width, in place of the lines
+.columns.large {
+  grid-template-columns: minmax(0, 1fr);
+
+  app-preview {
+    position: static;
+    max-height: none;
+  }
 }
 
 .progress {

@@ -121,4 +121,51 @@ describe('Preview', () => {
     root.querySelector<HTMLButtonElement>('[data-test="past"]')!.click();
     expect(asked).toEqual(['u2']);
   });
+
+  it('shows the pages large in place of the lines, and goes back to where the page was', async () => {
+    const scrolled = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    Object.defineProperty(window, 'scrollY', { value: 240, configurable: true });
+    const { fixture, tick, root, answer } = await open();
+    const host = fixture.nativeElement as HTMLElement;
+    host.scrollIntoView = vi.fn();
+    await tick(600);
+    expect(root.querySelector('[data-test="larger"]')).toBeNull();
+    await answer(pages(1));
+    const button = root.querySelector<HTMLButtonElement>('[data-test="larger"]')!;
+    const sheets = root.querySelector('.sheets')!;
+    expect(button.textContent!.trim()).toBe('Larger preview');
+    expect(sheets.hasAttribute('tabindex')).toBe(false);
+
+    button.click();
+    await tick();
+    expect(host.classList).toContain('large');
+    expect(button.textContent!.trim()).toBe('Back to the lines');
+    expect(host.scrollIntoView).toHaveBeenCalled();
+    // a page wider than the screen is scrolled with the keys
+    expect(sheets.getAttribute('tabindex')).toBe('0');
+    expect(sheets.getAttribute('aria-label')).toBe('Pages');
+
+    button.click();
+    await tick();
+    expect(host.classList).not.toContain('large');
+    expect(scrolled).toHaveBeenCalledWith(0, 240);
+    Reflect.deleteProperty(window, 'scrollY');
+  });
+
+  it('goes back to the lines before it goes to one of them', async () => {
+    const { fixture, tick, root, answer } = await open();
+    const host = fixture.nativeElement as HTMLElement;
+    const asked: string[] = [];
+    fixture.componentInstance.goto.subscribe((id) => asked.push(id));
+    await tick(600);
+    await answer(pages(1, { pageCount: 2, overflow: { sectionId: 's', unitIds: ['u2'] } }));
+
+    root.querySelector<HTMLButtonElement>('[data-test="larger"]')!.click();
+    await tick();
+    root.querySelector<HTMLButtonElement>('[data-test="past"]')!.click();
+    await tick();
+
+    expect(host.classList).not.toContain('large');
+    expect(asked).toEqual(['u2']);
+  });
 });
