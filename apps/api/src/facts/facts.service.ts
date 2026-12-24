@@ -34,7 +34,11 @@ type RevisionRow = typeof factRevision.$inferSelect;
 type DecisionRow = typeof factRevisionDecision.$inferSelect;
 
 // The kinds that describe their container, so they can't stand in another one
-const HOME: Partial<Record<FactKind, ContainerKind>> = { employment: 'job', education: 'school' };
+const HOME: Partial<Record<FactKind, ContainerKind>> = {
+  employment: 'job',
+  education: 'school',
+  project: 'project',
+};
 
 function toRevision(
   row: RevisionRow,

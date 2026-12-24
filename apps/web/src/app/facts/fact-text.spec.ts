@@ -55,6 +55,23 @@ describe('factText', () => {
     expect(factText(quoted).details).toEqual(['Quote only']);
   });
 
+  it('says what heads a project: its name, its dates and its link', () => {
+    const project: FactPayload = {
+      kind: 'project',
+      schemaVersion: 1,
+      name: 'Sample Tool',
+      period: { start: '2022-03', end: 'present' },
+      url: 'https://code.example.org/sample/tool',
+    };
+    expect(factText(project)).toEqual({
+      main: 'Sample Tool',
+      details: ['Mar 2022 to present', 'https://code.example.org/sample/tool'],
+    });
+    expect(factText({ ...project, period: { start: null, end: null }, url: null }).details).toEqual(
+      ['dates not stated'],
+    );
+  });
+
   it.each<[Metric, string]>([
     [
       { type: 'from_to', id, subject: 'build time', from: 40, to: 5, unit: 'min', period: null },

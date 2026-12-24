@@ -42,18 +42,21 @@ function countMonths(ranges: Range[]): number {
   return months.size;
 }
 
-// Experience that the given revisions back. An accomplishment without dates of its own counts for the job it
-// belongs to, and overlapping times count once.
+// Experience that the given revisions back. An accomplishment without dates of its own counts for the job or
+// project it belongs to, only a job's time is professional, and overlapping times count once.
 export function monthsBackedBy(
   facts: readonly ApprovedFact[],
   revisionIds: ReadonlySet<string>,
   now: Date,
 ): Experience {
+  // the dates of each container, from the fact that heads it
   const jobs = new Map<string, Range[]>();
+  const projects = new Map<string, Range[]>();
   for (const { containerId, payload } of facts) {
-    if (payload.kind === 'employment' && containerId !== null) {
+    if ((payload.kind === 'employment' || payload.kind === 'project') && containerId !== null) {
+      const dates = payload.kind === 'employment' ? jobs : projects;
       const range = rangeOf(payload.period, now);
-      jobs.set(containerId, [...(jobs.get(containerId) ?? []), ...(range ? [range] : [])]);
+      dates.set(containerId, [...(dates.get(containerId) ?? []), ...(range ? [range] : [])]);
     }
   }
   const professional: Range[] = [];
@@ -67,8 +70,9 @@ export function monthsBackedBy(
       continue;
     }
     const job = containerId === null ? undefined : jobs.get(containerId);
+    const project = containerId === null ? undefined : projects.get(containerId);
     const own = rangeOf(payload.period, now);
-    const ranges = payload.period !== null ? (own ? [own] : []) : (job ?? []);
+    const ranges = payload.period !== null ? (own ? [own] : []) : (job ?? project ?? []);
     if (ranges.length > 0) {
       (job || payload.kind === 'employment' ? professional : others).push(...ranges);
       evidence.push(revisionId);

@@ -111,6 +111,26 @@ export const EducationFields = z.object({
   field: line(200).nullable(),
   period: Period,
 });
+
+// Only a web address written in full: it is stored, shown and may be put in an href. Without the "//" a browser
+// reads "https:example.org" as a path of its own page, and a name or password in a link is not for showing.
+const isWebLink = (value: string) => {
+  if (!/^https?:\/\//i.test(value) || !URL.canParse(value)) {
+    return false;
+  }
+  const { username, password } = new URL(value);
+  return username === '' && password === '';
+};
+// What heads a project in a resume, as a job's title and dates head a job
+export const ProjectFields = z.object({
+  name: line(200),
+  period: Period,
+  url: line(500)
+    .refine(isWebLink, {
+      message: 'the link must be a web address that starts with "http://" or "https://"',
+    })
+    .nullable(),
+});
 export const CertificationFields = z.object({
   name: line(200),
   issuer: line(200).nullable(),
@@ -149,6 +169,7 @@ export const FactPayload = z.discriminatedUnion('kind', [
   ),
   CertificationFields.extend({ kind: z.literal('certification'), schemaVersion: z.literal(1) }),
   EligibilityFields.extend({ kind: z.literal('eligibility'), schemaVersion: z.literal(1) }),
+  ProjectFields.extend({ kind: z.literal('project'), schemaVersion: z.literal(1) }),
 ]);
 export type FactPayload = z.infer<typeof FactPayload>;
 
@@ -177,6 +198,7 @@ export const FactKind = z.enum([
   'education',
   'certification',
   'eligibility',
+  'project',
 ]);
 export type FactKind = z.infer<typeof FactKind>;
 

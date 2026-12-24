@@ -93,6 +93,9 @@ export function factText(payload: FactPayload): FactText {
       };
     case 'eligibility':
       return { main: payload.statement, details: [TOPICS[payload.topic]] };
+    case 'project':
+      // the link is shown as text, never as something to click
+      return { main: payload.name, details: [periodText(payload.period), ...present(payload.url)] };
   }
 }
 

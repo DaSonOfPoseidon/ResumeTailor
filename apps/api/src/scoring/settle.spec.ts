@@ -136,6 +136,52 @@ describe('settleItems', () => {
     },
   );
 
+  it.each(['skill', 'other', 'degree', 'certification', 'eligibility'] as const)(
+    'takes nothing from the fact of a project alone for a requirement of kind %s',
+    (kind) => {
+      const project = fact(
+        { kind: 'project', name: 'Go scheduler', period: { start: '2020', end: null }, url: null },
+        'project',
+      );
+      const [item] = settleItems(
+        posting(null, 'Go', kind),
+        says('met', [project.revisionId]),
+        [],
+        [...facts, project],
+        [],
+        now,
+      );
+      expect(item).toMatchObject({ status: 'unknown', evidence: [] });
+    },
+  );
+
+  it('counts the years of a project’s work beside those in jobs, and not as them', () => {
+    const project = fact(
+      {
+        kind: 'project',
+        name: 'Sample Tool',
+        period: { start: '2020-01', end: '2021-12' },
+        url: null,
+      },
+      'project',
+    );
+    const built = fact(goWork.payload, 'project');
+    const [item] = settleItems(
+      posting(4),
+      says('partial', [project.revisionId, built.revisionId]),
+      [],
+      [...facts, project, built],
+      [{ canonical: 'Go', synonyms: ['Golang'] }],
+      now,
+    );
+    expect(item).toMatchObject({
+      status: 'unknown',
+      evidence: [goWork.revisionId, built.revisionId],
+      reason:
+        'Your dated facts show 3 years in jobs, and 5 years with projects. The posting asks for 4 years.',
+    });
+  });
+
   it('counts the years itself, and never takes a shortfall for a no', () => {
     expect(settle([], { minYears: 3 })).toMatchObject({
       status: 'met',
