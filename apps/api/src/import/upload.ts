@@ -1,6 +1,6 @@
-import { spawn } from 'node:child_process';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NOT_STARTED, ProcessLimitError, runProcess } from '../common/limited-process.js';
 import { Slots } from '../llm/slots.js';
 import { storableText } from '../db/storable.js';
 
@@ -29,8 +29,6 @@ export class UnreadableFileError extends Error {
   }
 }
 
-// how prlimit exits when it can't start the command
-const NOT_STARTED = [126, 127];
 const TOO_LONG = `This file is too long: a resume can have ${MAX_PAGES} pages and ${MAX_TEXT} characters`;
 
 // By its first bytes, whatever its name or type says
@@ -49,65 +47,35 @@ export type LimitedOptions = {
 };
 
 // Runs a parser on an untrusted file: as a process of its own, with limits on its time, memory and output,
-// and without the app's environment, which holds the keys. The file goes in on stdin.
+// and without the app's environment. The file goes in on stdin.
 export async function runLimited(
   command: string,
   args: string[],
   input: Buffer,
   { timeoutMs = TIMEOUT_MS, onSpawn, brokenExits = [] }: LimitedOptions = {},
 ): Promise<string> {
-  // --data and not --as: Node reserves far more address space than it uses
-  const limits = [`--data=${MEMORY_BYTES}`, `--cpu=${Math.ceil(timeoutMs / 1000)}`, '--core=0'];
-  // prlimit replaces itself with the command, so a kill reaches the parser
-  const child = spawn('prlimit', [...limits, '--', command, ...args], {
-    cwd: '/',
-    env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
-    stdio: ['pipe', 'pipe', 'ignore'],
-  });
-  let failure: UnreadableFileError | undefined;
-  const stop = (reason: UnreadableFileError) => {
-    failure ??= reason;
-    child.kill('SIGKILL');
-  };
-  const timer = setTimeout(
-    () => stop(new UnreadableFileError('Reading this file took too long')),
+  const { code, stdout } = await runProcess(command, args, {
+    input,
     timeoutMs,
-  );
-  const chunks: Buffer[] = [];
-  let size = 0;
-  child.stdout.on('data', (chunk: Buffer) => {
-    size += chunk.length;
-    if (size > MAX_OUTPUT_BYTES) {
-      stop(new UnreadableFileError(TOO_LONG));
-    } else {
-      chunks.push(chunk);
+    memoryBytes: MEMORY_BYTES,
+    maxOutputBytes: MAX_OUTPUT_BYTES,
+    onSpawn,
+  }).catch((error: unknown) => {
+    if (error instanceof ProcessLimitError) {
+      throw new UnreadableFileError(
+        error.limit === 'output' ? TOO_LONG : 'Reading this file took too long',
+      );
     }
+    throw error;
   });
-  // a parser that ends early closes its stdin; its exit code says what happened
-  child.stdin.on('error', () => undefined);
-  child.stdin.end(input);
-  if (child.pid !== undefined) {
-    onSpawn?.(child.pid);
+  if (code !== null && [...NOT_STARTED, ...brokenExits].includes(code)) {
+    // a broken installation, not a bad file
+    throw new Error(`${command} is not installed`);
   }
-  try {
-    const code = await new Promise<number | null>((resolve, reject) => {
-      child.on('error', reject);
-      child.on('close', resolve);
-    });
-    if (failure !== undefined) {
-      throw failure;
-    }
-    if (code !== null && [...NOT_STARTED, ...brokenExits].includes(code)) {
-      // a broken installation, not a bad file
-      throw new Error(`${command} is not installed`);
-    }
-    if (code !== 0) {
-      throw new UnreadableFileError();
-    }
-    return Buffer.concat(chunks).toString('utf8');
-  } finally {
-    clearTimeout(timer);
+  if (code !== 0) {
+    throw new UnreadableFileError();
   }
+  return stdout.toString('utf8');
 }
 
 // No trailing blanks and no more than one empty line in a row. Line by line, because a pattern for blanks at the

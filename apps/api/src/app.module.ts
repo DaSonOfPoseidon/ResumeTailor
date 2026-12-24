@@ -11,6 +11,7 @@ import { JobsModule } from './jobs/jobs.module.js';
 import { LlmModule } from './llm/llm.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { PostingsModule } from './postings/postings.module.js';
+import { RenderModule } from './render/render.module.js';
 import { AccessGuard, accessJwksProvider } from './security/access.guard.js';
 import { CsrfMiddleware } from './security/csrf.middleware.js';
 
@@ -23,6 +24,7 @@ import { CsrfMiddleware } from './security/csrf.middleware.js';
     ImportModule,
     PostingsModule,
     DraftsModule,
+    RenderModule,
     ServeStaticModule.forRoot({
       // apps/web/dist/web/browser, relative to apps/api/{src,dist}
       rootPath: join(import.meta.dirname, '..', '..', 'web', 'dist', 'web', 'browser'),

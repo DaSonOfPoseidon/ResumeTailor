@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
+import { RENDERER_VERSION } from './render/typst.js';
 
 type Service = {
   image?: string;
@@ -114,6 +115,19 @@ describe('the image', () => {
 
   it('has the programs that read uploaded files', () => {
     expect(read('Dockerfile')).toMatch(/apt-get install[^&]*\bpoppler-utils\b/);
+  });
+
+  it('has the renderer, its fonts and the templates, checked as it is built', () => {
+    const last = read('Dockerfile')
+      .split(/^FROM /m)
+      .at(-1)!;
+    expect(read('Dockerfile')).toMatch(/fetch-render-tools\.sh \/opt\/render-tools$/m);
+    expect(last).toContain('COPY --from=build /opt/render-tools /opt/render-tools\n');
+    expect(last).toContain('COPY --from=build /app/apps/api/templates apps/api/templates\n');
+    expect(last).toContain(
+      `RUN /opt/render-tools/typst --version | grep -q '^${RENDERER_VERSION} '\n`,
+    );
+    expect(read('.dockerignore').split('\n')).toContain('!ops/fetch-render-tools.sh');
   });
 
   it('does not run as root', () => {

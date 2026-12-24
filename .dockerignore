@@ -8,6 +8,8 @@
 **/dist
 **/.angular
 **/coverage
+.cache
 docs
 ops
+!ops/fetch-render-tools.sh
 *.age

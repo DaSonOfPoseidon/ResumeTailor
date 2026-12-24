@@ -243,3 +243,11 @@ new class.
   entry, so one employer's work passed under another employer's heading. Where the place of a text says something about
   it, check the text together with its place, on every path that can put it there. Found by the gate on the drafts
   (`apps/api/src/truth/code-checks.ts`).
+- **A comment that promises a check nobody makes.** A comment said that a limit covered all the preview pages together,
+  and another that the tests checked a binary's version, and no code did either. For each sentence of the kind, find the
+  line that makes it true, and a test that fails without that line. Found by the gate on the renderer
+  (`apps/api/src/render/typst.ts`).
+- **One piece of evidence counted twice.** Each thing to be found in a text was searched from the same place, so the
+  organisation "Developer Tools" also showed the title "Developer" that had been left out. Give each thing a place that
+  no other has taken, and test with one that holds another. Found by Codex on PR #83
+  (`apps/api/src/render/extraction-check.ts`).

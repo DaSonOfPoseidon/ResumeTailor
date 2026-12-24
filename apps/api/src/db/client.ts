@@ -7,6 +7,7 @@ import * as files from './schema/files.js';
 import * as llm from './schema/llm.js';
 import * as models from './schema/models.js';
 import * as postings from './schema/postings.js';
+import * as templates from './schema/templates.js';
 import * as workflow from './schema/workflow.js';
 
 export const schema = {
@@ -18,6 +19,7 @@ export const schema = {
   ...files,
   ...postings,
   ...documents,
+  ...templates,
 };
 export type Db = NodePgDatabase<typeof schema>;
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];

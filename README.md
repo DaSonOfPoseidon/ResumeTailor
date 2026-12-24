@@ -52,6 +52,12 @@ outside with a firewall.
 `chmod 600 providers.env` too. After changing either file run `docker compose up -d web`: `docker compose restart` would keep the
 old values.
 
+## Development
+
+The API's tests fetch the pinned Typst binary and resume fonts into `.cache/render-tools` with
+`ops/fetch-render-tools.sh`, once per checkout. That first run needs network access, `curl` and `xz`. To render outside the tests, set `RENDER_TOOLS_DIR` to that folder's full path;
+the image has its own copy.
+
 ## Stack
 
 TypeScript, NestJS, Angular and PostgreSQL, deployed with Docker Compose.
