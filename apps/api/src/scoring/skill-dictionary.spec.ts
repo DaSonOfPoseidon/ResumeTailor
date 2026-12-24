@@ -79,6 +79,32 @@ it('takes no ordinary word for a skill', () => {
   expect(problems.filter(({ code }) => code === 'skill_unsupported')).toEqual([]);
 });
 
+// the "SQL" of a shown "SQL Server" is no claim of its own
+it.each([
+  ['Tuned the SQL Server queries', 'MSSQL'],
+  ['Styled it with Tailwind CSS', 'TailwindCSS'],
+])('takes "%s" for shown by a fact that lists %s', (text, listed) => {
+  const work = fact({
+    kind: 'accomplishment',
+    text: 'Planned the delivery routes',
+    use: 'free',
+    action: null,
+    object: null,
+    method: null,
+    context: null,
+    skills: [listed],
+    period: null,
+    metrics: [],
+  });
+  const problems = checkUnit(
+    { text, supportingFactRevisionIds: [work.revisionId] } as Unit,
+    [work],
+    skills,
+    new Date('2026-12-22T00:00:00Z'),
+  );
+  expect(problems).toEqual([]);
+});
+
 const fact = (payload: object): ApprovedFact => ({
   factId: randomUUID(),
   revisionId: randomUUID(),

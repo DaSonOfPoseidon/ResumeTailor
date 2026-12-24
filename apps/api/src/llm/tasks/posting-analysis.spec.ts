@@ -79,6 +79,13 @@ describe('a reply with something that is only too long', () => {
     expect(term(`${'x'.repeat(198)}😀😀`)).toBe(`${'x'.repeat(198)}…`);
   });
 
+  it('refuses a value of the wrong kind as before', () => {
+    for (const part of [{ term: 5 }, { sourceQuotes: [5] }, { sourceQuotes: 'Go' }]) {
+      const reply = { ...answer(0, 0), required: [{ ...item, ...part }] };
+      expect(schema.safeParse(reply).success).toBe(false);
+    }
+  });
+
   it('still refuses a term that says nothing', () => {
     expect(() => term('  ')).toThrow('must not be empty');
   });

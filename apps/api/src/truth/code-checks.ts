@@ -442,9 +442,10 @@ export function checkUnit(
       (outer) => within(span, outer) && (outer.name.includes(' ') || afterCue(outer.start)),
     );
   for (const [key, group] of groups) {
+    // the "SQL" of a "SQL Server" that the evidence shows is no claim of its own
     const claim = [...group]
       .flatMap((name) => skillSpans(source, name))
-      .find((span) => !isName(span));
+      .find((span) => !isName(span) && !shownSkills.some((outer) => within(span, outer)));
     if (claim && !has(key, group)) {
       const quote = text.slice(claim.start, claim.end);
       results.push(
