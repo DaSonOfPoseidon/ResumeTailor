@@ -251,3 +251,6 @@ new class.
   organisation "Developer Tools" also showed the title "Developer" that had been left out. Give each thing a place that
   no other has taken, and test with one that holds another. Found by Codex on PR #83
   (`apps/api/src/render/extraction-check.ts`).
+- **Sent after a preview that didn't show it.** The user approved an external model on a preview of the data as it was,
+  and the step read the data again, so text added or edited since went out unseen. Keep what a preview showed, and ask
+  again before anything else is sent. Found by the gate on the truth checks (`apps/api/src/truth/truth.service.ts`).

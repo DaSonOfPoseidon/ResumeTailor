@@ -1,4 +1,3 @@
-import type { AwaitingUserReason } from '@resumetailor/shared';
 import { Logger } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
@@ -297,6 +296,8 @@ export class WorkflowService {
       signal: job.signal,
       previous,
       approvedExternalRevisionIds: step.approvedExternalRevisionIds,
+      // the output column of a step that is not done holds only this
+      kept: step.output,
       db: this.db,
     };
     let output: unknown;
@@ -304,7 +305,7 @@ export class WorkflowService {
       output = await definition.handler(ctx);
     } catch (error) {
       if (error instanceof AwaitingUserError) {
-        await this.park(runId, step.id, attempt, error.reason);
+        await this.park(runId, step.id, attempt, error);
       } else if (job.signal.aborted) {
         // The job's claim ended: a shutdown, an expiry or a lost heartbeat (a user's cancel is the one
         // case that settles the step). Whatever the handler threw, including a "cancelled" error from the
@@ -471,13 +472,16 @@ export class WorkflowService {
     runId: string,
     stepId: string,
     attempt: number,
-    reason: AwaitingUserReason,
+    { reason, keep }: AwaitingUserError,
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
       await this.lockRun(tx, runId);
       const parked = await tx
         .update(jobStep)
-        .set({ status: 'awaiting_user' })
+        .set({
+          status: 'awaiting_user',
+          ...(keep !== undefined && { output: storableJson(keep) }),
+        })
         .where(heldBy(stepId, attempt))
         .returning({ id: jobStep.id });
       if (parked.length === 0) {

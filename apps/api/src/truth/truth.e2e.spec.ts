@@ -481,6 +481,47 @@ describe('the verify step', () => {
     expect(shown).toContain('tool for sampling');
   });
 
+  // what the step is given when the user approves the model that it stopped for
+  const approvedAfter = (stopped: AwaitingUserError, revisionId: string): Partial<StepContext> => ({
+    approvedExternalRevisionIds: [revisionId],
+    kept: stopped.keep,
+  });
+
+  it('asks again before an external model gets a text that it did not show', async () => {
+    const { draft, held, entryId, done } = await withUnits('Wrote a sample tool');
+    const external = await withExternalFallback();
+    localDown = true;
+    const first = await stoppedAt(draft.id);
+    const at = await add(draft, entryId, 'Wrote a tool', [done.revisionId]);
+    const resume = (stopped: AwaitingUserError) =>
+      Promise.resolve(
+        step().handler(context(at.id, approvedAfter(stopped, external.revision.id))),
+      ).then(
+        () => null,
+        (error: unknown) => error as AwaitingUserError,
+      );
+
+    const second = await resume(first!);
+
+    // the line that was shown has gone out, and the one that came after the preview has not
+    expect(asked.map(({ line }) => line)).toEqual(['Wrote a sample tool']);
+    expect(JSON.stringify(second!.reason)).toContain('<line>\\nWrote a tool\\n</line>');
+
+    // another job title changes what would be sent of both lines
+    await revise(held.factId, job('Intern'));
+    const third = await resume(second!);
+
+    expect(asked).toHaveLength(1);
+    expect(JSON.stringify(third!.reason)).toContain('<job_title>\\nIntern\\n</job_title>');
+
+    expect(await resume(third!)).toBeNull();
+    expect(asked.map(({ line, provider }) => [line, provider])).toEqual([
+      ['Wrote a sample tool', 'external'],
+      ['Wrote a sample tool', 'external'],
+      ['Wrote a tool', 'external'],
+    ]);
+  });
+
   it('asks before an external model, showing all that it would get, without contact details', async () => {
     const { draft, entryId, done } = await withUnits('Robin Sample wrote a sample tool');
     const at = await add(draft, entryId, 'Wrote a tool, ask robin.sample@example.org', [
@@ -503,7 +544,7 @@ describe('the verify step', () => {
     expect(shown).not.toContain('robin.sample@');
     expect(asked).toEqual([]);
 
-    await step().handler(context(at.id, { approvedExternalRevisionIds: [external.revision.id] }));
+    await step().handler(context(at.id, approvedAfter(stopped!, external.revision.id)));
     expect(asked.map(({ provider }) => provider)).toEqual(['external', 'external']);
     expect(asked.map(({ prompt }) => /Robin Sample|robin\.sample@/.test(prompt))).toEqual([
       false,

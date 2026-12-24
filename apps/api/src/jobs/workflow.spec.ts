@@ -566,6 +566,37 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     expect(steps.map((step) => step.output)).toEqual(['out-a', 'out-b', 'out-c']);
   }, 60_000);
 
+  it('gives a parked step what it had the error keep, when it runs again', async () => {
+    const kept: unknown[] = [];
+    const reason = { kind: 'permanent_error', message: 'approve me' } as const;
+    const name = register({
+      b: async (ctx) => {
+        kept.push(ctx.kept);
+        if (kept.length === 1) {
+          throw new AwaitingUserError(reason, { shown: ['one'] });
+        }
+        // a park that keeps nothing leaves what an earlier one kept
+        if (kept.length === 2) {
+          throw new AwaitingUserError(reason);
+        }
+        return 'out-b';
+      },
+    });
+    const { service, db } = await startEngine();
+    const runId = await service.startRun(name, null);
+    await waitForRun(db, runId, 'awaiting_user');
+
+    await service.resumeRun(runId);
+    await waitFor(() => kept.length === 2, 'the second attempt');
+    await waitForRun(db, runId, 'awaiting_user');
+    await service.resumeRun(runId);
+    await waitForRun(db, runId, 'succeeded');
+
+    expect(kept).toEqual([null, { shown: ['one'] }, { shown: ['one'] }]);
+    const steps = await stepsOf(db, runId);
+    expect(steps.map((step) => step.output)).toEqual(['out-a', 'out-b', 'out-c']);
+  }, 60_000);
+
   it('resumeRun does nothing unless the run is awaiting the user', async () => {
     const name = register();
     const { service, db } = await startEngine();

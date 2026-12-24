@@ -40,6 +40,8 @@ const WORKFLOW = 'verify';
 const OPEN = ['queued', 'running', 'awaiting_user'] as const;
 // what the step saves of itself: what it has asked, whether or not the answer was of use
 const Asked = z.object({ asked: z.array(z.string()) });
+// what it keeps while it waits for the user: what a preview of an external model has shown
+const Shown = z.object({ shown: z.array(z.string()) });
 type Draft = typeof documentDraft.$inferSelect;
 
 export type Unresolved = { entryId: string; unitId: string | null; problems: TruthProblem[] };
@@ -51,11 +53,13 @@ const NOT_APPROVED: TruthProblem = {
 };
 
 // One approval of an external model covers the whole step, so the preview shows everything that the step
-// would send, not only its first call
+// has left to send, not only its next call. What it showed is kept: the approval is for that and no more.
 function showingAll(
   error: AwaitingUserError,
+  next: PendingCheck,
   rest: PendingCheck[],
   redaction: ContactInfo | null,
+  shown: Set<string>,
 ): AwaitingUserError {
   const { reason } = error;
   if (reason.kind !== 'external_fallback_approval') {
@@ -65,7 +69,11 @@ function showingAll(
     createRedactor(redaction).redact(truthCheckTask.buildPrompt(input)),
   );
   const prompt = [reason.preview.prompt, ...others].join('\n\n');
-  return new AwaitingUserError({ ...reason, preview: { ...reason.preview, prompt } });
+  const now = [next, ...rest].map(({ inputSha256 }) => inputSha256);
+  return new AwaitingUserError(
+    { ...reason, preview: { ...reason.preview, prompt } },
+    { shown: [...new Set([...shown, ...now])] },
+  );
 }
 
 // The second model's check of a draft, and the user's approval of each unit. Nothing is approved while a
@@ -292,6 +300,7 @@ export class TruthService implements OnModuleInit {
   private async checkUnits(ctx: StepContext): Promise<z.infer<typeof Asked>> {
     const draftId = ctx.subjectId!;
     const asked = new Set<string>();
+    const shown = new Set(ctx.kept ? Shown.parse(ctx.kept).shown : []);
     let unusable: MalformedOutputError | undefined;
     for (;;) {
       ctx.signal.throwIfAborted();
@@ -318,7 +327,10 @@ export class TruthService implements OnModuleInit {
         const { output, aiCallIds } = await this.llm.run(truthCheckTask, next.input, {
           stepId: ctx.stepId,
           signal: ctx.signal,
-          approvedExternalRevisionIds: ctx.approvedExternalRevisionIds,
+          // a text that no preview showed, added or changed since, is asked about again
+          approvedExternalRevisionIds: shown.has(next.inputSha256)
+            ? ctx.approvedExternalRevisionIds
+            : [],
           redaction,
           bypassCache: next.again,
         });
@@ -327,7 +339,7 @@ export class TruthService implements OnModuleInit {
         if (error instanceof AwaitingUserError) {
           // what was asked without a usable answer is asked again after the approval, so it is shown too
           const rest = unchecked.filter(({ key }) => key !== next.key);
-          throw showingAll(error, rest, redaction);
+          throw showingAll(error, next, rest, redaction, shown);
         }
         // one unit that the model can't answer for doesn't keep the others unchecked
         if (!(error instanceof MalformedOutputError)) {
