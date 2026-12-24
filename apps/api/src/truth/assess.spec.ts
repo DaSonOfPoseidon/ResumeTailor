@@ -1,5 +1,6 @@
-import type { Claim } from '@resumetailor/shared';
-import { accountFor } from './assess.js';
+import type { Claim, ResumeDocument } from '@resumetailor/shared';
+import type { ApprovedFact } from '../facts/facts.service.js';
+import { accountFor, pendingChecks } from './assess.js';
 
 const claim = (text: string): Claim => ({
   text,
@@ -47,5 +48,48 @@ describe('accountFor', () => {
   it('weighs the joining words of a line that holds nothing else', () => {
     expect(left('AS', 'AS')).toEqual([]);
     expect(accountFor('AS', [claim('Go')])).toBeNull();
+  });
+});
+
+// a model does not know today's date, so the checker is told whether a degree is finished
+describe('what the checker is given of a degree', () => {
+  const plain = {
+    kind: 'education',
+    schemaVersion: 1,
+    institution: 'Example College',
+    credential: 'BSc',
+    field: null,
+  } as const;
+  const school = {
+    factId: 'school',
+    revisionId: 'school-1',
+    containerId: 'school',
+    // a single date is the graduation, though it is stored as the start
+    payload: { ...plain, period: { start: '2027-05', end: null } },
+  } satisfies ApprovedFact;
+  const unit = {
+    id: 'u1',
+    revision: 1,
+    text: 'BSc in computing',
+    supportingFactRevisionIds: ['school-1'],
+  };
+  const document = {
+    sections: [{ entries: [{ id: 'school', units: [unit] }] }],
+  } as unknown as ResumeDocument;
+  const sent = (month: string) =>
+    pendingChecks(document, [school], [], new Date(`${month}-15T00:00:00Z`))[0]!;
+
+  it.each([
+    ['2026-12', { degree: 'not finished yet', expected: '2027-05' }],
+    ['2027-05', { degree: 'completed' }],
+  ])('says in %s how far it is, and gives no period', (month, degree) => {
+    expect(sent(month).input.facts).toStrictEqual([
+      { ref: 'F1', payload: { ...plain, ...degree } },
+    ]);
+  });
+
+  it('is read again once the degree is finished, and not before', () => {
+    expect(sent('2027-04').inputSha256).toBe(sent('2026-12').inputSha256);
+    expect(sent('2027-05').inputSha256).not.toBe(sent('2027-04').inputSha256);
   });
 });

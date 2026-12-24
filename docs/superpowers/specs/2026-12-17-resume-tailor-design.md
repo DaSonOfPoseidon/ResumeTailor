@@ -376,8 +376,8 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     importance wins, and all source quotes are kept. A cut term matches none.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
-  - A model doesn't know today's date, so an education with dates is shown to it without them: as a completed
-    degree, or as one that is not finished yet, with the date it is expected.
+  - A model doesn't know today's date, so an education with dates is shown to it, here and to the truth check,
+    without them: as a completed degree, or as one that is not finished yet, with the date it is expected.
   - Code checks the dates of the evidence. A fact that has not started yet (a certification not issued, a period
     that begins later) is no evidence, nor is a certification that may have expired (a year alone counts as its
     January). What only a degree still being earned shows is `partial` at most.
@@ -388,9 +388,9 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   reported separately.
   - An accomplishment without dates of its own takes those of its job or its project. Only time in a job is
     professional.
-  - For a named tool (a skill that is known, or a term of one word that a quote lists with others), only the
-    accomplishments that name it count (in their skills, or in their text unless the name is only one or two
-    letters), over their own periods or else their job's. For the rest, such as
+  - For a named tool (a skill of the dictionary, or a term of one word that the record names as a skill or that a
+    quote lists with others), only the accomplishments that name it count (in their skills, or in their text unless
+    the name is only one or two letters), over their own periods or else their job's. For the rest, such as
     "software development", the work that the comparison cites counts too.
   - Because these years are a lower bound, a shortfall gives `unknown` plus a gap question, not a confirmed
     deficiency.

@@ -1,11 +1,6 @@
-import {
-  ClaimStatus,
-  type FactPayload,
-  graduationOf,
-  type Metric,
-  wordingsOf,
-} from '@resumetailor/shared';
+import { ClaimStatus, type FactPayload, type Metric, wordingsOf } from '@resumetailor/shared';
 import { z } from 'zod';
+import type { ShownEducation } from '../../scoring/comparison.js';
 import { defineTask } from '../tasks.js';
 import { block } from './fields.js';
 
@@ -30,7 +25,8 @@ export type TruthCheckInput = {
   line: string;
   // the title of the job that the line stands under, when it stands under one
   jobTitle: string | null;
-  facts: { ref: string; payload: FactPayload }[];
+  // a fact's payload, or that of a dated education as scoring/comparison.ts words it
+  facts: { ref: string; payload: FactPayload | ShownEducation }[];
 };
 
 // what only the app's records need, and a project's link, which shows nothing and may hold a name
@@ -49,11 +45,6 @@ function factLine({ ref, payload }: TruthCheckInput['facts'][number]): string {
     const { kind, text, action, object, method, context, skills, period, metrics } = payload;
     const results = metrics.map(inWords);
     shown = { kind, line: text, action, object, method, context, skills, period, results };
-  } else if (payload.kind === 'education') {
-    // one date alone would read like the start
-    const graduation = graduationOf(payload.period);
-    // JSON leaves out what is undefined
-    shown = graduation === null ? payload : { ...payload, period: undefined, graduation };
   }
   return JSON.stringify({ ref, ...shown }, (key, value: unknown) =>
     LEFT_OUT.has(key) ? undefined : value,
@@ -64,7 +55,7 @@ function factLine({ ref, payload }: TruthCheckInput['facts'][number]): string {
 // words mean is this model's part.
 export const truthCheckTask = defineTask<TruthCheckInput, typeof schema>({
   name: 'truth_check',
-  promptVersion: 2,
+  promptVersion: 3,
   schemaVersion: 1,
   schema,
   system: `You check one line of a resume against the facts that it rests on. Be strict: the applicant has to defend every word of it in an interview.
@@ -77,6 +68,7 @@ For each claim:
 - "status" is "supported" when the facts say it, also in other words with the same meaning.
 - "status" is "exaggerated" when the facts show something weaker or narrower: a stronger verb ("led" where they say "helped"), a wider scope ("every service" where they name one), a greater part in the work than they show, or a thing that still goes on where the fact is over.
 - "status" is "unsupported" when the facts don't say it, or say the opposite.
+- A fact of a degree may say that it is "completed" or "not finished yet". A line that says or implies that one which is "not finished yet" is earned is "exaggerated". One that calls it expected at its "expected" date, such as "expected May 2027" for "2027-05", is "supported".
 - "facts" lists the "ref" of every fact that says it. A "supported" claim needs at least one.
 - "explanation" says why in one short sentence.
 

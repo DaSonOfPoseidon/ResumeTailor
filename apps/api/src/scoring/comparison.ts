@@ -1,4 +1,9 @@
-import { graduationOf, type ItemAssessment, type Requirement } from '@resumetailor/shared';
+import {
+  type FactPayload,
+  graduationOf,
+  type ItemAssessment,
+  type Requirement,
+} from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
 import type { AssessedFit, FitInput } from '../llm/tasks/fit-assessment.js';
 import { monthNow } from './experience.js';
@@ -6,24 +11,31 @@ import { isUnfinished } from './settle.js';
 
 // What a model is given to compare, and what its answer stands for
 
-// A model doesn't know today's date, so it isn't given the dates of a degree to judge: it is told whether the
-// degree is finished, and only for one that isn't, when that is expected
-function said(payload: ApprovedFact['payload'], today: number): object {
+type Education = Extract<FactPayload, { kind: 'education' }>;
+// an education as a model is shown it, once a date says how far it is
+export type ShownEducation = Omit<Education, 'period'> & {
+  degree: 'completed' | 'not finished yet';
+  expected?: string;
+};
+
+// What a model is shown of a fact, in every prompt that asks it what a degree shows. A model doesn't know
+// today's date, so it isn't given the dates of a degree to judge: it is told whether the degree is finished, and
+// only for one that isn't, when that is expected.
+export function shownToModel(payload: FactPayload, today: number): FactPayload | ShownEducation {
   if (payload.kind !== 'education') {
     return payload;
   }
+  // of two dates, the end
   const end = graduationOf(payload.period) ?? payload.period.end;
   if (end === null) {
     return payload;
   }
-  // JSON leaves out what is undefined
-  return {
-    ...payload,
-    period: undefined,
-    ...(isUnfinished(payload, today)
-      ? { degree: 'not finished yet', expected: end === 'present' ? undefined : end }
-      : { degree: 'completed' }),
-  };
+  const school: Omit<Education, 'period'> & Partial<Pick<Education, 'period'>> = { ...payload };
+  delete school.period;
+  if (!isUnfinished(payload, today)) {
+    return { ...school, degree: 'completed' };
+  }
+  return { ...school, degree: 'not finished yet', ...(end !== 'present' && { expected: end }) };
 }
 
 // Short names, because a model copies them better than ids
@@ -43,7 +55,7 @@ export function fitInput(
     facts: facts.map(({ containerId, payload }, i) => ({
       ref: `F${i + 1}`,
       group: containerId === null ? null : `G${containers.indexOf(containerId) + 1}`,
-      payload: said(payload, monthNow(now)),
+      payload: shownToModel(payload, monthNow(now)),
     })),
   };
 }

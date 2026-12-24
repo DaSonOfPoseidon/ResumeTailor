@@ -114,26 +114,38 @@ describe('truthCheckTask', () => {
   });
 });
 
-describe('truthCheckTask and an education with one date', () => {
+describe('truthCheckTask and a degree', () => {
   // the line sent for a fact changed, so a verdict cached for the old one must not come back
   it('has a new version', () => {
-    expect(truthCheckTask.promptVersion).toBe(2);
+    expect(truthCheckTask.promptVersion).toBe(3);
   });
 
-  it.each(['start', 'end'])('calls it the graduation, also where it stands as the %s', (side) => {
-    const school: FactPayload = {
-      kind: 'education',
-      schemaVersion: 1,
-      institution: 'Example College',
-      credential: 'BSc',
-      field: null,
-      period: { start: null, end: null, [side]: '2026-12' },
-    };
+  it('says what a degree that is not finished yet supports', () => {
+    expect(truthCheckTask.system).toContain(
+      'says or implies that one which is "not finished yet" is earned is "exaggerated"',
+    );
+    expect(truthCheckTask.system).toContain('"expected May 2027"');
+  });
+
+  it('sends the fact of a degree as it is given', () => {
     const prompt = truthCheckTask.buildPrompt({
       ...input,
-      facts: [{ ref: 'F1', payload: school }],
+      facts: [
+        {
+          ref: 'F1',
+          payload: {
+            kind: 'education',
+            schemaVersion: 1,
+            institution: 'Example College',
+            credential: 'BSc',
+            field: null,
+            degree: 'not finished yet',
+            expected: '2027-05',
+          },
+        },
+      ],
     });
-    expect(prompt).toContain('"field":null,"graduation":"2026-12"}');
+    expect(prompt).toContain('"field":null,"degree":"not finished yet","expected":"2027-05"}');
     expect(prompt).not.toContain('period');
   });
 });
