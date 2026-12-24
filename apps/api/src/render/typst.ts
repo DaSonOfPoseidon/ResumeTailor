@@ -1,0 +1,173 @@
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { NOT_STARTED, ProcessLimitError, runProcess } from '../common/limited-process.js';
+import type { Mark } from './overflow.js';
+
+// the version that ops/fetch-render-tools.sh pins; the image and the tests check the binary against it
+export const RENDERER_VERSION = 'typst 0.15.1';
+export const FONT_FILES = {
+  regular: 'EBGaramond-Regular.ttf',
+  bold: 'EBGaramond-Bold.ttf',
+  italic: 'EBGaramond-Italic.ttf',
+  boldItalic: 'EBGaramond-BoldItalic.ttf',
+};
+
+const TIMEOUT_MS = 10_000;
+const MEMORY_BYTES = 512 * 1024 * 1024;
+// of one output file, and of all the preview pages together
+const MAX_BYTES = 32 * 1024 * 1024;
+const MAX_PAGES = 20;
+
+export type RenderTools = {
+  typst: string;
+  fonts: string;
+  // where the folder of each render is made
+  tmp?: string;
+  timeoutMs?: number;
+};
+
+// what fetch-render-tools.sh put into `dir`
+export const renderTools = (
+  dir = process.env.RENDER_TOOLS_DIR ?? '/opt/render-tools',
+): RenderTools => ({
+  // absolute, because Typst runs in the folder of its render
+  typst: resolve(dir, 'typst'),
+  fonts: resolve(dir, 'fonts'),
+});
+
+// The message is for the user. It holds nothing that Typst printed, which may quote the document.
+export class RenderError extends Error {
+  constructor(message = 'The resume could not be rendered') {
+    super(message);
+    this.name = 'RenderError';
+  }
+}
+
+// How many pages the document has, and on which page each of its parts ends
+export type Layout = { pageCount: number; marks: Mark[] };
+
+const QUERY = 'query(<rt>).map(mark => (value: mark.value, page: mark.location().page()))';
+
+// Typst draws nothing where a font is missing, and only warns
+async function checkFonts(tools: RenderTools): Promise<void> {
+  try {
+    await Promise.all(Object.values(FONT_FILES).map((name) => access(join(tools.fonts, name))));
+  } catch {
+    throw new RenderError('The resume fonts are missing');
+  }
+}
+
+async function typst(
+  tools: RenderTools,
+  folder: string,
+  args: string[],
+  signal?: AbortSignal,
+): Promise<Buffer> {
+  // no other folder, font or package than these
+  const fixed = [
+    '--root',
+    folder,
+    '--font-path',
+    tools.fonts,
+    '--ignore-system-fonts',
+    '--ignore-embedded-fonts',
+    '--package-path',
+    folder,
+    '--package-cache-path',
+    folder,
+  ];
+  let result;
+  try {
+    result = await runProcess(tools.typst, [...args, ...fixed], {
+      cwd: folder,
+      timeoutMs: tools.timeoutMs ?? TIMEOUT_MS,
+      memoryBytes: MEMORY_BYTES,
+      maxOutputBytes: MAX_BYTES,
+      maxFileBytes: MAX_BYTES,
+      maxErrorBytes: 4096,
+      signal,
+    });
+  } catch (error) {
+    if (error instanceof ProcessLimitError && error.limit === 'time') {
+      throw new RenderError('Rendering the resume took too long');
+    }
+    throw error;
+  }
+  if (result.code !== null && NOT_STARTED.includes(result.code)) {
+    throw new Error('typst is not installed');
+  }
+  if (result.code !== 0 || result.stderr.includes('unknown font family')) {
+    throw new RenderError();
+  }
+  return result.stdout;
+}
+
+// A folder of its own for one render, which holds all that Typst may read, and is removed afterwards
+async function inFolder<T>(
+  tools: RenderTools,
+  source: string,
+  data: unknown,
+  work: (folder: string) => Promise<T>,
+): Promise<T> {
+  await checkFonts(tools);
+  const folder = await mkdtemp(join(tools.tmp ?? tmpdir(), 'rt-render-'));
+  try {
+    await writeFile(join(folder, 'main.typ'), source);
+    await writeFile(join(folder, 'data.json'), JSON.stringify(data));
+    return await work(folder);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+
+async function layout(tools: RenderTools, folder: string, signal?: AbortSignal): Promise<Layout> {
+  const output = await typst(tools, folder, ['eval', QUERY, '--in', 'main.typ'], signal);
+  const found = JSON.parse(output.toString('utf8')) as {
+    value: { pages: number } | { section: string; unit: string | null };
+    page: number;
+  }[];
+  let pageCount = 0;
+  const marks: Mark[] = [];
+  for (const { value, page } of found) {
+    if ('pages' in value) {
+      pageCount = value.pages;
+    } else {
+      marks.push({ ...value, page });
+    }
+  }
+  return { pageCount, marks };
+}
+
+export async function compilePdf(
+  tools: RenderTools,
+  source: string,
+  data: unknown,
+  signal?: AbortSignal,
+): Promise<{ bytes: Buffer; pageCount: number }> {
+  return inFolder(tools, source, data, async (folder) => {
+    await typst(tools, folder, ['compile', '-j', '1', 'main.typ', 'out.pdf'], signal);
+    const { pageCount } = await layout(tools, folder, signal);
+    return { bytes: await readFile(join(folder, 'out.pdf')), pageCount };
+  });
+}
+
+export async function compileSvg(
+  tools: RenderTools,
+  source: string,
+  data: unknown,
+  signal?: AbortSignal,
+): Promise<Layout & { pages: string[] }> {
+  return inFolder(tools, source, data, async (folder) => {
+    const found = await layout(tools, folder, signal);
+    if (found.pageCount > MAX_PAGES) {
+      throw new RenderError(`The resume is far too long: it has ${found.pageCount} pages`);
+    }
+    await typst(tools, folder, ['compile', '-j', '1', 'main.typ', 'page-{p}.svg'], signal);
+    const pages: string[] = [];
+    for (let page = 1; page <= found.pageCount; page++) {
+      pages.push(await readFile(join(folder, `page-${page}.svg`), 'utf8'));
+    }
+    return { ...found, pages };
+  });
+}

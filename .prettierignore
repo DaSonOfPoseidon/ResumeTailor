@@ -5,3 +5,4 @@ coverage
 docs
 package-lock.json
 apps/api/drizzle
+.cache
