@@ -1,4 +1,10 @@
-import { ClaimStatus, type FactPayload, type Metric, wordingsOf } from '@resumetailor/shared';
+import {
+  ClaimStatus,
+  type FactPayload,
+  graduationOf,
+  type Metric,
+  wordingsOf,
+} from '@resumetailor/shared';
 import { z } from 'zod';
 import { defineTask } from '../tasks.js';
 import { block } from './fields.js';
@@ -43,6 +49,11 @@ function factLine({ ref, payload }: TruthCheckInput['facts'][number]): string {
     const { kind, text, action, object, method, context, skills, period, metrics } = payload;
     const results = metrics.map(inWords);
     shown = { kind, line: text, action, object, method, context, skills, period, results };
+  } else if (payload.kind === 'education') {
+    // one date alone would read like the start
+    const graduation = graduationOf(payload.period);
+    // JSON leaves out what is undefined
+    shown = graduation === null ? payload : { ...payload, period: undefined, graduation };
   }
   return JSON.stringify({ ref, ...shown }, (key, value: unknown) =>
     LEFT_OUT.has(key) ? undefined : value,

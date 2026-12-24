@@ -113,3 +113,22 @@ describe('truthCheckTask', () => {
     expect(truthCheckTask.schema.safeParse({}).success).toBe(false);
   });
 });
+
+describe('truthCheckTask and an education with one date', () => {
+  it.each(['start', 'end'])('calls it the graduation, also where it stands as the %s', (side) => {
+    const school: FactPayload = {
+      kind: 'education',
+      schemaVersion: 1,
+      institution: 'Example College',
+      credential: 'BSc',
+      field: null,
+      period: { start: null, end: null, [side]: '2026-12' },
+    };
+    const prompt = truthCheckTask.buildPrompt({
+      ...input,
+      facts: [{ ref: 'F1', payload: school }],
+    });
+    expect(prompt).toContain('"field":null,"graduation":"2026-12"}');
+    expect(prompt).not.toContain('period');
+  });
+});

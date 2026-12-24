@@ -38,6 +38,12 @@ export const Period = z
   );
 export type Period = z.infer<typeof Period>;
 
+// An education with one date gives its graduation, whichever end of the period holds it: a resume writes
+// "Dec. 2026", which was also read as the start. An import now stores it as the end.
+export function graduationOf({ start, end }: Period): PartialDate | null {
+  return end === 'present' || (start !== null && end !== null) ? null : (start ?? end);
+}
+
 // A number that can't be kept exactly would be written as another one, so it is refused
 const Amount = z.number().refine((value) => value >= 0 && value <= Number.MAX_SAFE_INTEGER, {
   message: `must be between 0 and ${Number.MAX_SAFE_INTEGER}`,

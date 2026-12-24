@@ -1,4 +1,4 @@
-import type { FactPayload, Requirement } from '@resumetailor/shared';
+import type { Requirement } from '@resumetailor/shared';
 import { z } from 'zod';
 import { defineTask } from '../tasks.js';
 import { block, list } from './fields.js';
@@ -23,7 +23,8 @@ export type AssessedFit = z.infer<typeof schema>;
 export type FitInput = {
   requirements: (Pick<Requirement, 'kind' | 'term' | 'sourceQuotes'> & { ref: string })[];
   // `group` is the same for facts of one job, project or school
-  facts: { ref: string; group: string | null; payload: FactPayload }[];
+  // a fact's payload, or that of an education with one date as scoring/comparison.ts words it
+  facts: { ref: string; group: string | null; payload: object }[];
 };
 
 // what only the app's records need, and a project's link, which shows nothing and may hold a name

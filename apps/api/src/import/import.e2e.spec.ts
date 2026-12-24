@@ -458,7 +458,15 @@ describe('POST /api/import', () => {
           ],
         },
       ],
-      education: [{ institution: 'Example College', credential: '', field: '', period: none }],
+      education: [
+        {
+          institution: 'Example College',
+          credential: '',
+          field: '',
+          // one date, which a model takes for the start: it is the graduation
+          period: { start: '2026-12', end: '' },
+        },
+      ],
     };
     local.doGenerate = async () => textReply(JSON.stringify(partial));
     const runId = await start(await uploaded());
@@ -474,7 +482,10 @@ describe('POST /api/import', () => {
         expect.objectContaining({ employer: null, title: 'Freelance designer' }),
       ],
       ['Untitled project', expect.objectContaining({ text: 'Drew 3 logos' })],
-      ['Example College', expect.objectContaining({ credential: null })],
+      [
+        'Example College',
+        expect.objectContaining({ credential: null, period: { start: null, end: '2026-12' } }),
+      ],
     ]);
   });
 

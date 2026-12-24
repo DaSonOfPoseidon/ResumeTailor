@@ -1,4 +1,10 @@
-import type { FactKind, ItemAssessment, PostingAnalysis, Requirement } from '@resumetailor/shared';
+import {
+  type FactKind,
+  graduationOf,
+  type ItemAssessment,
+  type PostingAnalysis,
+  type Requirement,
+} from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
 import { backingSkill, monthNow, monthOf, monthsBackedBy } from './experience.js';
 import { type SkillEntry, termIndex } from './terms.js';
@@ -23,10 +29,11 @@ export const canShow = (requirement: Requirement['kind'], fact: FactKind) =>
 // A fact shows nothing before it starts, and a certification nothing once it may have expired: of a year
 // alone, only January is sure.
 export function isValid(payload: ApprovedFact['payload'], today: number): boolean {
+  // the single date of an education is its graduation, not its start
   const start =
     payload.kind === 'certification'
       ? payload.issued
-      : 'period' in payload
+      : 'period' in payload && !(payload.kind === 'education' && graduationOf(payload.period))
         ? payload.period?.start
         : null;
   if (start && monthOf(start, 1) > today) {
@@ -44,7 +51,7 @@ function isUnfinished(payload: ApprovedFact['payload'], today: number): boolean 
   if (payload.kind !== 'education') {
     return false;
   }
-  const { end } = payload.period;
+  const end = graduationOf(payload.period) ?? payload.period.end;
   return end === 'present' || (end !== null && monthOf(end, 1) > today);
 }
 

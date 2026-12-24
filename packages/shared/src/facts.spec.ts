@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   ConfirmedContact,
   FactPayload,
+  graduationOf,
   Metric,
   missingParts,
   PartialDate,
@@ -257,5 +258,18 @@ describe('ConfirmedContact', () => {
     const rest = { emails: [], phones: [], addressLines: [], urls: [] };
     expect(ConfirmedContact.safeParse({ ...rest, name: ' ' }).success).toBe(false);
     expect(ConfirmedContact.safeParse({ ...rest, name: 'Robin Sample' }).success).toBe(true);
+  });
+});
+
+describe('graduationOf', () => {
+  it.each([
+    [{ start: '2026-12', end: null }, '2026-12'],
+    [{ start: null, end: '2026-12' }, '2026-12'],
+    [{ start: '2022', end: '2026' }, null],
+    [{ start: '2022', end: 'present' }, null],
+    [{ start: null, end: 'present' }, null],
+    [{ start: null, end: null }, null],
+  ])('takes a single date of %o for the graduation', (period, graduation) => {
+    expect(graduationOf(period)).toBe(graduation);
   });
 });

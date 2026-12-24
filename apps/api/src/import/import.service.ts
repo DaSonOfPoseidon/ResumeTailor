@@ -12,6 +12,7 @@ import {
   type ConfirmedContact,
   type FactPayload,
   type FactSource,
+  graduationOf,
   type OpenImportsResponse,
   Period,
   type UploadResponse,
@@ -44,6 +45,13 @@ const periodOf = ({ start, end }: { start: string; end: string }) => ({
   start: orNull(start),
   end: orNull(end),
 });
+
+// a single date of an education is its graduation, which is where a period ends
+const schoolPeriod = (period: { start: string; end: string }): Period => {
+  const stated = periodOf(period);
+  const graduation = graduationOf(stated);
+  return graduation === null ? stated : { start: null, end: graduation };
+};
 
 // a project's dates that can't be read are not stated, and the user adds them
 const projectPeriod = (period: { start: string; end: string }): Period =>
@@ -274,7 +282,7 @@ export class ImportService implements OnModuleInit {
         institution: orNull(education.institution),
         credential: orNull(education.credential),
         field: orNull(education.field),
-        period: periodOf(education.period),
+        period: schoolPeriod(education.period),
       });
     }
     for (const certification of resume.certifications) {

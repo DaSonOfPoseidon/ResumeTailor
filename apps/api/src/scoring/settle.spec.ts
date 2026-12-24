@@ -356,10 +356,6 @@ describe('settleItems and the dates of a fact', () => {
     const period = { start, end: null };
     return [
       [
-        'degree',
-        fact({ kind: 'education', institution: null, credential: 'BSc', field: null, period }),
-      ],
-      [
         'skill',
         fact({
           kind: 'employment',
@@ -392,6 +388,14 @@ describe('settleItems and the dates of a fact', () => {
       for (const item of both(kind, shown)) {
         expect(item).toMatchObject({ status: 'unknown', evidence: [] });
       }
+    }
+  });
+
+  // two dates, because one alone would be its graduation
+  it.each(['2027', '2027-01'])('takes nothing from a degree that starts only %s', (start) => {
+    const study = { kind: 'education', institution: null, credential: 'BSc', field: null };
+    for (const item of both('degree', fact({ ...study, period: { start, end: 'present' } }))) {
+      expect(item).toMatchObject({ status: 'unknown', evidence: [] });
     }
   });
 
@@ -489,5 +493,40 @@ describe('a skill that the facts name', () => {
     expect(settled([{ itemId: ITEM, answer: 'not_met', factId: null }])).toBe('not_met_confirmed');
     analysis.groups[0]!.items[0]!.sourceQuotes = [];
     expect(settled([])).toBe('unknown');
+  });
+});
+
+describe('a degree with a single date', () => {
+  // the date stands where an import puts it now, and where an older one put it
+  const single = (date: string) =>
+    (['start', 'end'] as const).map((side) =>
+      fact({
+        kind: 'education',
+        institution: 'Example College',
+        credential: 'BSc',
+        field: null,
+        period: { start: null, end: null, [side]: date },
+      }),
+    );
+  const degree = (date: string) =>
+    single(date).map((shown) => {
+      const [item] = settleItems(
+        posting(null, 'x', 'degree'),
+        says('met', [shown.revisionId]),
+        [],
+        [shown],
+        [],
+        now,
+      );
+      return item!.status;
+    });
+
+  // now is December 2026
+  it.each(['2025-05', '2026', '2026-11', '2026-12'])('is earned by %s', (date) => {
+    expect(degree(date)).toEqual(['met', 'met']);
+  });
+
+  it.each(['2027-01', '2027', '2028-05'])('is only expected for %s', (date) => {
+    expect(degree(date)).toEqual(['partial', 'partial']);
   });
 });

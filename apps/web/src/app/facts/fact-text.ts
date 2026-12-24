@@ -1,6 +1,7 @@
 import {
   type FactPayload,
   type FactRevisionResponse,
+  graduationOf,
   type Metric,
   type Period,
   wordingsOf,
@@ -21,6 +22,12 @@ export function periodText(period: Period | null): string {
   const { start, end } = period;
   const to = end === null ? 'end not stated' : end === 'present' ? 'present' : dateText(end);
   return `${start === null ? 'start not stated' : dateText(start)} to ${to}`;
+}
+
+// The dates of an education, whose single date is the graduation
+export function studyText(period: Period): string {
+  const graduation = graduationOf(period);
+  return graduation === null ? periodText(period) : `Graduation ${dateText(graduation)}`;
 }
 
 // A result in words, with its time span when there is one: the last of its wordings, which for a range is
@@ -80,7 +87,7 @@ export function factText(payload: FactPayload): FactText {
     case 'education':
       return {
         main: present(payload.credential, payload.institution).join(' at '),
-        details: [...present(payload.field), periodText(payload.period)],
+        details: [...present(payload.field), studyText(payload.period)],
       };
     case 'certification':
       return {
