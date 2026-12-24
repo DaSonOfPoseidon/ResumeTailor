@@ -180,7 +180,7 @@ describe('settleItems', () => {
       status: 'unknown',
       evidence: [goWork.revisionId, built.revisionId],
       reason:
-        'Your dated facts show 3 years in jobs, and 5 years with projects. The posting asks for 4 years.',
+        'Your dated facts that name it show 3 years in jobs, and 5 years with projects. The posting asks for 4 years.',
     });
   });
 
@@ -197,7 +197,7 @@ describe('settleItems', () => {
     const short = settle(says('met', [job.revisionId]), { minYears: 3.5 });
     expect(short.status).toBe('unknown');
     expect(short.reason).toBe(
-      'Your dated facts show 3 years in jobs. The posting asks for 3 years and 6 months.',
+      'Your dated facts that name it show 3 years in jobs. The posting asks for 3 years and 6 months.',
     );
   });
 
@@ -528,5 +528,145 @@ describe('a degree with a single date', () => {
 
   it.each(['2027-01', '2027', '2028-05'])('is only expected for %s', (date) => {
     expect(degree(date)).toEqual(['partial', 'partial']);
+  });
+});
+
+describe('years with a named tool', () => {
+  const work = (
+    skills: string[],
+    text = 'Built it',
+    container = 'job',
+    period: object | null = null,
+  ) => fact({ ...goWork.payload, text, skills, period }, container);
+  const jobAt = (container: string, start: string, end: string) =>
+    fact(
+      {
+        kind: 'employment',
+        employer: 'Example Works',
+        title: null,
+        location: null,
+        period: { start, end },
+      },
+      container,
+    );
+  const older = jobAt('older', '2020-01', '2022-12');
+  const LIST = '1+ years of experience in C++, Python, and C#';
+  const asked = (term: string, quote: string, part: Partial<Requirement> = {}): Requirement => ({
+    id: randomUUID(),
+    kind: 'years',
+    term,
+    importance: 'required',
+    hard: false,
+    minYears: 1,
+    sourceQuotes: [quote],
+    ...part,
+  });
+  const list = (...terms: string[]) => terms.map((term) => asked(term, LIST));
+  // the first item, for which the model cites every fact and says that it is met
+  const first = (
+    items: Requirement[],
+    shown: ApprovedFact[],
+    answers: Parameters<typeof settleItems>[2] = [],
+  ) =>
+    settleItems(
+      {
+        title: null,
+        company: null,
+        dropped: [],
+        groups: items.map((item) => ({ id: randomUUID(), mode: 'all_of' as const, items: [item] })),
+      },
+      [
+        {
+          itemId: items[0]!.id,
+          status: 'met',
+          evidence: shown.map(({ revisionId }) => revisionId),
+          reason: 'Surely',
+          by: 'model',
+        },
+      ],
+      answers,
+      shown,
+      [{ canonical: 'Go', synonyms: ['Golang'] }],
+      now,
+    )[0]!;
+
+  it('counts nothing for a tool of a list that no fact names, whatever the model said', () => {
+    expect(first(list('C++', 'Python', 'C#'), [job, goWork])).toMatchObject({
+      status: 'unknown',
+      evidence: [],
+      by: 'code',
+      reason: 'Your dated facts that name it show 0 months in jobs. The posting asks for 1 year.',
+    });
+  });
+
+  it('counts nothing for a claimed skill that no work names', () => {
+    const claim = fact({ kind: 'skill_claim', skill: 'C++', detail: null });
+    expect(first([asked('C++', '1+ years of C++')], [job, goWork, claim])).toMatchObject({
+      status: 'unknown',
+      evidence: [],
+    });
+  });
+
+  it('counts the time of the job whose work names it, and of no other', () => {
+    const python = work(['Python'], 'Built it', 'older');
+    const shown = [job, goWork, older, python];
+    const found = first([asked('Python', 'Python', { minYears: 4 })], shown);
+    expect(found).toMatchObject({
+      status: 'unknown',
+      evidence: [python.revisionId],
+      reason: 'Your dated facts that name it show 3 years in jobs. The posting asks for 4 years.',
+    });
+    expect(first([asked('Python', 'Python', { minYears: 3 })], shown).status).toBe('met');
+  });
+
+  it('takes the dates of the work itself before those of its job', () => {
+    const python = work(['Python'], 'Built it', 'older', { start: '2022-01', end: '2022-06' });
+    expect(first([asked('Python', 'Python')], [older, python]).reason).toContain('6 months');
+  });
+
+  it.each([
+    ['Python', 'Wrote the Python services'],
+    ['Golang', 'Wrote it in Go.'],
+    ['C', 'Ported C, not more'],
+  ])('finds "%s" as a whole word of "%s"', (term, text) => {
+    const named = work([], text);
+    expect(first(list(term, 'Rust'), [job, named])).toMatchObject({
+      status: 'met',
+      evidence: [named.revisionId],
+    });
+  });
+
+  it.each([
+    ['Python', 'Wrote Pythonic code'],
+    ['C', 'Wrote the C++ services'],
+    ['Java', 'Wrote the JavaScript client'],
+    // the ordinary word, and not the language
+    ['Go', 'Got the team ready to go'],
+  ])('does not find "%s" in "%s"', (term, text) => {
+    expect(first(list(term, 'Rust'), [job, work([], text)])).toMatchObject({
+      status: 'unknown',
+      evidence: [],
+    });
+  });
+
+  it.each([
+    ['nothing else', []],
+    ['the same term again', [asked('Software development experience', LIST, { kind: 'skill' })]],
+    ['a degree', [asked('BSc', LIST, { kind: 'degree', minYears: null })]],
+  ])('counts cited work as before for what is no tool, beside %s', (_, others) => {
+    const items = [asked('software development experience', LIST), ...others];
+    expect(first(items, [job, goWork])).toMatchObject({
+      status: 'met',
+      evidence: [job.revisionId, goWork.revisionId],
+    });
+  });
+
+  it('counts the fact that the user answered with, which may not name it', () => {
+    const items = list('C++', 'Python');
+    const answer = { itemId: items[0]!.id, answer: 'met' as const, factId: job.factId };
+    expect(first(items, [job, goWork], [answer])).toMatchObject({
+      status: 'met',
+      evidence: [job.revisionId],
+    });
   });
 });

@@ -6,7 +6,8 @@ import {
   type Requirement,
 } from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
-import { backingSkill, monthNow, monthOf, monthsBackedBy } from './experience.js';
+import { comparable } from '../postings/requirements.js';
+import { backingSkill, monthNow, monthOf, monthsBackedBy, namingWork } from './experience.js';
 import { type SkillEntry, termIndex } from './terms.js';
 
 // What the user answered about a requirement
@@ -101,9 +102,50 @@ export function settleItems(
       .map(({ revisionId }) => revisionId);
   };
 
+  // the terms that each quote of the posting asks for as something to know
+  const quoted = new Map<string, Set<string>>();
+  for (const { kind, term, sourceQuotes } of analysis.groups.flatMap(({ items }) => items)) {
+    if (['years', 'skill', 'other'].includes(kind)) {
+      for (const quote of sourceQuotes.map(comparable)) {
+        quoted.set(quote, (quoted.get(quote) ?? new Set()).add(canonical(term)));
+      }
+    }
+  }
+  const known = new Set(
+    [
+      ...skills.map((entry) => entry.canonical),
+      ...facts.flatMap(({ payload }) =>
+        payload.kind === 'skill_claim'
+          ? [payload.skill]
+          : payload.kind === 'accomplishment'
+            ? payload.skills
+            : [],
+      ),
+    ].map(canonical),
+  );
+  // Years of a named tool, one of a list or a skill that is known, are those of the work that names it. For
+  // the rest, such as "software development", any work that the model cites counts.
+  const namesTool = ({ term, sourceQuotes }: Requirement) =>
+    known.has(canonical(term)) ||
+    sourceQuotes.some((quote) => (quoted.get(comparable(quote))?.size ?? 0) > 1);
+
   // Years are counted from dated work, and nobody's word replaces that
-  const countYears = (item: Requirement, minYears: number, cited: string[]): ItemAssessment => {
-    const backing = new Set([...cited, ...backingSkill(facts, item.term, skills)]);
+  const countYears = (
+    item: Requirement,
+    minYears: number,
+    cited: string[],
+    answered: string | undefined,
+  ): ItemAssessment => {
+    const named = namesTool(item);
+    const backing = new Set(
+      named
+        ? namingWork(facts, item.term, skills)
+        : [...cited, ...backingSkill(facts, item.term, skills)],
+    );
+    // what the user answered with is their word that it belongs here
+    if (answered !== undefined) {
+      backing.add(answered);
+    }
     const found = monthsBackedBy(facts, backing, now);
     const other =
       found.total > found.professional ? `, and ${yearsText(found.total)} with projects` : '';
@@ -111,7 +153,7 @@ export function settleItems(
       itemId: item.id,
       status: found.professional >= minYears * 12 ? 'met' : 'unknown',
       evidence: found.evidence,
-      reason: `Your dated facts show ${yearsText(found.professional)} in jobs${other}. The posting asks for ${yearsText(Math.round(minYears * 12))}.`,
+      reason: `Your dated facts ${named && answered === undefined ? 'that name it ' : ''}show ${yearsText(found.professional)} in jobs${other}. The posting asks for ${yearsText(Math.round(minYears * 12))}.`,
       by: 'code',
     };
   };
@@ -147,9 +189,7 @@ export function settleItems(
       return kind !== undefined && canShow(item.kind, kind);
     });
     const counted =
-      item.minYears === null
-        ? undefined
-        : countYears(item, item.minYears, shown === undefined ? evidence : [shown, ...evidence]);
+      item.minYears === null ? undefined : countYears(item, item.minYears, evidence, shown);
     if (answer && shown !== undefined) {
       if (counted?.status === 'met') {
         return counted;

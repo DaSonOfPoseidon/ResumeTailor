@@ -383,6 +383,9 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   reported separately.
   - An accomplishment without dates of its own takes those of its job or its project. Only time in a job is
     professional.
+  - For a named tool (a term of a list that a quote holds, or a skill that is known), only the
+    accomplishments that name it count, over their own periods or else their job's. For the rest, such as
+    "software development", the work that the comparison cites counts too.
   - Because these years are a lower bound, a shortfall gives `unknown` plus a gap question, not a confirmed
     deficiency.
   - An answer to that question is counted the same way. With too few dated years it gives `partial`, never

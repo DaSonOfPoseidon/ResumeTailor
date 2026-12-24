@@ -1,4 +1,5 @@
 import type { Period } from '@resumetailor/shared';
+import { contains, tidy } from '../common/words.js';
 import type { ApprovedFact } from '../facts/facts.service.js';
 import { type SkillEntry, termIndex } from './terms.js';
 
@@ -102,6 +103,31 @@ export function backingSkill(
       )
       .map(({ revisionId }) => revisionId),
   );
+}
+
+// The revisions of accomplishments that name the skill, in their list or as a whole word of their text. In
+// the text it is spelled as the posting or the skill list spell it: "ready to go" is not Go.
+export function namingWork(
+  facts: readonly ApprovedFact[],
+  skill: string,
+  skills: readonly SkillEntry[],
+): Set<string> {
+  const canonical = termIndex(skills);
+  const names = skills
+    .filter((entry) => canonical(entry.canonical) === canonical(skill))
+    .flatMap((entry) => [entry.canonical, ...entry.synonyms]);
+  const written = [skill, ...names].map(tidy);
+  const inText = facts.filter(({ payload }) => {
+    if (payload.kind !== 'accomplishment') {
+      return false;
+    }
+    const text = tidy(payload.text);
+    return written.some((name) => contains(text, name));
+  });
+  return new Set([
+    ...backingSkill(facts, skill, skills),
+    ...inText.map(({ revisionId }) => revisionId),
+  ]);
 }
 
 export function monthsOfExperience(
