@@ -6,8 +6,8 @@ import { DownloadButton } from '../versions/download-button';
 import { DraftStore, entriesOf } from './draft-store';
 
 type Places = { title: string; items: { target: string; label: string }[] };
-// why no version was made, of the draft at `revision`
-type Refusal = { message: string; places: Places[]; revision: number };
+// why no version was made, of the draft as it then read
+type Refusal = { message: string; places: Places[]; of: string };
 
 // what the API sends with a refusal, beside its message: the ids of what it is about
 type Details = {
@@ -107,10 +107,12 @@ export class Finalize {
   protected readonly busy = signal(false);
   protected readonly made = signal<FinalizeResponse | null>(null);
   private readonly refusal = signal<Refusal | null>(null);
+  // all that the draft says: an approval or a check changes it without a new revision
+  private readonly reads = computed(() => JSON.stringify(this.store.draft()));
   // of a draft that has changed since, it says nothing
   protected readonly shown = computed(() => {
     const refusal = this.refusal();
-    return refusal?.revision === this.store.draft()?.revision ? refusal : null;
+    return refusal?.of === this.reads() ? refusal : null;
   });
   protected readonly open = this.store.openLines;
   protected readonly off = computed(
@@ -144,7 +146,7 @@ export class Finalize {
   }
 
   private refuse(message: string, places: Places[] = []): void {
-    this.refusal.set({ message, places, revision: this.store.draft()!.revision });
+    this.refusal.set({ message, places, of: this.reads() });
   }
 
   private explain(error: unknown): void {
@@ -154,7 +156,9 @@ export class Finalize {
       return;
     }
     if (error.status === 409) {
-      this.refuse(`${message}. It was loaded again: look at it, then finalize.`);
+      this.refuse(
+        `${message}. Look it over, then finalize again. If it is refused again, reload the page.`,
+      );
       return;
     }
     const { open = [], overflow, extraction } = (error.error ?? {}) as Details;

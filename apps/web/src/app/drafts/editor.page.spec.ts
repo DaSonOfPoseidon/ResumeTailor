@@ -1389,7 +1389,10 @@ describe('EditorPage: finalize', () => {
     await answer('GET', 'facts', facts());
     await answer('GET', 'applications/a1/draft', next);
 
-    expect(refusal()).toBe(`${CHANGED_SINCE}. It was loaded again: look at it, then finalize.`);
+    // what is true also where the draft could not be read again
+    expect(refusal()).toBe(
+      `${CHANGED_SINCE}. Look it over, then finalize again. If it is refused again, reload the page.`,
+    );
   });
 
   it('is off while a text is saved', async () => {
@@ -1489,6 +1492,30 @@ describe('EditorPage: finalize', () => {
     sent('GET', 'applications/a1/versions');
     await click('finalize');
     expect(refusal()).toBe('');
+  });
+
+  it('forgets a refusal once a line that it names is approved, without a new revision', async () => {
+    const { refused, refusal, click, card, answer } = await opened();
+    const before = ready();
+    before.truth['u2'] = truth();
+    const open = [{ entryId: 'e1', unitId: 'u2', codes: ['not_approved'] }];
+    await refused({ message: 'This resume is not ready.', open }, 422, before);
+    expect(refusal()).toContain('This resume is not ready.');
+
+    await click('approve', card('u2'));
+    await answer('POST', 'drafts/d1/units/u2/approve', ready());
+
+    expect(refusal()).toBe('');
+  });
+
+  it('keeps a refusal while the draft reads the same', async () => {
+    const { refused, refusal, click, answer } = await opened();
+    await refused({ message: 'This resume has no text yet.' });
+
+    await click('approve-all');
+    await answer('POST', 'drafts/d1/approve-all', ready());
+
+    expect(refusal()).toBe('This resume has no text yet.');
   });
 
   it('forgets a refusal once the resume has changed', async () => {
