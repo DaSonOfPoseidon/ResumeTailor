@@ -1,9 +1,11 @@
 import {
+  afterNextRender,
   Component,
   computed,
   DestroyRef,
   ElementRef,
   inject,
+  Injector,
   input,
   OnInit,
   signal,
@@ -231,6 +233,7 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
 export class AnalysisView implements OnInit {
   private readonly api = inject(ApplicationsApi);
   private readonly factsApi = inject(FactsApi);
+  private readonly injector = inject(Injector);
 
   readonly applicationId = input.required<string>();
 
@@ -328,11 +331,16 @@ export class AnalysisView implements OnInit {
     const settled = this.openForms().filter(({ id }) => !asked.some((q) => q.id === id));
     return [...asked, ...settled];
   });
-  protected readonly keep = (question: GapQuestionResponse, open: boolean) =>
+  protected readonly keep = (question: GapQuestionResponse, open: boolean) => {
     this.openForms.update((forms) => [
       ...forms.filter(({ id }) => id !== question.id),
       ...(open ? [question] : []),
     ]);
+    // a settled question goes with its form, and with the focus if that was in it
+    if (!open && !this.data()?.questions.some(({ id }) => id === question.id)) {
+      afterNextRender(() => this.done()?.nativeElement.focus(), { injector: this.injector });
+    }
+  };
 
   protected kindOf({ itemId }: GapQuestionResponse): RequirementKind {
     const items = this.data()?.analysis?.groups.flatMap((group) => group.items) ?? [];

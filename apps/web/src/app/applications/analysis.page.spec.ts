@@ -586,6 +586,8 @@ describe('AnalysisPage', () => {
     expect(all('[data-test="question"]')).toHaveLength(1);
     await click('discard');
     expect(all('[data-test="question"]')).toHaveLength(0);
+    // the question took its buttons with it, so the focus is put where the page speaks
+    expect(document.activeElement?.getAttribute('data-test')).toBe('notice');
   });
 
   it('loads the result when the run ends', async () => {
