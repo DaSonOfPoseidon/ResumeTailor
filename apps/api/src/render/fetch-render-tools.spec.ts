@@ -1,5 +1,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { FETCH_SCRIPT, testRenderTools } from '../../test/support/render-tools.js';
@@ -44,6 +52,17 @@ it('says clearly that it could not download', () => {
 
   expect(status).not.toBe(0);
   expect(errors).toMatch(/could not download https:\/\//);
+});
+
+// Test files run beside each other, and one of them copies the folder of the tools: a fetch that writes there
+// while it does, even a folder that it removes again, can break the copy (#95)
+it('leaves the shared folder alone once the tests have started', () => {
+  const shared = dirname(testRenderTools().typst);
+  const before = statSync(shared, { bigint: true }).mtimeNs;
+
+  testRenderTools();
+
+  expect(statSync(shared, { bigint: true }).mtimeNs).toBe(before);
 });
 
 it('does nothing when everything is in place', () => {
