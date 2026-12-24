@@ -468,6 +468,39 @@ describe('updateUnit', () => {
     expect(next.checks[ids[0]!]).toMatchObject([{ code: 'quote_changed' }]);
   });
 
+  it('flags evidence that belongs elsewhere than the entry that the unit stands under', async () => {
+    const { draft, done, ids } = await withUnits('Wrote a sample tool');
+    const text = 'Wrote a sample tool';
+    const elsewhere = await approve(did(text), await container('job'));
+    const nowhere = await approve(did(text), null);
+    const claim = await approve(
+      { kind: 'skill_claim', schemaVersion: 1, skill: 'Go', detail: null },
+      null,
+    );
+    let at = draft;
+    const found = async (...revisionIds: string[]) => {
+      at = await drafts.updateUnit(at.id, ids[0]!, unitOf(at, ids[0]!).revision, {
+        text,
+        supportingFactRevisionIds: revisionIds,
+      });
+      return at.checks[ids[0]!]!.map(({ code }) => code);
+    };
+
+    expect(await found(elsewhere.revisionId)).toEqual(['evidence_invalid']);
+    expect(await found(done.revisionId, elsewhere.revisionId)).toEqual(['evidence_invalid']);
+    // work that names no job is not this job's either, while a skill may be shown anywhere
+    expect(await found(nowhere.revisionId)).toEqual(['evidence_invalid']);
+    expect(await found(done.revisionId, claim.revisionId)).toEqual([]);
+
+    // an entry that stands for no job takes the evidence of any
+    const skills = section(at, 'Skills').entries[0]!.id;
+    const added = await drafts.addUnit(at.id, skills, at.revision, {
+      kind: 'skill_item',
+      ...content(text, elsewhere.revisionId),
+    });
+    expect(added.checks[section(added, 'Skills').entries[0]!.units[0]!.id]).toEqual([]);
+  });
+
   it('rewrites nothing when a fact is retired, and says so on read', async () => {
     const { draft, held, done, entryId, ids } = await withUnits('Wrote a sample tool');
     expect(draft.checks).toEqual({ [ids[0]!]: [] });

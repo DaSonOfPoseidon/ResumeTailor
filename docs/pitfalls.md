@@ -235,3 +235,7 @@ new class.
   route added one or made the draft again, so a job approved afterwards could never appear in it. For what is copied
   from a record at creation, say how a later addition, change and removal reach it. Found by the gate on the drafts
   (`apps/api/src/drafts/draft.service.ts`).
+- **A check that isn't told where the text stands.** A unit was checked against the facts it cites and never against its
+  entry, so one employer's work passed under another employer's heading. Where the place of a text says something about
+  it, check the text together with its place, on every path that can put it there. Found by the gate on the drafts
+  (`apps/api/src/truth/code-checks.ts`).

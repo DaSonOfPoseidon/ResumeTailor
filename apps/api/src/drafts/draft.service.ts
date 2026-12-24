@@ -29,7 +29,7 @@ import { type ApprovedFact, FactService } from '../facts/facts.service.js';
 import { DB } from '../jobs/jobs.module.js';
 import { monthNow } from '../scoring/experience.js';
 import { isValid } from '../scoring/settle.js';
-import { checkEntry, checkUnit, entryHeading } from '../truth/code-checks.js';
+import { checkEntry, checkPlacement, checkUnit, entryHeading } from '../truth/code-checks.js';
 
 // as much as an integer column holds
 const MAX_REVISION = 2_147_483_647;
@@ -478,9 +478,12 @@ export class DraftService {
           revision: draft.revision,
           document: draft.document,
           checks: Object.fromEntries(
-            entries
-              .flatMap((entry) => entry.units)
-              .map((unit) => [unit.id, checkUnit(unit, facts, skills, now)]),
+            entries.flatMap((entry) =>
+              entry.units.map((unit) => [
+                unit.id,
+                [...checkUnit(unit, facts, skills, now), ...checkPlacement(unit, entry, facts)],
+              ]),
+            ),
           ),
           headingChecks: Object.fromEntries(
             entries.flatMap((entry) => {

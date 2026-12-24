@@ -18,7 +18,7 @@ import { application, jobPostingRevision } from './postings.js';
 export const suggestionStatusEnum = pgEnum('suggestion_status', ['open', 'accepted', 'discarded']);
 
 // The resume that is being worked on for an application. It changes in place, and its revision counts the
-// changes: finalizing makes a copy that doesn't change.
+// changes.
 export const documentDraft = pgTable(
   'document_draft',
   {
@@ -64,7 +64,8 @@ export const draftSuggestion = pgTable(
   (table) => [index('draft_suggestion_draft_idx').on(table.draftId)],
 );
 
-// What was checked and approved of one revision of a unit. Every edit of the unit deletes its rows.
+// What was checked and approved of one revision of a unit. Every edit of the unit deletes its rows. Nothing
+// writes them yet.
 export const unitValidation = pgTable(
   'unit_validation',
   {
@@ -74,7 +75,7 @@ export const unitValidation = pgTable(
     unitId: uuid('unit_id').notNull(),
     unitRevision: integer('unit_revision').notNull(),
     codeResults: zjsonb('code_results', z.array(CodeCheckResult)).notNull(),
-    // the truth checks give these their shape
+    // without a shape until something writes them
     verifierClaims: jsonb('verifier_claims'),
     clearingEvidence: jsonb('clearing_evidence'),
     validatorVersions: jsonb('validator_versions').notNull(),
