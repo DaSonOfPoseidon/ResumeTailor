@@ -173,6 +173,11 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
   or `needs_review`.
 - When a supporting fact gets a new revision, every variant that refers to the old one becomes
   `needs_review`. It is not reused until it is checked again against the new revision and approved.
+- **Tailoring** writes the lines of a draft: for each job and project the model picks facts and words them, with
+  a label where a result belongs, and code puts the result in. A line that fails the code checks gives way to the
+  user's own line. A repeated phrase is a flaw of style, not a false claim: the guards against it catch the forms
+  that the local models produce, exactly, and anything subtler is left to the user, who sees and approves each
+  line, on purpose.
 
 ### 3. Truth validation (three layers, on every unit)
 
