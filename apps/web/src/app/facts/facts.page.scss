@@ -91,6 +91,8 @@ ul > li {
   display: block;
   color: var(--quiet);
   font-size: var(--step--1);
+  // a link has no place to break
+  overflow-wrap: anywhere;
 }
 
 // under the text, not under the margin

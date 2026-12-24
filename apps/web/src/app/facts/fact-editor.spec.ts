@@ -278,3 +278,44 @@ describe('FactEditor, an accomplishment', () => {
     expect(wordings()).toContain(`cut ${markup} by 30%`);
   });
 });
+
+describe('FactEditor, a project', () => {
+  const project: FactPayload = {
+    kind: 'project',
+    schemaVersion: 1,
+    name: 'Sample Tool',
+    period: { start: '2022', end: null },
+    url: null,
+  };
+
+  it('asks for its name, link and dates, and saves what was typed', async () => {
+    const { texts, type, field, submit } = await edit(project);
+    expect(texts('label')).toEqual([
+      'Project name',
+      'Link A web address that starts with https:// or http://',
+      'From',
+      'To',
+    ]);
+    expect([field('name').value, field('url').value, field('start').value]).toEqual([
+      'Sample Tool',
+      '',
+      '2022',
+    ]);
+    await type('url', ' https://code.example.org/sample/tool ');
+    await type('end', 'Present');
+    expect(await submit()).toEqual({
+      ...project,
+      url: 'https://code.example.org/sample/tool',
+      period: { start: '2022', end: 'present' },
+    });
+  });
+
+  it('saves cleared fields as not stated, and shows a link as text only', async () => {
+    const url = 'https://code.example.org/sample/tool';
+    const { root, type, submit } = await edit({ ...project, url });
+    expect(root.querySelector('a')).toBeNull();
+    await type('url', '');
+    await type('start', '');
+    expect(await submit()).toEqual({ ...project, period: { start: null, end: null } });
+  });
+});

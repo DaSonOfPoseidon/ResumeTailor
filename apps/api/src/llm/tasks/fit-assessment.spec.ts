@@ -69,6 +69,29 @@ describe('the fit prompt', () => {
   });
 });
 
+describe('the fit prompt and a project', () => {
+  it('names it with its dates, and sends no link, which shows nothing about a requirement', () => {
+    const prompt = fitAssessmentTask.buildPrompt({
+      requirements: [],
+      facts: [
+        {
+          ref: 'F1',
+          group: 'G1',
+          payload: {
+            kind: 'project',
+            schemaVersion: 1,
+            name: 'Sample Tool',
+            period: { start: '2022', end: 'present' },
+            url: 'https://rsample.example.org/tool',
+          },
+        },
+      ],
+    });
+    expect(prompt).toContain('"name":"Sample Tool","period":{"start":"2022","end":"present"}');
+    expect(prompt).not.toContain('example.org');
+  });
+});
+
 // the redaction runs over the finished prompt, so nothing before it may glue a letter onto a detail
 describe('the fit prompt and the redaction', () => {
   it.each(['<', '>', '"', '\\', '&'])('leaves a contact detail after "%s" to be found', (mark) => {

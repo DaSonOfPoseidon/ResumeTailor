@@ -16,8 +16,8 @@ import { ApplicationsApi } from './applications-api';
 // What stands behind a fact that answered a question
 export type AnsweringFact = 'waiting' | 'counted' | 'unused' | null;
 
-// a job itself is never asked for as the answer
-type AnswerKind = Exclude<FactKind, 'employment'>;
+// a job or a project itself is never asked for as the answer
+type AnswerKind = Exclude<FactKind, 'employment' | 'project'>;
 
 // The kind of fact that can show a permit, a degree or a certificate, as the API has it. Anything else
 // may be shown by a skill or an achievement.

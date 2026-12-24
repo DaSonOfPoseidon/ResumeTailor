@@ -347,6 +347,19 @@ describe('applications', () => {
     await answer(permit).expect(204);
   });
 
+  it('takes no project as the answer to any question', async () => {
+    const { id } = questionOn(await analyzed(), 'SQL');
+    const { id: containerId } = await facts.createContainer('project', 'SQL planner');
+    const payload = {
+      kind: 'project',
+      schemaVersion: 1,
+      name: 'SQL planner',
+      period: { start: '2022', end: null },
+      url: null,
+    };
+    await send(`gap-questions/${id}/answer`, { answer: 'met', containerId, payload }).expect(400);
+  });
+
   it('makes the new school of a degree together with the answer, or not at all', async () => {
     const before = await analyzed();
     const { id } = questionOn(before, 'Degree');

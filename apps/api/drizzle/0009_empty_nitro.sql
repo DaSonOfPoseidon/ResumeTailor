@@ -1,0 +1,1 @@
+ALTER TYPE "public"."fact_kind" ADD VALUE 'project';
