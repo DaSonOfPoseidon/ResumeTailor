@@ -1,11 +1,11 @@
 import type { Requirement } from '@resumetailor/shared';
 import { z } from 'zod';
 import { defineTask } from '../tasks.js';
-import { block, list } from './fields.js';
-import { MAX_LIST_ITEMS } from './posting-analysis.js';
+import { block } from './fields.js';
 
 const schema = z.object({
-  items: list(
+  // no limit: a requirement can stand in more than one group, and the output token limit bounds the answer
+  items: z.array(
     z.object({
       requirement: z.string(),
       status: z.enum(['met', 'partial', 'unknown']),
@@ -15,8 +15,6 @@ const schema = z.object({
         message: 'must be at most 1000 characters',
       }),
     }),
-    // the required and the preferred list of a posting
-    2 * MAX_LIST_ITEMS,
   ),
 });
 export type AssessedFit = z.infer<typeof schema>;

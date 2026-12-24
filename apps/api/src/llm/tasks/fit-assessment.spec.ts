@@ -16,12 +16,10 @@ describe('the limits of the scoring tasks', () => {
     expect(fitAssessmentTask.schema.safeParse(answer).success).toBe(true);
   });
 
-  it('takes an answer for the most requirements that a posting can have', () => {
-    const most = 2 * MAX_LIST_ITEMS;
-    const all = { items: times(most, assessed([])) };
+  // one that a posting asks for in a choice and also by itself stands in two groups
+  it('takes an answer for more requirements than the two lists of a posting hold', () => {
+    const all = { items: times(2 * MAX_LIST_ITEMS + 1, assessed([])) };
     expect(fitAssessmentTask.schema.safeParse(all).success).toBe(true);
-    const more = { items: times(most + 1, assessed([])) };
-    expect(fitAssessmentTask.schema.safeParse(more).success).toBe(false);
   });
 });
 

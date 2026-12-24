@@ -363,7 +363,8 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     share a quote of the posting that has all their terms, each parted from the next by nothing but commas,
     spaces and "or", with at least one "or". Every other item is a group
     of its own, so an alternative with more words, such as "BS in CS or 4 years' experience", comes out as two
-    requirements.
+    requirements. An item of a choice that another quote of the posting asks for apart from it is also a group of
+    its own.
   - Code checks that each `source_quote` really appears in the posting, which catches invented
     requirements.
   - A choice is made only from a quote that the posting has, so each side of it has one. An analysis stored by an
@@ -389,9 +390,10 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   - An accomplishment without dates of its own takes those of its job or its project. Only time in a job is
     professional.
   - For a named tool (a skill of the dictionary, or a term of one word that the record names as a skill or that a
-    quote lists with others), only the accomplishments that name it count (in their skills, or in their text unless
-    the name is only one or two letters), over their own periods or else their job's. For the rest, such as
-    "software development", the work that the comparison cites counts too.
+    quote lists with others), only the accomplishments that name it count (in their skills, or in their text, where
+    one word is spelled as the posting or the dictionary does, several words may be in any case, and a name of one
+    or two letters is not read), over their own periods or else their job's. For the rest, such as "software
+    development", the work that the comparison cites counts too.
   - Because these years are a lower bound, a shortfall gives `unknown` plus a gap question, not a confirmed
     deficiency.
   - An answer to that question is counted the same way. With too few dated years it gives `partial`, never

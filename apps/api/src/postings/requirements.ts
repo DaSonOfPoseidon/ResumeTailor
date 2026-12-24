@@ -80,43 +80,49 @@ export function listedTerms(quote: string, terms: readonly string[]): Set<string
 
 type Found = AnalyzedPosting['required'][number];
 
-// The groups of one list: what a quote of the posting offers as a choice is one of them, and every other item
-// its own
+// The groups of one list: what a quote of the posting offers as a choice is one of them. An item is also a
+// group of its own when it stands in no choice, or when a quote apart from its choices asks for it.
 function groupsOf(found: readonly Found[], importance: Requirement['importance'], posting: string) {
+  const inPosting = (quote: string) => contains(posting, comparable(quote));
   const quoting = new Map<string, Found[]>();
   for (const item of found) {
     // an invented quote must not tie what the posting asks for separately
-    const quotes = item.sourceQuotes.map(comparable).filter((quote) => contains(posting, quote));
-    for (const quote of new Set(quotes)) {
+    for (const quote of new Set(item.sourceQuotes.filter(inPosting).map(comparable))) {
       quoting.set(quote, [...(quoting.get(quote) ?? []), item]);
     }
   }
-  const choices = new Map<Found, Found[]>();
-  for (const [quote, all] of quoting) {
-    const items = all.filter((item) => !choices.has(item));
-    const terms = [...new Set(items.map(({ term }) => comparable(term)))];
-    if (terms.length > 1 && offersChoice(quote, terms)) {
-      items.forEach((item) => choices.set(item, items));
-    }
-  }
+  const choices = [...quoting].filter(([quote, sides]) => {
+    const terms = [...new Set(sides.map(({ term }) => comparable(term)))];
+    return terms.length > 1 && offersChoice(quote, terms);
+  });
+  const group = (mode: RequirementGroup['mode'], items: readonly Found[]): RequirementGroup => ({
+    id: randomUUID(),
+    mode,
+    items: items.map((item) => ({ ...item, importance, ...yearsOf(item), id: randomUUID() })),
+  });
   return found.flatMap((item): RequirementGroup[] => {
-    const choice = choices.get(item);
+    const mine = choices.filter(([, sides]) => sides.includes(item));
     // a choice stands where its first item does
-    if (choice && choice[0] !== item) {
-      return [];
+    const begun = mine
+      .filter(([, sides]) => sides[0] === item)
+      .map(([quote, sides]) =>
+        group(
+          'any_of',
+          sides.map((side) => ({
+            ...side,
+            sourceQuotes: side.sourceQuotes.filter((own) => contains(quote, comparable(own))),
+          })),
+        ),
+      );
+    if (mine.length === 0) {
+      return [group('all_of', [item])];
     }
-    return [
-      {
-        id: randomUUID(),
-        mode: choice ? 'any_of' : 'all_of',
-        items: (choice ?? [item]).map((side) => ({
-          ...side,
-          importance,
-          ...yearsOf(side),
-          id: randomUUID(),
-        })),
-      },
-    ];
+    const apart = item.sourceQuotes.filter(
+      (own) => inPosting(own) && !mine.some(([quote]) => contains(quote, comparable(own))),
+    );
+    return apart.length > 0
+      ? [...begun, group('all_of', [{ ...item, sourceQuotes: apart }])]
+      : begun;
   });
 }
 
