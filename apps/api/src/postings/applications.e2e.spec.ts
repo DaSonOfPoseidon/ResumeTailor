@@ -260,6 +260,23 @@ describe('applications', () => {
     expect(sent).not.toContain('Pending skill');
   });
 
+  it('counts a claim of the skill that is named, once it is approved and while it is in use', async () => {
+    await facts.retire(await approved(null, claim('SQL')));
+    const { revisionId } = await facts.createFact(null, claim('kubernetes'), { kind: 'manual' });
+    const before = await analyzed();
+    expect(statuses(before)).toMatchObject({ SQL: 'unknown', Kubernetes: 'unknown' });
+
+    await facts.decide(revisionId, 'approved');
+    await send(`applications/${before.id}/score`).expect(204);
+    const now = await detail(before.id);
+
+    expect(statuses(now)).toMatchObject({ SQL: 'unknown', Kubernetes: 'met' });
+    expect(now.items.filter(({ status }) => status === 'met')).toMatchObject([
+      { evidence: [revisionId], by: 'code' },
+    ]);
+    expect(questionOn(now, 'Kubernetes')).toBeUndefined();
+  });
+
   it('scores again after a "no", and after an answer whose fact was approved', async () => {
     const before = await analyzed();
     expect(before.score).toMatchObject({ fit: null, state: 'not_assessed' });
@@ -555,9 +572,10 @@ describe('applications', () => {
     expect(prompts).toHaveLength(0);
   });
 
-  // Kubernetes is the third requirement, and the claim of it the only fact
+  // Kubernetes is the third requirement, and the only fact a claim that only the model connects to it: code
+  // counts a claim of the term itself without being told
   async function metByClaim() {
-    const factId = await approved(null, claim('Kubernetes'));
+    const factId = await approved(null, claim('Container orchestration'));
     fit = [{ requirement: 'R3', status: 'met', evidence: ['F1'], reason: 'Runs it' }];
     const found = await analyzed();
     expect(statuses(found).Kubernetes).toBe('met');
@@ -585,32 +603,36 @@ describe('applications', () => {
     expect(changed(await detail(id))).toEqual([]);
 
     // the approved version stays in use beside a newer one that waits or was rejected
-    await edit(factId, claim('Kubernets'));
+    await edit(factId, claim('Container orchestraton'));
     expect(changed(await rescored(id))).toEqual([]);
-    await edit(factId, claim('Kubernetez'), 'rejected');
+    await edit(factId, claim('Container orchestrating'), 'rejected');
     const before = await rescored(id);
     expect(statuses(before).Kubernetes).toBe('met');
     expect(changed(before)).toEqual([]);
 
-    await edit(factId, claim('kubernetes'), 'approved');
+    await edit(factId, claim('Running containers'), 'approved');
     // the score on the screen still counts it
     expect(changed(await detail(id))).toEqual([]);
     const now = await rescored(id);
     expect(statuses(now).Kubernetes).toBe('unknown');
     expect(changed(now)).toEqual(['Kubernetes']);
-    await edit(factId, claim('Kubernetes (K8s)'), 'approved');
+    await edit(factId, claim('Containers (K8s)'), 'approved');
     expect(changed(await rescored(id))).toEqual(['Kubernetes']);
+    // named as the posting names it, the claim counts by itself
+    await edit(factId, claim('kubernetes'), 'approved');
+    expect(statuses(await rescored(id)).Kubernetes).toBe('met');
+    expect(changed(await detail(id))).toEqual([]);
 
     await facts.retire(factId);
     expect(changed(await rescored(id))).toEqual([]);
   });
 
   it('names nothing while another fact still shows the requirement', async () => {
-    const first = await approved(null, claim('Kubernetes'));
-    await approved(null, claim('K8s'));
+    const first = await approved(null, claim('Container orchestration'));
+    await approved(null, claim('Cluster operation'));
     fit = [{ requirement: 'R3', status: 'met', evidence: ['F1', 'F2'], reason: 'Runs it' }];
     const { id } = await analyzed();
-    await edit(first, claim('kubernetes'), 'approved');
+    await edit(first, claim('Running containers'), 'approved');
 
     const now = await rescored(id);
     expect(statuses(now).Kubernetes).toBe('met');
@@ -619,7 +641,7 @@ describe('applications', () => {
 
   it('forgets the change after a new analysis, also one that says unknown', async () => {
     const { factId, id } = await metByClaim();
-    await edit(factId, claim('kubernetes'), 'approved');
+    await edit(factId, claim('Running containers'), 'approved');
     expect(changed(await rescored(id))).toEqual(['Kubernetes']);
 
     fit = [{ requirement: 'R3', status: 'unknown', evidence: [], reason: '' }];
@@ -630,7 +652,7 @@ describe('applications', () => {
 
   it('names a changed requirement until the answer to its question counts', async () => {
     const { factId, id } = await metByClaim();
-    await edit(factId, claim('kubernetes'), 'approved');
+    await edit(factId, claim('Running containers'), 'approved');
     const question = questionOn(await rescored(id), 'Kubernetes');
     const answer = { answer: 'met', containerId: null, payload: claim('Kubernetes') };
     await send(`gap-questions/${question.id}/answer`, answer).expect(204);

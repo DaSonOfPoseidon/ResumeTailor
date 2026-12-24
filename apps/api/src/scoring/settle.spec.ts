@@ -86,19 +86,21 @@ const settle = (
 
 describe('settleItems', () => {
   it('believes the model only with approved evidence', () => {
-    expect(settle(says('met', [goWork.revisionId, randomUUID()]))).toMatchObject({
+    // not a skill that a fact names, which would count without the model
+    const term = 'Scheduling';
+    expect(settle(says('met', [goWork.revisionId, randomUUID()]), { term })).toMatchObject({
       status: 'met',
       evidence: [goWork.revisionId],
       reason: 'Used Go',
     });
-    expect(settle(says('partial', [goWork.revisionId])).status).toBe('partial');
+    expect(settle(says('partial', [goWork.revisionId]), { term }).status).toBe('partial');
     for (const said of [
       says('met', []),
       says('met', [randomUUID()]),
       says('not_met_confirmed', [goWork.revisionId]),
       [],
     ]) {
-      expect(settle(said)).toMatchObject({ status: 'unknown', evidence: [] });
+      expect(settle(said, { term })).toMatchObject({ status: 'unknown', evidence: [] });
     }
   });
 
@@ -144,7 +146,7 @@ describe('settleItems', () => {
         'project',
       );
       const [item] = settleItems(
-        posting(null, 'Go', kind),
+        posting(null, 'Scheduling', kind),
         says('met', [project.revisionId]),
         [],
         [...facts, project],
@@ -231,7 +233,8 @@ describe('settleItems', () => {
       status: 'partial',
       evidence: [job.revisionId],
     });
-    expect(settle([], answer('met', randomUUID())).status).toBe('unknown');
+    const unapproved = { ...answer('met', randomUUID()), term: 'Scheduling' };
+    expect(settle([], unapproved).status).toBe('unknown');
   });
 });
 
@@ -409,5 +412,82 @@ describe('settleItems and the dates of a fact', () => {
       now,
     );
     expect(item!.status).toBe('met');
+  });
+});
+
+describe('a skill that the facts name', () => {
+  const claim = (skill: string) => fact({ kind: 'skill_claim', skill, detail: null });
+  const unsaid = (
+    term: string,
+    shown: ApprovedFact[],
+    said: ItemAssessment[] = says('unknown', []),
+    kind: Requirement['kind'] = 'skill',
+  ) =>
+    settleItems(
+      posting(null, term, kind),
+      said,
+      [],
+      shown,
+      [{ canonical: 'Go', synonyms: ['Golang'] }],
+      now,
+    )[0]!;
+
+  it.each([
+    ['C#', 'C#'],
+    ['c#', ' C# '],
+    ['Golang', 'Go'],
+  ])('meets "%s" with a claim of "%s", whatever the model said', (term, skill) => {
+    const named = claim(skill);
+    for (const said of [says('unknown', []), says('met', []), []]) {
+      expect(unsaid(term, [named], said)).toMatchObject({
+        status: 'met',
+        evidence: [named.revisionId],
+        reason: 'Your facts name this skill.',
+        by: 'code',
+      });
+    }
+  });
+
+  it('takes the skills of an accomplishment too, with the claims', () => {
+    const named = claim('go');
+    expect(unsaid('Golang', [goWork, named]).evidence).toEqual([
+      goWork.revisionId,
+      named.revisionId,
+    ]);
+    expect(unsaid('Golang', [goWork]).status).toBe('met');
+  });
+
+  it.each([
+    ['C', 'C#'],
+    ['C', 'C++'],
+    ['C#', 'C'],
+    ['Java', 'JavaScript'],
+    ['JavaScript', 'Java'],
+    ['Docker and monitoring tools', 'Docker'],
+    ['Docker', 'Docker and monitoring tools'],
+  ])('does not meet "%s" with a claim of "%s"', (term, skill) => {
+    expect(unsaid(term, [claim(skill)])).toMatchObject({ status: 'unknown', evidence: [] });
+  });
+
+  it('never lowers or replaces what the model showed', () => {
+    const named = claim('Go');
+    expect(unsaid('Go', [goWork, named], says('partial', [goWork.revisionId]))).toMatchObject({
+      status: 'partial',
+      evidence: [goWork.revisionId],
+      by: 'model',
+    });
+  });
+
+  it('counts for a skill only', () => {
+    expect(unsaid('Go', [claim('Go')], says('unknown', []), 'other').status).toBe('unknown');
+  });
+
+  it('leaves what the user refused, and a word that the posting does not say', () => {
+    const analysis = posting(null, 'Go');
+    const settled = (answers: Parameters<typeof settleItems>[2]) =>
+      settleItems(analysis, [], answers, [claim('Go')], [], now)[0]!.status;
+    expect(settled([{ itemId: ITEM, answer: 'not_met', factId: null }])).toBe('not_met_confirmed');
+    analysis.groups[0]!.items[0]!.sourceQuotes = [];
+    expect(settled([])).toBe('unknown');
   });
 });

@@ -1,7 +1,7 @@
 import type { FactKind, ItemAssessment, PostingAnalysis, Requirement } from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
 import { backingSkill, monthNow, monthOf, monthsBackedBy } from './experience.js';
-import type { SkillEntry } from './terms.js';
+import { type SkillEntry, termIndex } from './terms.js';
 
 // What the user answered about a requirement
 export type Answer = {
@@ -81,6 +81,19 @@ export function settleItems(
       ? { ...settled, status: 'partial', reason: 'The degree that shows this is not finished yet.' }
       : settled;
 
+  // The approved facts that name the skill itself: a claim of it, or work that lists it
+  const canonical = termIndex(skills);
+  const naming = (term: string): string[] => {
+    const work = backingSkill(valid, term, skills);
+    return valid
+      .filter(
+        ({ revisionId, payload }) =>
+          work.has(revisionId) ||
+          (payload.kind === 'skill_claim' && canonical(payload.skill) === canonical(term)),
+      )
+      .map(({ revisionId }) => revisionId);
+  };
+
   // Years are counted from dated work, and nobody's word replaces that
   const countYears = (item: Requirement, minYears: number, cited: string[]): ItemAssessment => {
     const backing = new Set([...cited, ...backingSkill(facts, item.term, skills)]);
@@ -147,6 +160,17 @@ export function settleItems(
       return counted;
     }
     const holds = (said?.status === 'met' || said?.status === 'partial') && evidence.length > 0;
+    // a model overlooks a skill that stands in its own list, so what is named is met without it
+    const named = !holds && item.kind === 'skill' ? naming(item.term) : [];
+    if (named.length > 0) {
+      return {
+        itemId: item.id,
+        status: 'met',
+        evidence: named,
+        reason: 'Your facts name this skill.',
+        by: 'code',
+      };
+    }
     return {
       itemId: item.id,
       status: holds ? said.status : 'unknown',
