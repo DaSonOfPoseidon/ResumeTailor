@@ -4,6 +4,7 @@ CREATE TABLE "document_version" (
 	"draft_id" uuid NOT NULL,
 	"number" integer NOT NULL,
 	"draft_revision" integer NOT NULL,
+	"basis_sha256" text NOT NULL,
 	"document" jsonb NOT NULL,
 	"evidence" jsonb NOT NULL,
 	"job_posting_revision_id" uuid NOT NULL,
@@ -18,7 +19,7 @@ CREATE TABLE "document_version" (
 	"file_id" uuid NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "document_version_file_id_unique" UNIQUE("file_id"),
-	CONSTRAINT "document_version_draft_revision_key" UNIQUE("draft_id","draft_revision"),
+	CONSTRAINT "document_version_basis_key" UNIQUE("draft_id","draft_revision","basis_sha256"),
 	CONSTRAINT "document_version_number_key" UNIQUE("application_id","number")
 );
 --> statement-breakpoint

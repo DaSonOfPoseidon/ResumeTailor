@@ -34,10 +34,10 @@ const NEW_VERSION = `WITH posting AS (
     file AS (
       INSERT INTO stored_file (kind, mime, bytes, sha256, size, version_owned)
       VALUES ('version_pdf', 'a', 'x', 'y', 1, true) RETURNING id)
-  INSERT INTO document_version (application_id, draft_id, number, draft_revision, document, evidence,
-    job_posting_revision_id, posting_text_sha256, template_version_id, renderer_version, validation,
-    models, file_id)
-  SELECT draft.application_id, draft.id, 1, 1, '{}', '{}', draft.job_posting_revision_id, 'x',
+  INSERT INTO document_version (application_id, draft_id, number, draft_revision, basis_sha256,
+    document, evidence, job_posting_revision_id, posting_text_sha256, template_version_id,
+    renderer_version, validation, models, file_id)
+  SELECT draft.application_id, draft.id, 1, 1, 'b', '{}', '{}', draft.job_posting_revision_id, 'x',
     template.id, 'x', '{}', '{}', file.id FROM draft, template, file`;
 const NEW_REVISION = `INSERT INTO fact_revision (fact_id, number, payload, source)
     SELECT id, (SELECT coalesce(max(number), 0) + 1 FROM fact_revision), '{}', '{}' FROM fact LIMIT 1`;

@@ -1,5 +1,5 @@
 {
-  "id": "f4e521a6-32da-4138-a69a-fd61af24cefb",
+  "id": "56f54980-68c3-49cf-af5d-a239d563762a",
   "prevId": "2a4ebf40-f282-4b5e-8946-aa5030cab06a",
   "version": "7",
   "dialect": "postgresql",
@@ -1956,6 +1956,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "basis_sha256": {
+          "name": "basis_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "document": {
           "name": "document",
           "type": "jsonb",
@@ -2126,12 +2132,13 @@
             "file_id"
           ]
         },
-        "document_version_draft_revision_key": {
-          "name": "document_version_draft_revision_key",
+        "document_version_basis_key": {
+          "name": "document_version_basis_key",
           "nullsNotDistinct": false,
           "columns": [
             "draft_id",
-            "draft_revision"
+            "draft_revision",
+            "basis_sha256"
           ]
         },
         "document_version_number_key": {

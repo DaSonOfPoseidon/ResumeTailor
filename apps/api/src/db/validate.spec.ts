@@ -240,10 +240,10 @@ describe('validateDatabase', () => {
          file AS (
            INSERT INTO stored_file (kind, mime, bytes, sha256, size, version_owned)
            VALUES ('version_pdf', 'application/pdf', 'x', 'y', 1, true) RETURNING id)
-       INSERT INTO document_version (application_id, draft_id, number, draft_revision, document,
-         evidence, job_posting_revision_id, posting_text_sha256, template_version_id,
+       INSERT INTO document_version (application_id, draft_id, number, draft_revision, basis_sha256,
+         document, evidence, job_posting_revision_id, posting_text_sha256, template_version_id,
          renderer_version, validation, models, file_id)
-       SELECT draft.application_id, draft.id, 1, 1, $1, '{"schemaVersion": 2}',
+       SELECT draft.application_id, draft.id, 1, 1, 'b', $1, '{"schemaVersion": 2}',
          draft.job_posting_revision_id, 'x', template.id, 'x', '{"schemaVersion": 1, "units": []}',
          '{"schemaVersion": 1, "calls": []}', file.id FROM draft, template, file
        RETURNING id`,

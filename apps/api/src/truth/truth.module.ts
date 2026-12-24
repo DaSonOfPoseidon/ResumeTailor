@@ -10,6 +10,5 @@ import { TruthService } from './truth.service.js';
   imports: [JobsModule, LlmModule, FactsModule, DraftsModule],
   controllers: [TruthController],
   providers: [TruthService],
-  exports: [TruthService],
 })
 export class TruthModule {}

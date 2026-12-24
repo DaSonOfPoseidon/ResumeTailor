@@ -273,3 +273,10 @@ new class.
 - **A figure for a name that can move.** The README gave download, disk and memory sizes beside a model named without a
   tag, which means `latest` and can be repointed to another model at any time. Name the version a figure was measured
   on, for models and images alike. Found by the gate on the local model service (`README.md`).
+- **A revision that doesn't count all that a result rests on.** Finalizing gave back the version there was for a draft
+  revision, though approvals, cleared flags and facts change without one, so no version with the new evidence could be
+  made. Reuse a result only while everything it was made from is the same. Found by the gate on finalizing
+  (`apps/api/src/versions/finalize.service.ts`).
+- **A refusal for another reason.** A test expected a statement to fail and took any failure, so a foreign key stood in
+  for the append-only trigger that it was about. Check for the error of the guard under test. Found by the gate on the
+  backup test (`ops/backup/test/run.sh`).

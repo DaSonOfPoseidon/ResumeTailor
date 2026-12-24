@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   ConflictException,
   Inject,
@@ -15,6 +16,7 @@ import type {
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
 import { documentDraft, draftSuggestion } from '../db/schema/documents.js';
+import { profile } from '../db/schema/facts.js';
 import { storedFile } from '../db/schema/files.js';
 import { aiCall } from '../db/schema/llm.js';
 import { application, jobPostingRevision, strengthAssessment } from '../db/schema/postings.js';
@@ -31,18 +33,24 @@ import { TEMPLATE } from '../render/template-sync.js';
 import { RENDERER_VERSION } from '../render/typst.js';
 import { citedBy, openItems, readAssessment, type Unresolved } from '../truth/assess.js';
 import { CODE_CHECKS_VERSION } from '../truth/code-checks.js';
-import { TruthService } from '../truth/truth.service.js';
 
 type Draft = typeof documentDraft.$inferSelect;
 type Assessment = Awaited<ReturnType<typeof readAssessment>>;
 type Pdf = { bytes: Buffer; pageCount: number };
 
-// the workflow that writes drafts, and the outcomes of a call that gave it an answer
-const WRITER_WORKFLOW = 'tailor';
+// the workflows whose calls made the analysis, the score and the drafts, and the outcomes of a call that
+// gave an answer
+const WRITING = ['analyze', 'tailor'];
 const ANSWERED = ['succeeded', 'cached'] as const;
 
 // thrown to take back the file of a version that another request made first
-class AlreadyMade extends Error {}
+class AlreadyMade extends Error {
+  constructor(readonly basisSha256: string) {
+    super();
+  }
+}
+
+const sha256 = (content: Buffer | string) => createHash('sha256').update(content).digest('hex');
 
 function expectRevision(draft: Draft, revision: number): void {
   if (draft.revision !== revision) {
@@ -71,7 +79,7 @@ const recorded = (revisionIds: string[], facts: ApprovedFact[]): EvidenceFact[] 
   revisionIds.map((id) => facts.find(({ revisionId }) => revisionId === id)!);
 
 // What a version keeps of the checks and facts that it rests on. Nothing may be open.
-function basis({ entries, facts, now }: Assessment) {
+function kept({ entries, facts, now }: Assessment) {
   const heads = holding(facts, now);
   const units = entries.flatMap((entry) => entry.units);
   return {
@@ -104,6 +112,19 @@ function basis({ entries, facts, now }: Assessment) {
   };
 }
 
+// What a version rests on beside its draft: the fact revisions that head the entries, those that the units
+// cite, and what cleared their flags. The draft's revision counts none of them.
+function basisOf({ evidence, validation }: ReturnType<typeof kept>): string {
+  const ids = ({ facts }: { facts: EvidenceFact[] }) => facts.map(({ revisionId }) => revisionId);
+  return sha256(
+    JSON.stringify([
+      evidence.entries.map((entry) => [entry.entryId, ids(entry)]),
+      evidence.units.map((unit) => [unit.unitId, ids(unit)]),
+      validation.units.map(({ claims }) => claims.map(({ clearedBy }) => clearedBy)),
+    ]),
+  );
+}
+
 // Turns an approved draft into a version that never changes: the PDF, and everything that it rests on
 @Injectable()
 export class FinalizeService {
@@ -111,24 +132,18 @@ export class FinalizeService {
     @Inject(DB) private readonly db: Db,
     private readonly facts: FactService,
     private readonly drafts: DraftService,
-    private readonly truth: TruthService,
     private readonly renderer: RenderService,
   ) {}
 
-  // The same revision of a draft gives the same version, however often it is asked for
+  // The same revision of a draft on the same facts gives the same version, however often it is asked for
   async finalize(draftId: string, expectedRevision: number): Promise<FinalizeResponse> {
-    const [draft] = await this.db.select().from(documentDraft).where(eq(documentDraft.id, draftId));
-    if (!draft) {
-      throw new NotFoundException(`No draft ${draftId}`);
-    }
-    expectRevision(draft, expectedRevision);
-    const made = await this.made(draftId, expectedRevision);
-    if (made) {
-      return made;
-    }
-    refuseOpen(await this.truth.unresolved(draftId));
+    const { draft, basisSha256 } = await this.ready(draftId, expectedRevision);
     if (entriesIn(draft.document).every(({ units }) => units.length === 0)) {
       throw new UnprocessableEntityException('This resume has no text yet.');
+    }
+    const made = await this.made(draft, basisSha256);
+    if (made) {
+      return made;
     }
     // takes seconds, so no lock is held: what it rests on is checked again before anything is saved
     const pdf = await this.print(draft.document);
@@ -141,8 +156,28 @@ export class FinalizeService {
       if (!(error instanceof AlreadyMade)) {
         throw error;
       }
-      return (await this.made(draftId, expectedRevision))!;
+      return (await this.made(draft, error.basisSha256))!;
     }
+  }
+
+  // The draft at the revision that the user saw, with nothing open, and what it rests on, all as of one moment
+  private ready(
+    draftId: string,
+    expectedRevision: number,
+  ): Promise<{ draft: Draft; basisSha256: string }> {
+    return this.db.transaction(
+      async (tx) => {
+        const [draft] = await tx.select().from(documentDraft).where(eq(documentDraft.id, draftId));
+        if (!draft) {
+          throw new NotFoundException(`No draft ${draftId}`);
+        }
+        expectRevision(draft, expectedRevision);
+        const assessment = await readAssessment(tx, this.facts, draft);
+        refuseOpen(openItems(assessment.entries));
+        return { draft, basisSha256: basisOf(kept(assessment)) };
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
   }
 
   // A PDF of the document that fits its page target and reads back as it was written
@@ -173,7 +208,8 @@ export class FinalizeService {
   private async save(tx: Tx, draft: Draft, { bytes, pageCount }: Pdf): Promise<FinalizeResponse> {
     const assessment = await readAssessment(tx, this.facts, draft);
     refuseOpen(openItems(assessment.entries));
-    const { evidence, validation } = basis(assessment);
+    const record = kept(assessment);
+    const basisSha256 = basisOf(record);
     const [posting] = await tx
       .select({ text: jobPostingRevision.text })
       .from(jobPostingRevision)
@@ -208,7 +244,7 @@ export class FinalizeService {
         kind: 'version_pdf',
         mime: 'application/pdf',
         bytes,
-        sha256: createHash('sha256').update(bytes).digest('hex'),
+        sha256: sha256(bytes),
         size: bytes.length,
         pageCount,
         versionOwned: true,
@@ -221,30 +257,37 @@ export class FinalizeService {
         draftId: draft.id,
         number,
         draftRevision: draft.revision,
+        basisSha256,
         document: draft.document,
-        evidence,
+        evidence: record.evidence,
         jobPostingRevisionId: draft.jobPostingRevisionId,
-        postingTextSha256: createHash('sha256').update(posting!.text).digest('hex'),
+        postingTextSha256: sha256(posting!.text),
         analysis: analysis && { schemaVersion: 1, analysis },
         score: assessed ? { schemaVersion: 1, score: assessed.score } : null,
         scoringVersionId: assessed?.scoringVersionId ?? null,
         templateVersionId: template!.id,
         rendererVersion: RENDERER_VERSION,
-        validation,
+        validation: record.validation,
         models: await this.models(tx, draft.applicationId, assessment),
         fileId: file!.id,
       })
       // the key decides which of two requests made the version, not a look before this
-      .onConflictDoNothing({ target: [documentVersion.draftId, documentVersion.draftRevision] })
+      .onConflictDoNothing({
+        target: [
+          documentVersion.draftId,
+          documentVersion.draftRevision,
+          documentVersion.basisSha256,
+        ],
+      })
       .returning({ id: documentVersion.id });
     if (!version) {
-      throw new AlreadyMade();
+      throw new AlreadyMade(basisSha256);
     }
-    return { versionId: version.id, number, warnings: await this.warnings(tx, draft.id) };
+    return { versionId: version.id, number, warnings: await this.warnings(tx, draft) };
   }
 
-  // The models that wrote the application's drafts, by the calls of the runs that did, and those that checked
-  // the units, by what their checks say
+  // The models that read the posting and wrote the drafts, by the calls of the runs that did, and those that
+  // checked the units, by what their checks say
   private async models(
     tx: Tx,
     applicationId: string,
@@ -260,7 +303,7 @@ export class FinalizeService {
       .innerJoin(workflowRun, eq(workflowRun.id, jobStep.workflowRunId))
       .where(
         and(
-          eq(workflowRun.kind, WRITER_WORKFLOW),
+          inArray(workflowRun.kind, WRITING),
           eq(workflowRun.subjectId, applicationId),
           eq(workflowRun.status, 'succeeded'),
           inArray(aiCall.outcome, [...ANSWERED]),
@@ -284,32 +327,42 @@ export class FinalizeService {
     };
   }
 
-  // The version of this revision of the draft, if there is one
-  private async made(
-    draftId: string,
-    draftRevision: number,
-  ): Promise<FinalizeResponse | undefined> {
+  // The version of this revision of the draft on these facts, if there is one
+  private async made(draft: Draft, basisSha256: string): Promise<FinalizeResponse | undefined> {
     const [version] = await this.db
       .select({ versionId: documentVersion.id, number: documentVersion.number })
       .from(documentVersion)
       .where(
-        and(eq(documentVersion.draftId, draftId), eq(documentVersion.draftRevision, draftRevision)),
+        and(
+          eq(documentVersion.draftId, draft.id),
+          eq(documentVersion.draftRevision, draft.revision),
+          eq(documentVersion.basisSha256, basisSha256),
+        ),
       );
-    return version && { ...version, warnings: await this.warnings(this.db, draftId) };
+    return version && { ...version, warnings: await this.warnings(this.db, draft) };
   }
 
-  private async warnings(db: Db | Tx, draftId: string): Promise<string[]> {
+  // What did not stop the version, and the user may still want to know
+  private async warnings(db: Db | Tx, { id, document }: Draft): Promise<string[]> {
     const open = await db.$count(
       draftSuggestion,
-      and(eq(draftSuggestion.draftId, draftId), eq(draftSuggestion.status, 'open')),
+      and(eq(draftSuggestion.draftId, id), eq(draftSuggestion.status, 'open')),
     );
-    if (open === 0) {
-      return [];
+    const [person] = await db.select({ contact: profile.contact }).from(profile);
+    const warnings: string[] = [];
+    if (open > 0) {
+      warnings.push(
+        open === 1
+          ? '1 open suggestion is not part of this version.'
+          : `${open} open suggestions are not part of this version.`,
+      );
     }
-    return [
-      open === 1
-        ? '1 open suggestion is not part of this version.'
-        : `${open} open suggestions are not part of this version.`,
-    ];
+    // the heading holds a copy, which only a refresh of the headings writes again
+    if (!isDeepStrictEqual(document.header, person!.contact)) {
+      warnings.push(
+        'Your contact details changed after this heading was written. Refresh the headings to use them.',
+      );
+    }
+    return warnings;
   }
 }

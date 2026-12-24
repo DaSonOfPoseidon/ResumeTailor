@@ -457,6 +457,7 @@ describe('finalizing', () => {
     const draft = await approvedDraft();
     const writer = (await seedModel(pg.db, 'tailor_entry')).revision.id;
     const other = (await seedModel(pg.db, 'tailor_entry')).revision.id;
+    const tasks: Record<string, string> = { tailor: 'tailor_entry', analyze: 'posting_analysis' };
     const call = async (
       kind: string,
       subjectId: string,
@@ -471,12 +472,14 @@ describe('finalizing', () => {
         .returning();
       await pg.db.insert(aiCall).values({
         jobStepId: step!.id,
-        taskName: 'tailor_entry',
+        taskName: tasks[kind]!,
         modelConfigRevisionId,
         attempt: 1,
         outcome,
       });
     };
+    const reader = (await seedModel(pg.db, 'posting_analysis')).revision.id;
+    await call('analyze', draft.applicationId, 'succeeded', 'succeeded', reader);
     await call('tailor', draft.applicationId, 'succeeded', 'succeeded', writer);
     await call('tailor', draft.applicationId, 'succeeded', 'cached', writer);
     // none of these wrote anything of this draft
@@ -489,6 +492,7 @@ describe('finalizing', () => {
     expect(one.models).toEqual({
       schemaVersion: 1,
       calls: [
+        { taskName: 'posting_analysis', modelConfigRevisionId: reader },
         { taskName: 'tailor_entry', modelConfigRevisionId: writer },
         { taskName: 'truth_check', modelConfigRevisionId: checkerRevision },
       ],
@@ -532,6 +536,19 @@ describe('finalizing', () => {
       flagged: false,
       clearedBy: { factRevisionId: backing.revisionId, metricId: null },
     });
+
+    // the fact that cleared it is revised, so the flag is open again, and is cleared with another
+    await revise(backing.factId, did('Built a second sample tool again'));
+    await finalize(draft).expect(422);
+    const better = await approve(did('Built a third sample tool'), draft.containerId);
+    await truth.clearFlag(draft.draftId, draft.unitIds[0]!, 1, 0, LINE, better.revisionId);
+    await truth.approve(draft.draftId, draft.unitIds[0]!, 1);
+
+    const two = await finalized(draft);
+    expect(two.number).toBe(2);
+    expect((await version(two.versionId)).evidence.units[0]!.facts[1]!.revisionId).toBe(
+      better.revisionId,
+    );
   });
 
   it('refuses a draft with a unit that is not approved', async () => {
@@ -673,6 +690,33 @@ describe('finalizing', () => {
     expect(await ownedFiles()).toBe(before);
   });
 
+  it('makes a new version of an unchanged draft when what it rests on changed', async () => {
+    const draft = await approvedDraft();
+    const first = await finalized(draft);
+    const was = await version(first.versionId);
+    // the heading says the same, and no unit cites the job: the draft stays as it is
+    const moved = { ...job('Engineer'), location: 'Sampletown' } as FactPayload;
+    const revisionId = await revise(draft.employment.factId, moved);
+
+    const second = await finalized(draft);
+
+    expect(second.number).toBe(2);
+    const now = await version(second.versionId);
+    expect(now).toMatchObject({ draftRevision: draft.revision, factsChanged: false });
+    expect(now.evidence.entries[0]!.facts[0]).toMatchObject({ revisionId, payload: moved });
+    expect(await version(first.versionId)).toEqual({ ...was, factsChanged: true });
+    expect(await finalized(draft)).toEqual(second);
+    expect((await stored(draft.draftId)).versions).toBe(2);
+  });
+
+  it('gives no version that there is while something of the draft is open', async () => {
+    const draft = await approvedDraft();
+    await finalized(draft);
+    await facts.retire(draft.work.factId);
+
+    await finalize(draft).expect(422);
+  });
+
   it('makes one version of two requests at once', async () => {
     const draft = await approvedDraft();
     const before = await ownedFiles();
@@ -750,6 +794,19 @@ describe('finalizing', () => {
 
     expect(made.warnings).toEqual(['1 open suggestion is not part of this version.']);
     expect(await finalized(draft)).toEqual(made);
+  });
+
+  it('warns of contact details that changed since the heading was written', async () => {
+    const draft = await approvedDraft();
+    const [was] = await pg.db.select().from(profile);
+    await pg.db.update(profile).set({ contact: { ...was!.contact, phones: ['555 0100'] } });
+    try {
+      expect((await finalized(draft)).warnings).toEqual([
+        'Your contact details changed after this heading was written. Refresh the headings to use them.',
+      ]);
+    } finally {
+      await pg.db.update(profile).set({ contact: was!.contact });
+    }
   });
 
   it('sends no bytes of a file that is not as it was stored', async () => {
