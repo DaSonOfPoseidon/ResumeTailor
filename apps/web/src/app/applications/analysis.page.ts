@@ -26,6 +26,7 @@ import { ResumeLink } from '../drafts/tailor-start';
 import { factText } from '../facts/fact-text';
 import { errorText } from '../shared/error-text';
 import { RunStatus } from '../shared/run-status';
+import { VersionsList } from '../versions/versions-list';
 import { ApplicationsApi } from './applications-api';
 import { type AnsweringFact, GapQuestion } from './gap-question';
 import { ModelNote, type ModelTask } from './model-note';
@@ -37,7 +38,7 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
 // One application: how the applicant fits it, and why
 @Component({
   selector: 'app-analysis-view',
-  imports: [RouterLink, RunStatus, ScoreLine, ModelNote, GapQuestion, ResumeLink],
+  imports: [RouterLink, RunStatus, ScoreLine, ModelNote, GapQuestion, ResumeLink, VersionsList],
   template: `
     @if (loadError()) {
       <p role="alert" class="error">{{ loadError() }}</p>
@@ -81,6 +82,7 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
           <app-resume-link [applicationId]="applicationId()" />
         </section>
       }
+      <app-versions-list [applicationId]="applicationId()" />
 
       @if (!running()) {
         <section aria-labelledby="update">

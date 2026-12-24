@@ -10,6 +10,7 @@ import type {
   FactsResponse,
   Requirement,
   Score,
+  VersionSummary,
 } from '@resumetailor/shared';
 import { AnalysisPage } from './analysis.page';
 
@@ -131,7 +132,7 @@ const record = (facts = [fact('f1', 'r1')]): FactsResponse => ({
   facts,
 });
 
-async function open(app = application(), facts = record()) {
+async function open(app = application(), facts = record(), versions: VersionSummary[] = []) {
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
@@ -154,6 +155,9 @@ async function open(app = application(), facts = record()) {
     // the way to the resume, which has its own spec
     for (const request of http.match((r) => r.url.endsWith('/draft-status'))) {
       request.flush({ draftId: 'd1', tailor: null, verify: null });
+    }
+    for (const request of http.match((r) => r.url.endsWith('/versions'))) {
+      request.flush(versions);
     }
     await settle();
   };
@@ -233,6 +237,22 @@ describe('AnalysisPage', () => {
     expect(text('[data-test="score"]')).toContain('Fit —');
     expect(text('[data-test="score"]')).toContain('Not assessed');
     expect(all('[data-test="low"]')).toHaveLength(0);
+  });
+
+  it('lists the versions of the application, with their download', async () => {
+    const version = {
+      id: 'v1',
+      number: 1,
+      createdAt: '2026-01-05T12:00:00Z',
+      pageCount: 1,
+      draftRevision: 5,
+      factsChanged: true,
+    };
+    const { all, text } = await open(application(), record(), [version]);
+
+    expect(all('[data-test="version"]')).toHaveLength(1);
+    expect(text('[data-test="version"]')).toContain('Facts changed since this version.');
+    expect(all('[data-test="version"] [data-test="download"]')).toHaveLength(1);
   });
 
   it('marks a fit of low confidence', async () => {
@@ -701,6 +721,7 @@ describe('AnalysisPage', () => {
     await settle();
     expect(text('h1')).toBe('Second');
     http.expectOne('/api/applications/a2/draft-status').flush({ draftId: 'd2' });
+    http.expectOne('/api/applications/a2/versions').flush([]);
     expect(text('[data-test="notice"]')).toBe('');
     for (const request of http.match((r) => r.url.startsWith('/api/settings/'))) {
       request.flush([]);

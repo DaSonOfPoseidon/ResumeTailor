@@ -13,6 +13,7 @@ import type {
   DraftStatusResponse,
   FactResponse,
   FactsResponse,
+  FinalizeResponse,
   ResumeDocument,
   RunResponse,
   Unit,
@@ -49,6 +50,8 @@ export const entriesOf = (document: ResumeDocument) =>
 export const unitsOf = ({ document }: DraftResponse) =>
   entriesOf(document).flatMap((entry) => entry.units);
 const statusOf = (error: unknown) => (error instanceof HttpErrorResponse ? error.status : 0);
+// refused: the draft, or the facts that the page offered, may have changed somewhere else
+const stale = (error: unknown) => [404, 409, 422].includes(statusOf(error));
 
 // As the API has it, a fact whose period starts after this month holds nothing yet: no entry, no line and no
 // claim can rest on it. A year alone starts in January.
@@ -81,6 +84,10 @@ export class DraftStore {
     const draft = this.draft();
     return draft ? unitsOf(draft) : [];
   });
+  // the lines that wait for an approval
+  readonly openLines = computed(
+    () => this.units().filter(({ id }) => !this.draft()!.truth[id]?.approvedAt).length,
+  );
   readonly writing = computed(() => isOpen(this.tailorRun()));
   readonly checking = computed(() => isOpen(this.verifyRun()));
   // whether a check has a line to read: none reads a line whose facts don't hold
@@ -278,15 +285,36 @@ export class DraftStore {
         this.focus(typeof focus === 'string' ? focus : focus(this.draft()!));
       }
     } catch (error) {
-      // refused: the draft, or the facts that the page offered, may have changed somewhere else
-      if ([404, 409, 422].includes(statusOf(error))) {
-        void this.readFacts().catch(() => undefined);
-        await this.queue(() => this.readDraft()).catch(() => undefined);
+      if (stale(error)) {
+        await this.queue(() => this.readAgain());
       }
       this.error.set(errorText(error));
     }
     this.sending.delete(key);
     return changed;
+  }
+
+  // Finalizes the draft as the page showed it at the click, after what waits to be saved. A string says why
+  // nothing was sent.
+  async finalize(): Promise<FinalizeResponse | string> {
+    const { revision } = this.draft()!;
+    await this.flush();
+    return this.queue(async () => {
+      if (this.typed().size > 0) {
+        return 'Save or discard your unsaved text first.';
+      }
+      if (this.openLines() > 0) {
+        return 'Nothing was finalized: a line has changed. Approve it again, then finalize.';
+      }
+      try {
+        return await this.api.finalize(this.draft()!.id, revision);
+      } catch (error) {
+        if (stale(error)) {
+          await this.readAgain();
+        }
+        throw error;
+      }
+    });
   }
 
   // a change that gives the checker something new to read
@@ -445,6 +473,11 @@ export class DraftStore {
 
   private set(unitId: string, typed: Typed): void {
     this.typed.update((all) => new Map(all).set(unitId, typed));
+  }
+
+  private async readAgain(): Promise<void> {
+    void this.readFacts().catch(() => undefined);
+    await this.readDraft().catch(() => undefined);
   }
 
   private async readFacts(): Promise<void> {

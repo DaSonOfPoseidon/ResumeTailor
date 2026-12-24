@@ -4,7 +4,12 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import type { DraftResponse, DraftStatusResponse, FactsResponse } from '@resumetailor/shared';
+import type {
+  DraftResponse,
+  DraftStatusResponse,
+  FactsResponse,
+  VersionSummary,
+} from '@resumetailor/shared';
 import { EditorPage, leaveGuard } from './editor.page';
 import {
   draft,
@@ -29,7 +34,13 @@ const STATUS: DraftStatusResponse = {
 };
 
 // the models of the tasks: by default both are set, and on the network
-async function open(data = draft(), record = facts(), status = STATUS, named = true) {
+async function open(
+  data = draft(),
+  record = facts(),
+  status = STATUS,
+  named = true,
+  versions: VersionSummary[] = [],
+) {
   vi.useFakeTimers();
   let blobs = 0;
   URL.createObjectURL = vi.fn(() => `blob:${++blobs}`);
@@ -87,6 +98,7 @@ async function open(data = draft(), record = facts(), status = STATUS, named = t
   await load(status, record);
   if (status.draftId) {
     await answer('GET', 'applications/a1/draft', data);
+    await answer('GET', 'applications/a1/versions', versions);
   }
   if (named) {
     await answerModels();
@@ -1228,5 +1240,268 @@ describe('EditorPage', () => {
 
     await answer('POST', 'drafts/d1/verify', { runId: 'v1' });
     expect(text('[role="alert"]')).toContain('Built the store');
+  });
+});
+
+// a draft with every line approved, which can be finalized
+const ready = (change: Partial<DraftResponse> = {}) => {
+  const data = draft(change);
+  for (const id of ['u1', 'u2', 'u3']) {
+    data.truth[id] = truth({ approvedAt: '2026-01-03T00:00:00Z' });
+  }
+  return data;
+};
+const FINALIZE = 'drafts/d1/finalize';
+const CHANGED_SINCE = 'The draft was changed since you opened it';
+const VERSION: VersionSummary = {
+  id: 'v1',
+  number: 1,
+  createdAt: '2026-01-05T12:00:00Z',
+  pageCount: 1,
+  draftRevision: 5,
+  factsChanged: false,
+};
+
+describe('EditorPage: finalize', () => {
+  afterEach(() => vi.useRealTimers());
+
+  const opened = async (data = ready(), status = STATUS) => {
+    const page = await open(data, facts(), status);
+    const button = () => page.root.querySelector<HTMLButtonElement>('[data-test="finalize"]')!;
+    const refusal = () => page.text('[data-test="refusal"]');
+    // the click, the server's refusal, and what is then read again
+    const refused = async (body: object, code = 422, next = data) => {
+      await page.click('finalize');
+      await page.answer('POST', FINALIZE, body, code);
+      await page.answer('GET', 'facts', facts());
+      await page.answer('GET', 'applications/a1/draft', next);
+    };
+    return { ...page, button, refusal, refused };
+  };
+
+  it('says how many lines are left, and is off while one is', async () => {
+    const { button, text, click, card, answer } = await opened(draft());
+
+    expect(button().disabled).toBe(true);
+    expect(text('[data-test="open-lines"]')).toBe(
+      '2 lines are left to approve before you can finalize.',
+    );
+    const next = draft();
+    next.truth['u2'] = truth({ approvedAt: '2026-01-04T00:00:00Z' });
+    await click('approve', card('u2'));
+    await answer('POST', 'drafts/d1/units/u2/approve', next);
+
+    expect(button().disabled).toBe(true);
+    expect(text('[data-test="open-lines"]')).toBe(
+      '1 line is left to approve before you can finalize.',
+    );
+  });
+
+  it('finalizes once for two clicks, shows the warnings and offers the download', async () => {
+    const { button, click, sent, tick, all, text, root } = await opened();
+    expect(button().disabled).toBe(false);
+    expect(root.querySelector('[data-test="open-lines"]')).toBeNull();
+
+    button().click();
+    button().click();
+    await tick();
+    const request = sent('POST', FINALIZE);
+    expect(request.request.body).toEqual({ expectedRevision: 5 });
+    expect(button().disabled).toBe(true);
+    const warnings = [
+      '1 open suggestion is not part of this version.',
+      `Your contact details changed ${MARKUP}`,
+    ];
+    request.flush({ versionId: 'v1', number: 1, warnings });
+    await tick();
+
+    expect(button().disabled).toBe(false);
+    expect(text('[data-test="ready"]')).toContain('Version 1 is ready.');
+    expect(all('[data-test="warning"]').map((li) => li.textContent?.trim())).toEqual(warnings);
+    expect(root.querySelector('[data-test="ready"] [data-test="download"]')).not.toBeNull();
+    expect(root.querySelector('img[src="x"]')).toBeNull();
+    // the list under the lines is read again
+    sent('GET', 'applications/a1/versions').flush([VERSION]);
+    await tick();
+    expect(all('[data-test="version"]')).toHaveLength(1);
+    await click('download', root.querySelector('[data-test="ready"]')!);
+    sent('GET', 'versions/v1/pdf');
+  });
+
+  it('says of a version under the lines that the draft has changed since it', async () => {
+    const { text } = await open(ready({ revision: 6 }), facts(), STATUS, true, [VERSION]);
+
+    expect(text('[data-test="version"]')).toContain('Version 1 is older than your draft.');
+  });
+
+  it('saves a waiting text first, and finalizes nothing where that takes an approval', async () => {
+    const { type, click, answer, none, refusal, button } = await opened();
+
+    await type('u1', 'New words');
+    await click('finalize');
+    none('POST', FINALIZE);
+    await answer('PATCH', 'drafts/d1/units/u1', saved('u1', 'New words'));
+
+    none('POST', FINALIZE);
+    expect(refusal()).toBe(
+      'Nothing was finalized: a line has changed. Approve it again, then finalize.',
+    );
+    expect(button().disabled).toBe(true);
+  });
+
+  it('finalizes past a waiting text that changes nothing', async () => {
+    const { type, click, sent, none } = await opened();
+
+    await type('u1', 'Built the billing store in Go ');
+    await click('finalize');
+
+    none('PATCH', 'drafts/d1/units/u1');
+    expect(sent('POST', FINALIZE).request.body).toEqual({ expectedRevision: 5 });
+  });
+
+  it('finalizes nothing while a text could not be saved', async () => {
+    const { type, click, answer, none, refusal, tick } = await opened();
+    await type('u1', 'New words');
+    await tick(800);
+    await answer('PATCH', 'drafts/d1/units/u1', { message: 'No database' }, 503);
+
+    await click('finalize');
+    await answer('PATCH', 'drafts/d1/units/u1', { message: 'No database' }, 503);
+
+    none('POST', FINALIZE);
+    expect(refusal()).toBe('Save or discard your unsaved text first.');
+  });
+
+  it('sends the revision that was on the page at the click, not a later one', async () => {
+    const { root, tick, click, answer, sent, refusal } = await opened();
+    const two = root.querySelector<HTMLInputElement>('input[value="2"]')!;
+    two.checked = true;
+    two.dispatchEvent(new Event('change'));
+    await tick();
+
+    await click('finalize');
+    const next = ready({ revision: 6 });
+    await answer('PUT', 'drafts/d1/page-target', next);
+    const request = sent('POST', FINALIZE);
+    expect(request.request.body).toEqual({ expectedRevision: 5 });
+    request.flush({ message: CHANGED_SINCE }, { status: 409, statusText: 'x' });
+    await tick();
+    await answer('GET', 'facts', facts());
+    await answer('GET', 'applications/a1/draft', next);
+
+    expect(refusal()).toBe(`${CHANGED_SINCE}. It was loaded again: look at it, then finalize.`);
+  });
+
+  it('is off while a text is saved', async () => {
+    const { type, tick, button } = await opened();
+    await type('u1', 'New words');
+    expect(button().disabled).toBe(false);
+
+    await tick(800);
+
+    expect(button().disabled).toBe(true);
+  });
+
+  it.each([
+    ['tailor', 'the resume is written'],
+    ['verify', 'a check runs'],
+  ])('is off while %s: %s', async (kind) => {
+    const { button } = await opened(ready(), {
+      ...STATUS,
+      [kind]: { id: 'r1', status: 'running' },
+    });
+
+    expect(button().disabled).toBe(true);
+  });
+
+  it('lists what is open, with the way to each place', async () => {
+    const { refused, refusal, all, click, card, root } = await opened();
+    await refused({
+      message: 'This resume is not ready to be finalized.',
+      open: [
+        { entryId: 'e1', unitId: 'u2', codes: ['not_approved'] },
+        { entryId: 'e2', unitId: null, codes: ['name_mismatch'] },
+      ],
+    });
+
+    expect(refusal()).toContain('This resume is not ready to be finalized.');
+    expect(all('[data-test="place"]').map((b) => b.textContent?.trim())).toEqual([
+      'Planned the delivery routes',
+      'The heading of Student, Example Works',
+    ]);
+    await click('place');
+    expect(document.activeElement).toBe(card('u2'));
+    await click('place', root, 1);
+    expect(document.activeElement).toBe(root.querySelector('#entry-e2'));
+  });
+
+  it.each([
+    [{ sectionId: 'work', unitIds: ['u2', 'u3'] }, 'These lines are past the end:', 2],
+    [{ sectionId: 'skills', unitIds: [] }, 'This section is past the end:', 1],
+  ])('names what is past the end of the pages: %o', async (overflow, title, places) => {
+    const { refused, refusal, all } = await opened();
+    const message = 'The resume has 2 pages and has to fit on 1.';
+
+    await refused({ message, overflow });
+
+    expect(refusal()).toContain(message);
+    expect(refusal()).toContain(title);
+    expect(all('[data-test="place"]')).toHaveLength(places);
+  });
+
+  it('says which text the PDF does not read back', async () => {
+    const { refused, refusal, all } = await opened();
+
+    await refused({
+      message: 'The text of the PDF does not read back as it was written.',
+      extraction: {
+        ok: false,
+        missing: ['u1'],
+        outOfOrder: ['e2'],
+        noHeadings: ['skills'],
+        contactFound: false,
+      },
+    });
+
+    expect(refusal()).toContain('Not found in the PDF:');
+    expect(refusal()).toContain('Out of order in the PDF:');
+    expect(refusal()).toContain('Section headings not found in the PDF:');
+    expect(refusal()).toContain('Your name or a contact detail is not in the PDF as written.');
+    expect(all('[data-test="place"]').map((b) => b.textContent?.trim())).toEqual([
+      'Built the billing store in Go',
+      'The heading of Student, Example Works',
+      'Skills',
+    ]);
+  });
+
+  it.each([
+    [500, { message: 'The typesetter failed' }, 'The typesetter failed'],
+    [503, { message: 'The typesetter is busy' }, 'The typesetter is busy'],
+  ])('shows the message of a %i, and can be tried again', async (code, body, message) => {
+    const { click, answer, refusal, button, sent } = await opened();
+
+    await click('finalize');
+    await answer('POST', FINALIZE, body, code);
+
+    expect(refusal()).toBe(message);
+    expect(button().disabled).toBe(false);
+    // the version may have been made all the same
+    sent('GET', 'applications/a1/versions');
+    await click('finalize');
+    expect(refusal()).toBe('');
+  });
+
+  it('forgets a refusal once the resume has changed', async () => {
+    const { refused, refusal, root, tick, answer } = await opened();
+    await refused({ message: 'This resume has no text yet.' });
+    expect(refusal()).toBe('This resume has no text yet.');
+
+    const two = root.querySelector<HTMLInputElement>('input[value="2"]')!;
+    two.checked = true;
+    two.dispatchEvent(new Event('change'));
+    await tick();
+    await answer('PUT', 'drafts/d1/page-target', ready({ revision: 6 }));
+
+    expect(refusal()).toBe('');
   });
 });
