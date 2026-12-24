@@ -16,7 +16,8 @@ export type UpdateUnitRequest = z.infer<typeof UpdateUnitRequest>;
 export const AddUnitRequest = UnitContent.extend({ ...expected, kind: UnitKind });
 export type AddUnitRequest = z.infer<typeof AddUnitRequest>;
 
-// For a change that only needs the draft's revision: removing a unit, and writing the headings again
+// For a change that only needs the draft's revision: removing a unit, leaving an entry out or taking it back,
+// and writing the headings again
 export const DraftRevisionRequest = z.object(expected);
 export type DraftRevisionRequest = z.infer<typeof DraftRevisionRequest>;
 

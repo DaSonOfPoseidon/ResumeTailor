@@ -6,6 +6,8 @@ export type StepContext = {
   subjectId: string | null;
   stepId: string;
   stepIdx: number;
+  // which of the parts a repeated step is run for, and null in any other step
+  part: string | null;
   signal: AbortSignal;
   // outputs of the steps already done, by step name
   previous: Record<string, unknown>;
@@ -23,6 +25,9 @@ export type StepDefinition = {
   // Saves the rows that the step's output stands for. It runs in the transaction that marks the step done,
   // so a step that is run again can't save them twice. `output` is the output as it is stored.
   onDone?: (tx: Tx, output: unknown, ctx: StepContext) => Promise<void>;
+  // Run once for each part that the run is started with, as the steps "<name>:<part>", one after the other.
+  // So every part has a step's time limit, retries and approvals to itself.
+  repeated?: boolean;
 };
 
 export class WorkflowRegistry {
@@ -36,6 +41,36 @@ export class WorkflowRegistry {
       throw new Error(`Workflow "${kind}" needs at least one step`);
     }
     this.workflows.set(kind, steps);
+  }
+
+  // The names of the steps of a run that is started with these parts
+  stepNames(kind: string, parts: readonly string[]): string[] {
+    return this.get(kind).flatMap(({ name, repeated }) =>
+      repeated ? parts.map((part) => `${name}:${part}`) : [name],
+    );
+  }
+
+  // The definition of the stored step `name` at `idx` of a run, and its part
+  step(
+    kind: string,
+    idx: number,
+    name: string,
+  ): { definition: StepDefinition; part: string | null } | undefined {
+    const steps = this.get(kind);
+    // where a step repeats, the stored index says nothing about which definition it is
+    if (!steps.some(({ repeated }) => repeated)) {
+      const definition = steps[idx];
+      return definition?.name === name ? { definition, part: null } : undefined;
+    }
+    for (const definition of steps) {
+      if (!definition.repeated && definition.name === name) {
+        return { definition, part: null };
+      }
+      if (definition.repeated && name.startsWith(`${definition.name}:`)) {
+        return { definition, part: name.slice(definition.name.length + 1) };
+      }
+    }
+    return undefined;
   }
 
   get(kind: string): readonly StepDefinition[] {

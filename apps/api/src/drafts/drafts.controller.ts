@@ -18,14 +18,24 @@ import {
   SectionOrderRequest,
   UpdateUnitRequest,
   type DraftResponse,
+  type RunStartedResponse,
 } from '@resumetailor/shared';
 import { parseBody } from '../common/parse-body.js';
 import { DraftService } from './draft.service.js';
+import { TailorService } from './tailor.workflow.js';
 
 // Every route here is behind the global AccessGuard. Each change answers with the draft as it then is.
 @Controller()
 export class DraftsController {
-  constructor(private readonly drafts: DraftService) {}
+  constructor(
+    private readonly drafts: DraftService,
+    private readonly tailoring: TailorService,
+  ) {}
+
+  @Post('applications/:id/tailor')
+  async tailor(@Param('id', ParseUUIDPipe) id: string): Promise<RunStartedResponse> {
+    return { runId: await this.tailoring.start(id) };
+  }
 
   @Get('applications/:id/draft')
   get(@Param('id', ParseUUIDPipe) id: string): Promise<DraftResponse> {
@@ -45,6 +55,28 @@ export class DraftsController {
   ): Promise<DraftResponse> {
     const { expectedRevision, ...content } = parseBody(UpdateUnitRequest, body);
     return this.drafts.updateUnit(id, unitId, expectedRevision, content);
+  }
+
+  @Post('drafts/:id/entries/:entryId/remove')
+  @HttpCode(200)
+  removeEntry(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('entryId', ParseUUIDPipe) entryId: string,
+    @Body() body: unknown,
+  ): Promise<DraftResponse> {
+    const { expectedRevision } = parseBody(DraftRevisionRequest, body);
+    return this.drafts.removeEntry(id, entryId, expectedRevision);
+  }
+
+  @Post('drafts/:id/entries/:entryId/restore')
+  @HttpCode(200)
+  restoreEntry(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('entryId', ParseUUIDPipe) entryId: string,
+    @Body() body: unknown,
+  ): Promise<DraftResponse> {
+    const { expectedRevision } = parseBody(DraftRevisionRequest, body);
+    return this.drafts.restoreEntry(id, entryId, expectedRevision);
   }
 
   @Post('drafts/:id/entries/:entryId/units')

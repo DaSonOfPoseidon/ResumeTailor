@@ -1,6 +1,7 @@
 import type { AwaitingUserReason } from '@resumetailor/shared';
 import { Logger } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import {
   fromDrizzle,
   type Job,
@@ -10,6 +11,7 @@ import {
 } from 'pg-boss';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
+import { describeDatabaseError } from '../db/errors.js';
 import { jobStep, workflowRun } from '../db/schema/workflow.js';
 import { storableJson, storableText } from '../db/storable.js';
 import { AwaitingUserError, PermanentTaskError } from '../llm/errors.js';
@@ -52,16 +54,6 @@ function failureMessage(output: unknown): string {
   const { message, value } = record(output);
   const text = typeof message === 'string' ? message : record(value).message;
   return typeof text === 'string' ? text : 'the job failed';
-}
-
-// What went wrong, without the statement and values that drizzle puts in its message
-function describeDatabaseError(error: unknown): string {
-  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
-  const { code, constraint } = cause as { code?: unknown; constraint?: unknown };
-  if (typeof code === 'string') {
-    return `Postgres error ${code}${typeof constraint === 'string' ? ` (${constraint})` : ''}`;
-  }
-  return cause instanceof Error ? cause.name : 'unknown error';
 }
 
 // The step while it still belongs to this claim
@@ -151,9 +143,15 @@ export class WorkflowService {
     }
   }
 
-  // With `outer`, the run starts only if that transaction commits
-  async startRun(kind: string, subjectId: string | null, outer?: Tx): Promise<string> {
-    const steps = this.registry.get(kind);
+  // With `outer`, the run starts only if that transaction commits. `parts` are what a repeated step of the
+  // workflow is run for.
+  async startRun(
+    kind: string,
+    subjectId: string | null,
+    outer?: Tx,
+    parts: readonly string[] = [],
+  ): Promise<string> {
+    const names = this.registry.stepNames(kind, parts);
     return (outer ?? this.db).transaction(async (tx) => {
       const [run] = await tx
         .insert(workflowRun)
@@ -163,10 +161,10 @@ export class WorkflowService {
         throw new Error('The workflow run was not saved');
       }
       await tx.insert(jobStep).values(
-        steps.map((step, idx) => ({
+        names.map((name, idx) => ({
           workflowRunId: run.id,
           idx,
-          name: step.name,
+          name,
           status: 'pending' as const,
         })),
       );
@@ -263,10 +261,11 @@ export class WorkflowService {
       return;
     }
     const { kind, subjectId, step, previous } = loaded;
-    const definition = this.registry.get(kind)[idx];
-    if (definition?.name !== step.name) {
+    const found = this.registry.step(kind, idx, step.name);
+    if (!found) {
       throw new Error(`Workflow "${kind}" no longer has step "${step.name}" at index ${idx}`);
     }
+    const { definition, part } = found;
 
     // A step still `running` belongs to an earlier attempt. The same job coming back (pg-boss keeps a
     // job's id across retries) means that attempt ended. A different job holding it is only an
@@ -294,6 +293,7 @@ export class WorkflowService {
       subjectId,
       stepId: step.id,
       stepIdx: idx,
+      part,
       signal: job.signal,
       previous,
       approvedExternalRevisionIds: step.approvedExternalRevisionIds,
@@ -302,7 +302,12 @@ export class WorkflowService {
     let output: unknown;
     try {
       output = await definition.handler(ctx);
-    } catch (error) {
+    } catch (thrown) {
+      // drizzle puts the values of a failed query in its message, which may hold the text of a resume
+      const error =
+        thrown instanceof DrizzleQueryError
+          ? new Error(`A query failed: ${describeDatabaseError(thrown)}`)
+          : thrown;
       if (error instanceof AwaitingUserError) {
         await this.park(runId, step.id, attempt, error.reason);
       } else if (job.signal.aborted) {

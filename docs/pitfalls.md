@@ -251,3 +251,15 @@ new class.
   organisation "Developer Tools" also showed the title "Developer" that had been left out. Give each thing a place that
   no other has taken, and test with one that holds another. Found by Codex on PR #83
   (`apps/api/src/render/extraction-check.ts`).
+- **A guard sized to the examples in hand.** A model said a result in its own words and added its label too, and the
+  check looked for 4 words written twice, as in the two lines that had been seen, so "served 40 teams" twice passed, and
+  so did "reduced costs, reducing costs by 40%". Compare with the thing that must not be said again, not with a length,
+  and test a guard with the shortest case of what it refuses. Found by the gate on tailoring
+  (`apps/api/src/drafts/tailor.ts`).
+- **Matched and then dropped.** Of several new lines that matched one text of the user, only the first was offered for it,
+  and the others were neither written nor suggested. Where several items can match one record, test two of them, and
+  check where each one ends up. Found by the gate on tailoring (`apps/api/src/drafts/draft.service.ts`).
+- **A match that looks in one place only.** New text was compared with the user's text of the same entry only, so when
+  a newer title took over a fact, its line was written there while the user's text about it stayed under the older one.
+  When looking for what the user already has of a record, search every place where it can stand, and test with the
+  record moved. Found by the gate on tailoring (`apps/api/src/drafts/draft.service.ts`).

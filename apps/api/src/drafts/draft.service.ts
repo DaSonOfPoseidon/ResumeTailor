@@ -10,35 +10,28 @@ import {
 } from '@nestjs/common';
 import {
   MAX_ENTRY_UNITS,
-  MAX_SECTION_ENTRIES,
   UnitContent,
   type ConfirmedContact,
   type DraftResponse,
   type ResumeDocument,
   type ResumeEntry,
-  type ResumeSection,
   type Unit,
   type UnitKind,
 } from '@resumetailor/shared';
-import { and, asc, eq, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
+import { withoutValues } from '../db/errors.js';
 import { documentDraft, draftSuggestion, unitValidation } from '../db/schema/documents.js';
-import { profile, skill } from '../db/schema/facts.js';
+import { factRevision, profile, skill } from '../db/schema/facts.js';
 import { application } from '../db/schema/postings.js';
-import { type ApprovedFact, FactService } from '../facts/facts.service.js';
+import { FactService } from '../facts/facts.service.js';
 import { DB } from '../jobs/jobs.module.js';
-import { monthNow } from '../scoring/experience.js';
-import { isValid } from '../scoring/settle.js';
-import { checkEntry, checkPlacement, checkUnit, entryHeading } from '../truth/code-checks.js';
+import { checkEntry, checkPlacement, checkUnit } from '../truth/code-checks.js';
+import { entriesIn, HEADED, headed, holding, newDocument } from './entries.js';
+import type { NewUnit } from './tailor.js';
 
 // as much as an integer column holds
 const MAX_REVISION = 2_147_483_647;
-// the sections that are headed by a fact of the record, in the order that a new draft has them
-const HEADED = [
-  ['Work experience', 'employment'],
-  ['Projects', 'project'],
-  ['Education', 'education'],
-] as const;
 
 function next(revision: number): number {
   if (revision >= MAX_REVISION) {
@@ -46,89 +39,6 @@ function next(revision: number): number {
   }
   return revision + 1;
 }
-
-// When an entry ends and starts, to put the newest first
-const when = ({ dates }: ResumeEntry) => [
-  dates?.end === 'present' ? '9999' : (dates?.end ?? dates?.start ?? ''),
-  dates?.start ?? '',
-];
-const newestFirst = (a: ResumeEntry, b: ResumeEntry) => {
-  const [aEnd, aStart] = when(a);
-  const [bEnd, bStart] = when(b);
-  return bEnd!.localeCompare(aEnd!) || bStart!.localeCompare(aStart!);
-};
-
-// The facts that may head an entry now: none that has not started yet
-const holding = (facts: ApprovedFact[], now: Date) =>
-  facts.filter(({ payload }) => isValid(payload, monthNow(now)));
-
-// The titles at one employer next to each other, the employer with the newest first
-function byEmployer(sorted: ResumeEntry[]): ResumeEntry[] {
-  const employers = new Map<string, ResumeEntry[]>();
-  for (const entry of sorted) {
-    const employer = entry.org?.toLowerCase() ?? entry.id;
-    employers.set(employer, [...(employers.get(employer) ?? []), entry]);
-  }
-  return [...employers.values()].flat();
-}
-
-// The entries of a section that facts of one kind head: one for each fact, with that fact's id, so that its
-// heading can be written again. An entry of `before` whose fact is not among them stays only while it has
-// text.
-function headed(
-  facts: ApprovedFact[],
-  kind: (typeof HEADED)[number][1],
-  before: ResumeEntry[] = [],
-): ResumeEntry[] {
-  const units = new Map(before.map((entry) => [entry.id, entry.units]));
-  const current = facts
-    .filter(({ payload }) => payload.kind === kind)
-    .map(({ factId, containerId, payload }) => ({
-      id: factId,
-      containerId,
-      ...entryHeading(payload)!,
-      units: units.get(factId) ?? [],
-    }));
-  const ids = new Set(current.map(({ id }) => id));
-  const all = [...current, ...before.filter(({ id, units }) => !ids.has(id) && units.length > 0)];
-  // text is never dropped, and the room that is left goes to the newest of the others
-  const written = all.filter((entry) => entry.units.length > 0);
-  const fitting = new Set(
-    all
-      .filter((entry) => entry.units.length === 0)
-      .sort(newestFirst)
-      .slice(0, MAX_SECTION_ENTRIES - written.length),
-  );
-  // cut before the grouping, which would put an old title ahead of a newer job elsewhere
-  return byEmployer(
-    all.filter((entry) => entry.units.length > 0 || fitting.has(entry)).sort(newestFirst),
-  );
-}
-
-function newDocument(header: ConfirmedContact, facts: ApprovedFact[]): ResumeDocument {
-  const skills: ResumeSection = {
-    id: randomUUID(),
-    heading: 'Skills',
-    entries: [
-      { id: randomUUID(), containerId: null, title: null, org: null, dates: null, units: [] },
-    ],
-  };
-  return {
-    schemaVersion: 1,
-    header,
-    sections: [
-      ...HEADED.map(([heading, kind]) => ({
-        id: randomUUID(),
-        heading,
-        entries: headed(facts, kind),
-      })),
-      skills,
-    ],
-    pageTarget: 1,
-  };
-}
-
-const entriesIn = ({ sections }: ResumeDocument) => sections.flatMap((section) => section.entries);
 
 function findUnit(document: ResumeDocument, unitId: string) {
   for (const entry of entriesIn(document)) {
@@ -173,26 +83,161 @@ export class DraftService {
 
   // A draft with the headings of the record and no text
   async create(applicationId: string): Promise<DraftResponse> {
-    await this.db.transaction(async (tx) => {
-      const [posting] = await tx
-        .select({ revisionId: application.jobPostingRevisionId })
-        .from(application)
-        .where(eq(application.id, applicationId));
-      if (!posting) {
-        throw new NotFoundException(`No application ${applicationId}`);
-      }
-      const facts = holding(await this.facts.approvedFacts(tx), new Date());
-      const document = newDocument(await this.contact(tx), facts);
-      const added = await tx
-        .insert(documentDraft)
-        .values({ applicationId, jobPostingRevisionId: posting.revisionId, document })
-        .onConflictDoNothing({ target: documentDraft.applicationId })
-        .returning({ id: documentDraft.id });
-      if (added.length === 0) {
-        throw new ConflictException('This application already has a draft');
-      }
-    });
+    await withoutValues(
+      this.db.transaction(async (tx) => {
+        if (!(await this.insert(tx, applicationId))) {
+          throw new ConflictException('This application already has a draft');
+        }
+      }),
+    );
     return this.get(applicationId);
+  }
+
+  // The draft of an application with the text that was written for it, by entry id. It is made if there is
+  // none. In one that there is, the headings are written again, the text that is still as it was written is
+  // replaced, and what the user wrote or changed stays, with the new text beside it as a suggestion. All of it
+  // is part of `tx`.
+  async tailor(
+    tx: Tx,
+    applicationId: string,
+    write: (document: ResumeDocument) => ReadonlyMap<string, readonly NewUnit[]>,
+  ): Promise<void> {
+    const made = await this.insert(tx, applicationId);
+    const [draft] = await tx
+      .select()
+      .from(documentDraft)
+      .where(eq(documentDraft.applicationId, applicationId))
+      .for('update');
+    const { id: draftId, document } = draft!;
+    const before = structuredClone(document);
+    for (const entry of entriesIn(document)) {
+      for (const unit of entry.units.filter(({ origin }) => origin !== undefined)) {
+        await this.forget(tx, draftId, unit.id);
+      }
+      entry.units = entry.units.filter(({ origin }) => origin === undefined);
+    }
+    // after the old lines are gone, so that no entry stays for them alone
+    await this.writeHeadings(tx, document);
+    const text = write(document);
+    for (const entry of entriesIn(document)) {
+      // the titles at one employer share its work, which a newer one takes from an older one
+      const beside = entriesIn(document)
+        .filter((other) => entry.containerId !== null && other.containerId === entry.containerId)
+        .flatMap((other) => other.units)
+        .filter(({ origin }) => origin === undefined);
+      await this.merge(tx, draftId, entry, beside, text.get(entry.id) ?? []);
+    }
+    if (!isDeepStrictEqual(document, before)) {
+      await tx
+        .update(documentDraft)
+        .set({ document, revision: made ? 1 : next(draft!.revision), updatedAt: sql`now()` })
+        .where(eq(documentDraft.id, draftId));
+    }
+  }
+
+  // Adds new lines to an entry that holds only the user's own texts. A line of a fact that such a text
+  // cites, or with the same words, is offered for that text instead of standing beside it. So is a line of a
+  // fact that a text in `beside`, the user's texts of the same job or project, cites.
+  private async merge(
+    tx: Tx,
+    draftId: string,
+    entry: ResumeEntry,
+    beside: readonly Unit[],
+    lines: readonly NewUnit[],
+  ): Promise<void> {
+    const own = entry.units;
+    // by fact, so that a text still counts after its fact was revised
+    const cited = [...own, ...beside, ...lines].flatMap((unit) => unit.supportingFactRevisionIds);
+    const revisions = await tx
+      .select({ id: factRevision.id, factId: factRevision.factId })
+      .from(factRevision)
+      .where(inArray(factRevision.id, cited));
+    const factOf = new Map(revisions.map(({ id, factId }) => [id, factId]));
+    const factsOf = (unit: NewUnit | Unit) =>
+      unit.supportingFactRevisionIds.map((id) => factOf.get(id) ?? id);
+
+    const offered = new Set<Unit>();
+    const ordered: Unit[] = [];
+    // never at the cost of the user's text
+    let room = MAX_ENTRY_UNITS - own.length;
+    for (const line of lines) {
+      const facts = factsOf(line);
+      const cites = (unit: Unit) => factsOf(unit).some((id) => facts.includes(id));
+      const held = own.find((unit) => unit.text === line.text || cites(unit)) ?? beside.find(cites);
+      if (!held) {
+        if (room > 0) {
+          room -= 1;
+          ordered.push({ id: randomUUID(), revision: 1, ...line });
+        }
+      } else {
+        // one text may cite the facts of several lines: each of them is offered
+        if (own.includes(held) && !offered.has(held)) {
+          offered.add(held);
+          ordered.push(held);
+        }
+        await this.offer(tx, draftId, held, line);
+      }
+    }
+    entry.units = [...ordered, ...own.filter((unit) => !offered.has(unit))];
+  }
+
+  // A suggestion for a unit, unless the unit says it already or it is open
+  private async offer(tx: Tx, draftId: string, unit: Unit, line: NewUnit): Promise<void> {
+    const content = UnitContent.parse(line);
+    const { text, supportingFactRevisionIds } = unit;
+    if (isDeepStrictEqual({ text, supportingFactRevisionIds }, content)) {
+      return;
+    }
+    const open = await tx
+      .select({ text: draftSuggestion.text, factRevisionIds: draftSuggestion.factRevisionIds })
+      .from(draftSuggestion)
+      .where(
+        and(
+          eq(draftSuggestion.draftId, draftId),
+          eq(draftSuggestion.unitId, unit.id),
+          eq(draftSuggestion.status, 'open'),
+        ),
+      );
+    const same = open.some((row) =>
+      isDeepStrictEqual(
+        { text: row.text, supportingFactRevisionIds: row.factRevisionIds },
+        content,
+      ),
+    );
+    if (!same) {
+      await this.suggest(tx, draftId, unit.id, unit.revision, content);
+    }
+  }
+
+  private async suggest(
+    tx: Tx,
+    draftId: string,
+    unitId: string,
+    unitRevision: number,
+    { text, supportingFactRevisionIds }: UnitContent,
+  ): Promise<void> {
+    await tx
+      .insert(draftSuggestion)
+      .values({ draftId, unitId, unitRevision, text, factRevisionIds: supportingFactRevisionIds });
+  }
+
+  // Makes the draft of an application, unless it has one
+  private async insert(tx: Tx, applicationId: string): Promise<boolean> {
+    const [posting] = await tx
+      .select({ revisionId: application.jobPostingRevisionId })
+      .from(application)
+      .where(eq(application.id, applicationId));
+    if (!posting) {
+      throw new NotFoundException(`No application ${applicationId}`);
+    }
+    const facts = holding(await this.facts.approvedFacts(tx), new Date());
+    const document = newDocument(await this.contact(tx), facts);
+    const added = await tx
+      .insert(documentDraft)
+      .values({ applicationId, jobPostingRevisionId: posting.revisionId, document })
+      .onConflictDoNothing({ target: documentDraft.applicationId })
+      .returning({ id: documentDraft.id });
+    return added.length > 0;
   }
 
   async updateUnit(
@@ -229,13 +274,7 @@ export class DraftService {
         await this.edit(tx, draftId, found.unit, content);
         return 'applied';
       }
-      await tx.insert(draftSuggestion).values({
-        draftId,
-        unitId,
-        unitRevision: madeForRevision,
-        text: content.text,
-        factRevisionIds: content.supportingFactRevisionIds,
-      });
+      await this.suggest(tx, draftId, unitId, madeForRevision, content);
       return 'suggested';
     });
   }
@@ -289,17 +328,7 @@ export class DraftService {
       expectDraft(draft, expectedRevision);
       const { entry, at } = expectUnit(draft.document, unitId);
       entry.units.splice(at, 1);
-      await this.wipe(tx, draftId, unitId);
-      await tx
-        .update(draftSuggestion)
-        .set({ status: 'discarded' })
-        .where(
-          and(
-            eq(draftSuggestion.draftId, draftId),
-            eq(draftSuggestion.unitId, unitId),
-            eq(draftSuggestion.status, 'open'),
-          ),
-        );
+      await this.forget(tx, draftId, unitId);
     });
     return this.byId(draftId);
   }
@@ -357,15 +386,61 @@ export class DraftService {
   async refreshHeadings(draftId: string, expectedRevision: number): Promise<DraftResponse> {
     await this.change(draftId, async (tx, draft) => {
       expectDraft(draft, expectedRevision);
-      draft.document.header = await this.contact(tx);
-      const facts = holding(await this.facts.approvedFacts(tx), new Date());
-      for (const [heading, kind] of HEADED) {
-        // no route changes the heading of a section
-        const section = draft.document.sections.find((one) => one.heading === heading)!;
-        section.entries = headed(facts, kind, section.entries);
-      }
+      await this.writeHeadings(tx, draft.document);
     });
     return this.byId(draftId);
+  }
+
+  // Leaves a job, a project or a school out of this draft, with the text that stands under it
+  async removeEntry(
+    draftId: string,
+    entryId: string,
+    expectedRevision: number,
+  ): Promise<DraftResponse> {
+    await this.change(draftId, async (tx, draft) => {
+      expectDraft(draft, expectedRevision);
+      const section = draft.document.sections.find(
+        ({ heading, entries }) =>
+          HEADED.some(([headed]) => headed === heading) && entries.some(({ id }) => id === entryId),
+      );
+      if (!section) {
+        throw new NotFoundException(`No job, project or school entry ${entryId}`);
+      }
+      for (const unit of section.entries.find(({ id }) => id === entryId)!.units) {
+        await this.forget(tx, draftId, unit.id);
+      }
+      section.entries = section.entries.filter(({ id }) => id !== entryId);
+      draft.document.removedEntries = [...(draft.document.removedEntries ?? []), entryId];
+    });
+    return this.byId(draftId);
+  }
+
+  // Takes back a removal. The entry is headed by the record again and has no text.
+  async restoreEntry(
+    draftId: string,
+    entryId: string,
+    expectedRevision: number,
+  ): Promise<DraftResponse> {
+    await this.change(draftId, async (tx, draft) => {
+      expectDraft(draft, expectedRevision);
+      const removed = draft.document.removedEntries ?? [];
+      if (!removed.includes(entryId)) {
+        throw new NotFoundException(`No entry ${entryId} was left out`);
+      }
+      draft.document.removedEntries = removed.filter((id) => id !== entryId);
+      await this.writeHeadings(tx, draft.document);
+    });
+    return this.byId(draftId);
+  }
+
+  private async writeHeadings(tx: Tx, document: ResumeDocument): Promise<void> {
+    document.header = await this.contact(tx);
+    const facts = holding(await this.facts.approvedFacts(tx), new Date());
+    for (const [heading, kind] of HEADED) {
+      // no route changes the heading of a section
+      const section = document.sections.find((one) => one.heading === heading)!;
+      section.entries = headed(facts, kind, section.entries, document.removedEntries);
+    }
   }
 
   private async contact(tx: Tx): Promise<ConfirmedContact> {
@@ -381,25 +456,31 @@ export class DraftService {
   // Runs `apply` with the draft locked, so changes of one draft come one after another. What it changed in
   // the document is saved, and counted by the draft's revision.
   private change<T>(draftId: string, apply: (tx: Tx, draft: Draft) => T | Promise<T>): Promise<T> {
-    return this.db.transaction(async (tx) => {
-      const [draft] = await tx
-        .select()
-        .from(documentDraft)
-        .where(eq(documentDraft.id, draftId))
-        .for('update');
-      if (!draft) {
-        throw new NotFoundException(`No draft ${draftId}`);
-      }
-      const before = structuredClone(draft.document);
-      const result = await apply(tx, draft);
-      if (!isDeepStrictEqual(draft.document, before)) {
-        await tx
-          .update(documentDraft)
-          .set({ document: draft.document, revision: next(draft.revision), updatedAt: sql`now()` })
-          .where(eq(documentDraft.id, draftId));
-      }
-      return result;
-    });
+    return withoutValues(
+      this.db.transaction(async (tx) => {
+        const [draft] = await tx
+          .select()
+          .from(documentDraft)
+          .where(eq(documentDraft.id, draftId))
+          .for('update');
+        if (!draft) {
+          throw new NotFoundException(`No draft ${draftId}`);
+        }
+        const before = structuredClone(draft.document);
+        const result = await apply(tx, draft);
+        if (!isDeepStrictEqual(draft.document, before)) {
+          await tx
+            .update(documentDraft)
+            .set({
+              document: draft.document,
+              revision: next(draft.revision),
+              updatedAt: sql`now()`,
+            })
+            .where(eq(documentDraft.id, draftId));
+        }
+        return result;
+      }),
+    );
   }
 
   // Gives a unit another text or other evidence, which wipes what was checked and approved of it
@@ -409,7 +490,23 @@ export class DraftService {
       return;
     }
     Object.assign(unit, content, { revision: next(unit.revision) });
+    delete unit.origin;
     await this.wipe(tx, draftId, unit.id);
+  }
+
+  // What goes with a unit that is taken out of its draft
+  private async forget(tx: Tx, draftId: string, unitId: string): Promise<void> {
+    await this.wipe(tx, draftId, unitId);
+    await tx
+      .update(draftSuggestion)
+      .set({ status: 'discarded' })
+      .where(
+        and(
+          eq(draftSuggestion.draftId, draftId),
+          eq(draftSuggestion.unitId, unitId),
+          eq(draftSuggestion.status, 'open'),
+        ),
+      );
   }
 
   private async wipe(tx: Tx, draftId: string, unitId: string): Promise<void> {

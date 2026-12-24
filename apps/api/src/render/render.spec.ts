@@ -279,9 +279,8 @@ it('kills a render that hangs, and the next one works', async () => {
 
   const attempts = [1, 2, 3].map(() => hanging.renderPdf(sampleResume()));
 
-  for (const attempt of attempts) {
-    await expect(attempt).rejects.toThrow(/took too long/);
-  }
+  // together: two of them run at once, and either may fail first, which is unhandled until something awaits it
+  await Promise.all(attempts.map((attempt) => expect(attempt).rejects.toThrow(/took too long/)));
   expect(Date.now() - started).toBeLessThan(8_000);
   await expect(service.renderPdf(sampleResume())).resolves.toMatchObject({ pageCount: 1 });
 });

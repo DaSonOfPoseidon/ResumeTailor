@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { asc, eq, sql } from 'drizzle-orm';
 import { Pool } from 'pg';
@@ -184,6 +185,29 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
       ['c', 'done', { step: 'c' }],
     ]);
     expect(steps.every((step) => step.bossJobId && step.startedAt && step.finishedAt)).toBe(true);
+  });
+
+  it('runs a repeated step once for each part that the run was started with', async () => {
+    const name = kind();
+    registerWorkflow(name, [
+      { name: 'each', repeated: true, handler: async (ctx) => `did ${ctx.part}` },
+      { name: 'sum', handler: async (ctx) => ({ part: ctx.part, ...ctx.previous }) },
+    ]);
+    const { service, db } = await startEngine();
+
+    const runId = await service.startRun(name, null, undefined, ['x', 'y']);
+    await waitForRun(db, runId, 'succeeded');
+    const none = await service.startRun(name, null);
+    await waitForRun(db, none, 'succeeded');
+
+    expect((await stepsOf(db, runId)).map((step) => [step.name, step.output])).toEqual([
+      ['each:x', 'did x'],
+      ['each:y', 'did y'],
+      ['sum', { part: null, 'each:x': 'did x', 'each:y': 'did y' }],
+    ]);
+    expect((await stepsOf(db, none)).map((step) => [step.name, step.output])).toEqual([
+      ['sum', { part: null }],
+    ]);
   });
 
   it('does not re-run a done step after a crash and a restart', async () => {
@@ -618,6 +642,27 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     expect(steps.map((step) => step.status)).toEqual(['done', 'failed', 'pending']);
     expect(steps[1]?.error).toMatchObject({ kind: 'transient' });
     expect(steps[1]?.error?.message).toContain('model \ufffdunreachable');
+  }, 90_000);
+
+  it('logs and keeps no values of a query that failed in a step', async () => {
+    const warnings = vi.spyOn(Logger.prototype, 'warn');
+    const name = register({
+      b: async ({ db }) => {
+        await db.execute(sql`SELECT ${'secret line'}::int`);
+      },
+    });
+    const { service, db } = await startEngine({ ...FAST, retryLimit: 0 });
+    const runId = await service.startRun(name, null);
+
+    await waitForRun(db, runId, 'failed');
+    const [, step] = await stepsOf(db, runId);
+    const logged = JSON.stringify(warnings.mock.calls);
+    warnings.mockRestore();
+    expect(logged).toContain(
+      `Step ${step!.id} failed: Error: A query failed: Postgres error 22P02`,
+    );
+    expect(logged).not.toContain('secret line');
+    expect(step?.error?.message).toBe('A query failed: Postgres error 22P02');
   }, 90_000);
 
   it('settles a call left open by the last attempt, and one left open when the run is cancelled', async () => {
