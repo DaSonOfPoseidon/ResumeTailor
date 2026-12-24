@@ -116,6 +116,19 @@ describe('the image', () => {
     expect(read('Dockerfile')).toMatch(/apt-get install[^&]*\bpoppler-utils\b/);
   });
 
+  it('has the renderer, its fonts and the templates, checked as it is built', () => {
+    const last = read('Dockerfile')
+      .split(/^FROM /m)
+      .at(-1)!;
+    expect(read('Dockerfile')).toMatch(/fetch-render-tools\.sh \/opt\/render-tools$/m);
+    expect(last).toContain('COPY --from=build /opt/render-tools /opt/render-tools\n');
+    expect(last).toContain('COPY --from=build /app/apps/api/templates apps/api/templates\n');
+    expect(last).toMatch(
+      /^RUN \/opt\/render-tools\/typst --version \| grep -q '\^typst 0\.15\.1 '$/m,
+    );
+    expect(read('.dockerignore').split('\n')).toContain('!ops/fetch-render-tools.sh');
+  });
+
   it('does not run as root', () => {
     const last = read('Dockerfile')
       .split(/^FROM /m)
