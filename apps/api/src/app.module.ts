@@ -13,6 +13,7 @@ import { SettingsModule } from './settings/settings.module.js';
 import { PostingsModule } from './postings/postings.module.js';
 import { RenderModule } from './render/render.module.js';
 import { TruthModule } from './truth/truth.module.js';
+import { VersionsModule } from './versions/versions.module.js';
 import { AccessGuard, accessJwksProvider } from './security/access.guard.js';
 import { CsrfMiddleware } from './security/csrf.middleware.js';
 
@@ -27,6 +28,7 @@ import { CsrfMiddleware } from './security/csrf.middleware.js';
     DraftsModule,
     RenderModule,
     TruthModule,
+    VersionsModule,
     ServeStaticModule.forRoot({
       // apps/web/dist/web/browser, relative to apps/api/{src,dist}
       rootPath: join(import.meta.dirname, '..', '..', 'web', 'dist', 'web', 'browser'),

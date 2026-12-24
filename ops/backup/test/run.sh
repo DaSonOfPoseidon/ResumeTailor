@@ -99,6 +99,34 @@ migrate
 sql "INSERT INTO ai_call_cache (key, task_name, model_config_revision_id, output)
      SELECT 'seed-' || n, 'test', gen_random_uuid(), jsonb_build_object('text', repeat('x', 200)) FROM generate_series(1, 20000) n"
 
+# a finalized resume, with its file: what a restore must bring back with its guards
+DOCUMENT='{"schemaVersion":1,"header":{"name":"Alex Example","emails":[],"phones":[],"addressLines":[],"urls":[]},"sections":[],"pageTarget":1}'
+sql "WITH posting AS (INSERT INTO job_posting DEFAULT VALUES RETURNING id),
+     revision AS (
+       INSERT INTO job_posting_revision (job_posting_id, number, raw, text, flags)
+       SELECT id, 1, 'x', 'x', '[]' FROM posting RETURNING id),
+     made AS (
+       INSERT INTO application (job_posting_revision_id) SELECT id FROM revision
+       RETURNING id, job_posting_revision_id),
+     draft AS (
+       INSERT INTO document_draft (application_id, job_posting_revision_id, document)
+       SELECT id, job_posting_revision_id, '$DOCUMENT' FROM made
+       RETURNING id, application_id, job_posting_revision_id),
+     template AS (
+       INSERT INTO template_version (name, number, source, sha256, renderer_version)
+       VALUES ('test', 1, 'x', 'y', 'z') RETURNING id),
+     file AS (
+       INSERT INTO stored_file (kind, mime, bytes, sha256, size, version_owned)
+       VALUES ('version_pdf', 'application/pdf', 'a pdf', encode(sha256('a pdf'), 'hex'), 5, true)
+       RETURNING id)
+     INSERT INTO document_version (application_id, draft_id, number, draft_revision, basis_sha256,
+       document, evidence, job_posting_revision_id, posting_text_sha256, template_version_id,
+       renderer_version, validation, models, file_id)
+     SELECT draft.application_id, draft.id, 1, 1, 'x', '$DOCUMENT',
+       '{\"schemaVersion\":1,\"entries\":[],\"units\":[]}', draft.job_posting_revision_id, 'x',
+       template.id, 'x', '{\"schemaVersion\":1,\"units\":[]}', '{\"schemaVersion\":1,\"calls\":[]}',
+       file.id FROM draft, template, file" >/dev/null
+
 # 1. a backup and its restore check, while something else writes to the database
 docker compose -f "$COMPOSE" exec -T postgres psql -X -q -U postgres -d resumetailor >/dev/null 2>&1 <<'SQL' &
 INSERT INTO ai_call_cache (key, task_name, model_config_revision_id, output)
@@ -120,6 +148,12 @@ FIRST="$(find "$TMP/offsite" -name 'rt-*.manifest.json.age')"
   "$(sql "SELECT details->>'manifestSha256' FROM backup_run WHERE kind = 'backup'")" ] ||
   bad "the recorded checksum is not that of the manifest file"
 ok "the recorded checksum is that of the manifest file"
+
+age -d -i "$RT_BACKUP_CONFIG_DIR/backup.key" "$FIRST" |
+  jq -e --arg id "$(sql 'SELECT file_id FROM document_version')" \
+    '.storedFiles[$id] != null and .counts["public.document_version"] == 1' >/dev/null ||
+  bad "the manifest misses the version or its file"
+ok "the manifest holds the finalized version and its file"
 
 run "$OPS/verify-restore.sh" || true
 expect_last verify succeeded/ "its off-site copy restores, with the manifest's counts"
@@ -199,6 +233,15 @@ APP="docker compose -f $COMPOSE exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1
 $APP -c "INSERT INTO backup_run (kind, status, details) VALUES ('drill', 'succeeded', '{}')" </dev/null 2>/dev/null &&
   bad "rt_app may write backup_run after a restore"
 ok "the runbook's restore gives a working database with its grants"
+# by their guards: a foreign key would refuse some of these too
+for statement in 'DELETE FROM document_version' 'UPDATE stored_file SET mime = mime WHERE version_owned' \
+  'DELETE FROM stored_file WHERE version_owned' 'TRUNCATE document_version' 'TRUNCATE stored_file CASCADE'; do
+  error="$(sql "$statement" 2>&1)" && bad "after a restore, '$statement' is accepted"
+  grep -q 'is append-only' <<<"$error" || bad "after a restore, '$statement' fails for another reason: $error"
+done
+[ "$(sql 'SELECT count(*) FROM document_version v JOIN stored_file f ON f.id = v.file_id')" = 1 ] ||
+  bad "the version or its file is gone after the restore"
+ok "the restored version and its file are still append-only"
 
 run "$OPS/record-drill.sh" 2026-01-02 "it's a \"drill\"" || true
 [ "$(sql "SELECT finished_at::date || ' ' || (details->>'note') FROM backup_run WHERE kind = 'drill'")" = "2026-01-02 it's a \"drill\"" ] ||

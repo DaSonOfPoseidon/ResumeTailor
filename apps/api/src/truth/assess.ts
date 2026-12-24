@@ -274,6 +274,31 @@ export function assessDraft(
   });
 }
 
+export type Unresolved = { entryId: string; unitId: string | null; problems: TruthProblem[] };
+
+const NOT_APPROVED: TruthProblem = {
+  code: 'not_approved',
+  quote: null,
+  message: 'You have not approved this text.',
+};
+
+// What stops a draft from being finished: the headings that differ from the record, and every unit that is
+// not approved
+export function openItems(entries: ReturnType<typeof assessDraft>): Unresolved[] {
+  return entries.flatMap(({ entry, heading, units }) => [
+    ...(heading.length > 0
+      ? [{ entryId: entry.id, unitId: null, problems: heading.map(asProblem) }]
+      : []),
+    ...units
+      .filter(({ approvedAt }) => approvedAt === null)
+      .map(({ unit, problems }) => ({
+        entryId: entry.id,
+        unitId: unit.id,
+        problems: problems.length > 0 ? problems : [NOT_APPROVED],
+      })),
+  ]);
+}
+
 // assessDraft with the facts, skills and stored checks as `tx` sees them
 export async function readAssessment(
   tx: Tx,

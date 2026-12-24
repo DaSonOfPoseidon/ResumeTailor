@@ -29,10 +29,13 @@ export class RenderService {
     return { pages, pageCount, overflow: findOverflow(marks, pageCount, doc.pageTarget) };
   }
 
-  async renderPdf(doc: ResumeDocument): Promise<{ bytes: Buffer; pageCount: number }> {
-    return this.pool.run(null, async (signal) =>
+  async renderPdf(
+    doc: ResumeDocument,
+  ): Promise<{ bytes: Buffer; pageCount: number; overflow: Overflow }> {
+    const { bytes, pageCount, marks } = await this.pool.run(null, async (signal) =>
       compilePdf(this.tools, await templateSource(), resumeView(doc), signal),
     );
+    return { bytes, pageCount, overflow: findOverflow(marks, pageCount, doc.pageTarget) };
   }
 
   async checkExtraction(pdf: Buffer, doc: ResumeDocument): Promise<ExtractionReport> {
