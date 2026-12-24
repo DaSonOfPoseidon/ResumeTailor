@@ -1,5 +1,5 @@
 import type { Period } from '@resumetailor/shared';
-import { contains, tidy } from '../common/words.js';
+import { contains, lowered, tidy } from '../common/words.js';
 import type { ApprovedFact } from '../facts/facts.service.js';
 import { type SkillEntry, termIndex } from './terms.js';
 
@@ -106,8 +106,9 @@ export function backingSkill(
 }
 
 // The revisions of accomplishments that name the skill, in their list or as a whole word of their text. In
-// the text it is spelled as the posting or the skill list spell it ("ready to go" is not Go). A name of one or
-// two letters is not read there: "Go", "C" or "R" is as often another word, an initial or a grade.
+// the text one word is spelled as the posting or the skill list spell it ("ready to go" is not Go), and a name
+// of several words may be in any case ("machine learning models"). A name of one or two letters is not read
+// there: "Go", "C" or "R" is as often another word, an initial or a grade.
 export function namingWork(
   facts: readonly ApprovedFact[],
   skill: string,
@@ -123,7 +124,9 @@ export function namingWork(
       return false;
     }
     const text = tidy(payload.text);
-    return written.some((name) => contains(text, name));
+    return written.some((name) =>
+      name.includes(' ') ? contains(lowered(text), lowered(name)) : contains(text, name),
+    );
   });
   return new Set([
     ...backingSkill(facts, skill, skills),
