@@ -8,14 +8,15 @@ import {
   Injector,
   signal,
 } from '@angular/core';
-import type {
-  DraftResponse,
-  DraftStatusResponse,
-  FactResponse,
-  FactsResponse,
-  ResumeDocument,
-  RunResponse,
-  Unit,
+import {
+  type DraftResponse,
+  type DraftStatusResponse,
+  type FactResponse,
+  type FactsResponse,
+  type ResumeDocument,
+  type RunResponse,
+  startOf,
+  type Unit,
 } from '@resumetailor/shared';
 import { FactsApi } from '../facts/facts-api';
 import { errorText } from '../shared/error-text';
@@ -50,11 +51,10 @@ export const unitsOf = ({ document }: DraftResponse) =>
   entriesOf(document).flatMap((entry) => entry.units);
 const statusOf = (error: unknown) => (error instanceof HttpErrorResponse ? error.status : 0);
 
-// As the API has it, a fact whose period starts after this month holds nothing yet: no entry, no line and no
-// claim can rest on it. A year alone starts in January.
+// As the API has it, a fact that starts after this month holds nothing yet: no entry, no line and no claim can
+// rest on it. A year alone starts in January.
 function started({ current }: FactResponse): boolean {
-  const payload = current!.payload;
-  const start = 'period' in payload ? payload.period?.start : null;
+  const start = startOf(current!.payload);
   return !start || start <= new Date().toISOString().slice(0, 7);
 }
 

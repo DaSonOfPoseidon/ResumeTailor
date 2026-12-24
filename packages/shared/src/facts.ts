@@ -179,6 +179,18 @@ export const FactPayload = z.discriminatedUnion('kind', [
 ]);
 export type FactPayload = z.infer<typeof FactPayload>;
 
+// The date from which a fact holds, or null if none of its dates says that: the single date of an education is
+// its graduation. The API and the web app both read it here, so they agree on what is in use.
+export function startOf(payload: FactPayload): PartialDate | null {
+  if (payload.kind === 'certification') {
+    return payload.issued;
+  }
+  if (!('period' in payload) || (payload.kind === 'education' && graduationOf(payload.period))) {
+    return null;
+  }
+  return payload.period?.start ?? null;
+}
+
 const NEEDED = { action: 'What you did (verb)', object: 'What it was' } as const;
 
 // The parts that a free accomplishment still lacks, without which it can't be approved

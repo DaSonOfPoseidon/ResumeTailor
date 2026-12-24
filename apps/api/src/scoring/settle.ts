@@ -4,6 +4,7 @@ import {
   type ItemAssessment,
   type PostingAnalysis,
   type Requirement,
+  startOf,
 } from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
 import { comparable, listedTerms } from '../postings/requirements.js';
@@ -30,13 +31,7 @@ export const canShow = (requirement: Requirement['kind'], fact: FactKind) =>
 // A fact shows nothing before it starts, and a certification nothing once it may have expired: of a year
 // alone, only January is sure.
 export function isValid(payload: ApprovedFact['payload'], today: number): boolean {
-  // the single date of an education is its graduation, not its start
-  const start =
-    payload.kind === 'certification'
-      ? payload.issued
-      : 'period' in payload && !(payload.kind === 'education' && graduationOf(payload.period))
-        ? payload.period?.start
-        : null;
+  const start = startOf(payload);
   if (start && monthOf(start, 1) > today) {
     return false;
   }

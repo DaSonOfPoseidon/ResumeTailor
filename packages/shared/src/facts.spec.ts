@@ -7,6 +7,7 @@ import {
   missingParts,
   PartialDate,
   Period,
+  startOf,
 } from './facts.js';
 
 const id = '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a01';
@@ -271,5 +272,31 @@ describe('graduationOf', () => {
     [{ start: null, end: null }, null],
   ])('takes a single date of %o for the graduation', (period, graduation) => {
     expect(graduationOf(period)).toBe(graduation);
+  });
+});
+
+describe('startOf', () => {
+  const period = (start: string | null, end: string | null) => ({ start, end });
+
+  it.each([
+    ['the start of a job', { kind: 'employment', period: period('2099-01', null) }, '2099-01'],
+    ['both dates of an education', { kind: 'education', period: period('2025', '2029') }, '2025'],
+    [
+      'a study that goes on',
+      { kind: 'education', period: period('2025-09', 'present') },
+      '2025-09',
+    ],
+    ['the issue of a certification', { kind: 'certification', issued: '2099-02' }, '2099-02'],
+    // the single date of an education is its graduation, whichever end holds it
+    [
+      'a graduation stored as a start',
+      { kind: 'education', period: period('2099-05', null) },
+      null,
+    ],
+    ['a graduation stored as an end', { kind: 'education', period: period(null, '2099-05') }, null],
+    ['work without dates of its own', { kind: 'accomplishment', period: null }, null],
+    ['a claim, which has no dates', { kind: 'skill_claim' }, null],
+  ])('reads %s', (_, payload, start) => {
+    expect(startOf(payload as FactPayload)).toBe(start);
   });
 });
