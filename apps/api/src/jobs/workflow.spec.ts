@@ -186,6 +186,29 @@ describe('WorkflowService', { timeout: 60_000 }, () => {
     expect(steps.every((step) => step.bossJobId && step.startedAt && step.finishedAt)).toBe(true);
   });
 
+  it('runs a repeated step once for each part that the run was started with', async () => {
+    const name = kind();
+    registerWorkflow(name, [
+      { name: 'each', repeated: true, handler: async (ctx) => `did ${ctx.part}` },
+      { name: 'sum', handler: async (ctx) => ({ part: ctx.part, ...ctx.previous }) },
+    ]);
+    const { service, db } = await startEngine();
+
+    const runId = await service.startRun(name, null, undefined, ['x', 'y']);
+    await waitForRun(db, runId, 'succeeded');
+    const none = await service.startRun(name, null);
+    await waitForRun(db, none, 'succeeded');
+
+    expect((await stepsOf(db, runId)).map((step) => [step.name, step.output])).toEqual([
+      ['each:x', 'did x'],
+      ['each:y', 'did y'],
+      ['sum', { part: null, 'each:x': 'did x', 'each:y': 'did y' }],
+    ]);
+    expect((await stepsOf(db, none)).map((step) => [step.name, step.output])).toEqual([
+      ['sum', { part: null }],
+    ]);
+  });
+
   it('does not re-run a done step after a crash and a restart', async () => {
     const calls = { a: 0, b: 0 };
     const entered = deferred<void>();

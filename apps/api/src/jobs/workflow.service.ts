@@ -151,9 +151,15 @@ export class WorkflowService {
     }
   }
 
-  // With `outer`, the run starts only if that transaction commits
-  async startRun(kind: string, subjectId: string | null, outer?: Tx): Promise<string> {
-    const steps = this.registry.get(kind);
+  // With `outer`, the run starts only if that transaction commits. `parts` are what a repeated step of the
+  // workflow is run for.
+  async startRun(
+    kind: string,
+    subjectId: string | null,
+    outer?: Tx,
+    parts: readonly string[] = [],
+  ): Promise<string> {
+    const names = this.registry.stepNames(kind, parts);
     return (outer ?? this.db).transaction(async (tx) => {
       const [run] = await tx
         .insert(workflowRun)
@@ -163,10 +169,10 @@ export class WorkflowService {
         throw new Error('The workflow run was not saved');
       }
       await tx.insert(jobStep).values(
-        steps.map((step, idx) => ({
+        names.map((name, idx) => ({
           workflowRunId: run.id,
           idx,
-          name: step.name,
+          name,
           status: 'pending' as const,
         })),
       );
@@ -263,10 +269,11 @@ export class WorkflowService {
       return;
     }
     const { kind, subjectId, step, previous } = loaded;
-    const definition = this.registry.get(kind)[idx];
-    if (definition?.name !== step.name) {
+    const found = this.registry.step(kind, idx, step.name);
+    if (!found) {
       throw new Error(`Workflow "${kind}" no longer has step "${step.name}" at index ${idx}`);
     }
+    const { definition, part } = found;
 
     // A step still `running` belongs to an earlier attempt. The same job coming back (pg-boss keeps a
     // job's id across retries) means that attempt ended. A different job holding it is only an
@@ -294,6 +301,7 @@ export class WorkflowService {
       subjectId,
       stepId: step.id,
       stepIdx: idx,
+      part,
       signal: job.signal,
       previous,
       approvedExternalRevisionIds: step.approvedExternalRevisionIds,
