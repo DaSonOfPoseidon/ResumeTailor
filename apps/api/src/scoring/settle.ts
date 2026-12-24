@@ -43,7 +43,7 @@ export function isValid(payload: ApprovedFact['payload'], today: number): boolea
 }
 
 // Still being earned. A year alone may be over, so only a later one says that.
-function isUnfinished(payload: ApprovedFact['payload'], today: number): boolean {
+export function isUnfinished(payload: ApprovedFact['payload'], today: number): boolean {
   if (payload.kind !== 'education') {
     return false;
   }

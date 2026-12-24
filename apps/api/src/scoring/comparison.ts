@@ -1,21 +1,28 @@
 import { graduationOf, type ItemAssessment, type Requirement } from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
 import type { AssessedFit, FitInput } from '../llm/tasks/fit-assessment.js';
-import { monthNow, monthOf } from './experience.js';
+import { monthNow } from './experience.js';
+import { isUnfinished } from './settle.js';
 
 // What a model is given to compare, and what its answer stands for
 
-// A single date of an education reads like the start of it, so the model is told what it is
+// A model doesn't know today's date, so it isn't given the dates of a degree to judge: it is told whether the
+// degree is finished, and only for one that isn't, when that is expected
 function said(payload: ApprovedFact['payload'], today: number): object {
-  const date = payload.kind === 'education' ? graduationOf(payload.period) : null;
-  if (payload.kind !== 'education' || date === null) {
+  if (payload.kind !== 'education') {
+    return payload;
+  }
+  const end = graduationOf(payload.period) ?? payload.period.end;
+  if (end === null) {
     return payload;
   }
   // JSON leaves out what is undefined
   return {
     ...payload,
     period: undefined,
-    [monthOf(date, 1) > today ? 'expected' : 'graduated']: date,
+    ...(isUnfinished(payload, today)
+      ? { degree: 'not finished yet', expected: end === 'present' ? undefined : end }
+      : { degree: 'completed' }),
   };
 }
 

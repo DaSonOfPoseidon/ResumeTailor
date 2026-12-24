@@ -22,8 +22,11 @@ const item: Requirement = {
   minYears: null,
   sourceQuotes: ['a BSc'],
 };
+// as the prompt holds them: JSON leaves out what is undefined
 const shown = (facts: ApprovedFact[]) =>
-  fitInput([item], facts, now).facts.map(({ payload }) => payload);
+  fitInput([item], facts, now).facts.map(
+    ({ payload }) => JSON.parse(JSON.stringify(payload)) as object,
+  );
 const plain = { schemaVersion: 1, ...school, field: null };
 
 describe('fitInput', () => {
@@ -38,19 +41,33 @@ describe('fitInput', () => {
     });
   });
 
-  it('says whether the single date of an education is past or still to come', () => {
-    expect(shown([degree('2026-12', null), degree(null, '2027-01'), degree(null, '2025')])).toEqual(
-      [
-        { ...plain, graduated: '2026-12' },
-        { ...plain, expected: '2027-01' },
-        { ...plain, graduated: '2025' },
-      ],
-    );
+  // a model does not know today's date, so it is told what a date means and not left to judge it
+  it.each([
+    ['its single date this month', '2026-12', null],
+    ['its single date last year', null, '2025'],
+    ['an end that is behind', '2018-09', '2022-05'],
+  ])('shows a degree with %s as completed, and without its dates', (_, start, end) => {
+    expect(shown([degree(start, end)])).toEqual([{ ...plain, degree: 'completed' }]);
   });
 
-  it('leaves two dates as they are', () => {
-    const period = { start: '2022-08', end: '2027-05' };
-    expect(shown([degree(period.start, period.end)])).toEqual([{ ...plain, period }]);
+  it.each([
+    ['its single date next month, stored as a start', '2027-01', null, '2027-01'],
+    ['its single date next month', null, '2027-01', '2027-01'],
+    ['an end that is ahead', '2022-08', '2027-05', '2027-05'],
+  ])('shows a degree with %s as not finished yet', (_, start, end, expected) => {
+    expect(shown([degree(start, end)])).toEqual([
+      { ...plain, degree: 'not finished yet', expected },
+    ]);
+  });
+
+  it('shows a study that goes on as not finished yet, with no date for its end', () => {
+    expect(shown([degree('2024-09', 'present')])).toEqual([
+      { ...plain, degree: 'not finished yet' },
+    ]);
+  });
+
+  it('leaves an education without dates as it is', () => {
+    expect(shown([degree(null, null)])).toEqual([{ ...plain, period: { start: null, end: null } }]);
   });
 });
 

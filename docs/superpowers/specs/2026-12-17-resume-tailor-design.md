@@ -370,10 +370,14 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     earlier reading may hold a side of an `any_of` group without a quote. It stays `unknown`: nothing, the user's
     answer included, makes it met, it gets no gap question, and its `hard` and `required` count for nothing. Such
     a choice can be met by another side, but not confirmed as not met.
+  - A term, a job title or a company that is only too long is cut at a word and ends in "…", and a quote that is
+    too long is left out: one long item doesn't cost the whole reading.
   - Code also **removes duplicates**: items match on normalized term plus synonyms plus kind. The strongest
-    importance wins, and all source quotes are kept.
+    importance wins, and all source quotes are kept. A cut term matches none.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
+  - A model doesn't know today's date, so an education with dates is shown to it without them: as a completed
+    degree, or as one that is not finished yet, with the date it is expected.
   - Code checks the dates of the evidence. A fact that has not started yet (a certification not issued, a period
     that begins later) is no evidence, nor is a certification that may have expired (a year alone counts as its
     January). What only a degree still being earned shows is `partial` at most.

@@ -24,7 +24,7 @@ export type AssessedFit = z.infer<typeof schema>;
 export type FitInput = {
   requirements: (Pick<Requirement, 'kind' | 'term' | 'sourceQuotes'> & { ref: string })[];
   // `group` is the same for facts of one job, project or school
-  // a fact's payload, or that of an education with one date as scoring/comparison.ts words it
+  // a fact's payload, or that of a dated education as scoring/comparison.ts words it
   facts: { ref: string; group: string | null; payload: object }[];
 };
 
@@ -40,7 +40,7 @@ const lines = (items: readonly object[]) =>
 // Compares the approved facts with the requirements. Code checks the evidence, and counts years itself.
 export const fitAssessmentTask = defineTask<FitInput, typeof schema>({
   name: 'fit_assessment',
-  promptVersion: 2,
+  promptVersion: 3,
   schemaVersion: 1,
   schema,
   system: `You compare an applicant's facts with the requirements of a job. You only point out what the facts show.
@@ -51,6 +51,7 @@ Give one item for each requirement:
 - "requirement" is its "ref".
 - "status" is "met" if the facts show all of it, "partial" if they show a part of it or something closely related, and "unknown" if they don't show it. Facts are never complete, so what is missing is "unknown". Never conclude that the applicant lacks something.
 - "evidence" lists the "ref" of every fact that shows it. "met" and "partial" need at least one. For "unknown" it is empty.
+- A "degree" that is "completed" is a finished one; one that is "not finished yet" is "partial".
 - For a requirement of the kind "years", list every fact about work of that sort, jobs included, and use "partial". The years are counted separately.
 - "reason" says in one short sentence what the facts show. Name no fact by its "ref".
 
