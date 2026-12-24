@@ -286,6 +286,16 @@ it('kills a render that hangs, and the next one works', async () => {
   await expect(service.renderPdf(sampleResume())).resolves.toMatchObject({ pageCount: 1 });
 });
 
+it('gives a whole render one time limit, not each run of Typst', async () => {
+  const script = [
+    'sleep 0.7',
+    `if [ "$1" = eval ]; then echo '[{"value":{"pages":1},"page":1}]'; else : > out.pdf; fi`,
+  ].join('\n');
+  const slow = new RenderService({ ...tools, typst: fake('slow', script), timeoutMs: 1200 });
+
+  await expect(slow.renderPdf(sampleResume())).rejects.toThrow(/took too long/);
+});
+
 it('refuses preview pages that are too large together, though each is not', async () => {
   const script = [
     `if [ "$1" = eval ]; then echo '[{"value":{"pages":20},"page":20}]'; exit; fi`,

@@ -25,6 +25,7 @@ export type RenderTools = {
   fonts: string;
   // where the folder of each render is made
   tmp?: string;
+  // of one render, all its runs of Typst together
   timeoutMs?: number;
 };
 
@@ -59,9 +60,14 @@ async function checkFonts(tools: RenderTools): Promise<void> {
   }
 }
 
+const tooSlow = () => new RenderError('Rendering the resume took too long');
+
+// the folder of one render, and when it has to be done
+type Run = { folder: string; deadline: number };
+
 async function typst(
   tools: RenderTools,
-  folder: string,
+  { folder, deadline }: Run,
   args: string[],
   signal?: AbortSignal,
 ): Promise<Buffer> {
@@ -78,11 +84,15 @@ async function typst(
     '--package-cache-path',
     folder,
   ];
+  const timeoutMs = deadline - Date.now();
+  if (timeoutMs <= 0) {
+    throw tooSlow();
+  }
   let result;
   try {
     result = await runProcess(tools.typst, [...args, ...fixed], {
       cwd: folder,
-      timeoutMs: tools.timeoutMs ?? TIMEOUT_MS,
+      timeoutMs,
       memoryBytes: MEMORY_BYTES,
       maxOutputBytes: MAX_BYTES,
       maxFileBytes: MAX_BYTES,
@@ -91,7 +101,7 @@ async function typst(
     });
   } catch (error) {
     if (error instanceof ProcessLimitError && error.limit === 'time') {
-      throw new RenderError('Rendering the resume took too long');
+      throw tooSlow();
     }
     throw error;
   }
@@ -110,21 +120,21 @@ async function inFolder<T>(
   tools: RenderTools,
   source: string,
   data: unknown,
-  work: (folder: string) => Promise<T>,
+  work: (run: Run) => Promise<T>,
 ): Promise<T> {
   await checkFonts(tools);
   const folder = await mkdtemp(join(tools.tmp ?? tmpdir(), 'rt-render-'));
   try {
     await writeFile(join(folder, 'main.typ'), source);
     await writeFile(join(folder, 'data.json'), JSON.stringify(data));
-    return await work(folder);
+    return await work({ folder, deadline: Date.now() + (tools.timeoutMs ?? TIMEOUT_MS) });
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
 }
 
-async function layout(tools: RenderTools, folder: string, signal?: AbortSignal): Promise<Layout> {
-  const output = await typst(tools, folder, ['eval', QUERY, '--in', 'main.typ'], signal);
+async function layout(tools: RenderTools, run: Run, signal?: AbortSignal): Promise<Layout> {
+  const output = await typst(tools, run, ['eval', QUERY, '--in', 'main.typ'], signal);
   const found = JSON.parse(output.toString('utf8')) as {
     value: { pages: number } | { section: string; unit: string | null };
     page: number;
@@ -147,10 +157,10 @@ export async function compilePdf(
   data: unknown,
   signal?: AbortSignal,
 ): Promise<{ bytes: Buffer; pageCount: number }> {
-  return inFolder(tools, source, data, async (folder) => {
-    await typst(tools, folder, ['compile', '-j', '1', 'main.typ', 'out.pdf'], signal);
-    const { pageCount } = await layout(tools, folder, signal);
-    return { bytes: await readFile(join(folder, 'out.pdf')), pageCount };
+  return inFolder(tools, source, data, async (run) => {
+    await typst(tools, run, ['compile', '-j', '1', 'main.typ', 'out.pdf'], signal);
+    const { pageCount } = await layout(tools, run, signal);
+    return { bytes: await readFile(join(run.folder, 'out.pdf')), pageCount };
   });
 }
 
@@ -160,16 +170,16 @@ export async function compileSvg(
   data: unknown,
   signal?: AbortSignal,
 ): Promise<Layout & { pages: string[] }> {
-  return inFolder(tools, source, data, async (folder) => {
-    const found = await layout(tools, folder, signal);
+  return inFolder(tools, source, data, async (run) => {
+    const found = await layout(tools, run, signal);
     if (found.pageCount > MAX_PAGES) {
       throw new RenderError(`The resume is far too long: it has ${found.pageCount} pages`);
     }
-    await typst(tools, folder, ['compile', '-j', '1', 'main.typ', 'page-{p}.svg'], signal);
+    await typst(tools, run, ['compile', '-j', '1', 'main.typ', 'page-{p}.svg'], signal);
     const pages: string[] = [];
     let size = 0;
     for (let page = 1; page <= found.pageCount; page++) {
-      const svg = await readFile(join(folder, `page-${page}.svg`));
+      const svg = await readFile(join(run.folder, `page-${page}.svg`));
       size += svg.length;
       if (size > MAX_BYTES) {
         throw new RenderError('The resume is too large to preview');
