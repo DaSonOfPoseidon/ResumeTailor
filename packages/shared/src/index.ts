@@ -9,4 +9,5 @@ export * from './scoring.js';
 export * from './settings.js';
 export * from './truth.js';
 export * from './uploads.js';
+export * from './versions.js';
 export * from './wordings.js';

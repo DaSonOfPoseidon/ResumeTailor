@@ -7,7 +7,7 @@ import {
   type OnModuleInit,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import type { ContactInfo, DraftResponse, TruthProblem } from '@resumetailor/shared';
+import type { ContactInfo, DraftResponse } from '@resumetailor/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
@@ -25,13 +25,14 @@ import { LlmService } from '../llm/llm.module.js';
 import { createRedactor } from '../llm/redact.js';
 import { type CheckedClaims, truthCheckTask } from '../llm/tasks/truth-check.js';
 import {
-  asProblem,
   type AssessedUnit,
   citedBy,
   codeChecks,
+  openItems,
   type PendingCheck,
   pendingChecks,
   readAssessment,
+  type Unresolved,
 } from './assess.js';
 import { CODE_CHECKS_VERSION } from './code-checks.js';
 import { startVerify, VERIFY_WORKFLOW } from './verify-run.js';
@@ -41,14 +42,6 @@ const Asked = z.object({ asked: z.array(z.string()) });
 // what it keeps while it waits for the user: what the previews of external models have shown
 const Shown = z.object({ shown: z.array(z.string()) });
 type Draft = typeof documentDraft.$inferSelect;
-
-export type Unresolved = { entryId: string; unitId: string | null; problems: TruthProblem[] };
-
-const NOT_APPROVED: TruthProblem = {
-  code: 'not_approved',
-  quote: null,
-  message: 'You have not approved this text.',
-};
 
 // A call as a preview shows it: the prompt that an external model would get
 const asShown = ({ input }: PendingCheck, redaction: ContactInfo | null) =>
@@ -225,18 +218,7 @@ export class TruthService implements OnModuleInit {
           throw new NotFoundException(`No draft ${draftId}`);
         }
         const { entries } = await readAssessment(tx, this.facts, draft);
-        return entries.flatMap(({ entry, heading, units }) => [
-          ...(heading.length > 0
-            ? [{ entryId: entry.id, unitId: null, problems: heading.map(asProblem) }]
-            : []),
-          ...units
-            .filter(({ approvedAt }) => approvedAt === null)
-            .map(({ unit, problems }) => ({
-              entryId: entry.id,
-              unitId: unit.id,
-              problems: problems.length > 0 ? problems : [NOT_APPROVED],
-            })),
-        ]);
+        return openItems(entries);
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );

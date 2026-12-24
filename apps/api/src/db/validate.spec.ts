@@ -219,4 +219,46 @@ describe('validateDatabase', () => {
     const report = await validateDatabase(testDb.urls.rt_backup);
     expect(report.ok).toBe(true);
   });
+
+  // last: a version and its file can't be deleted again
+  it('reads every row of a finalized version and names the one that its schema refuses', async () => {
+    const { rows } = await scratch.query<{ id: string }>(
+      `WITH posting AS (INSERT INTO job_posting DEFAULT VALUES RETURNING id),
+         revision AS (
+           INSERT INTO job_posting_revision (job_posting_id, number, raw, text, flags)
+           SELECT id, 1, 'x', 'x', '[]' FROM posting RETURNING id),
+         made AS (
+           INSERT INTO application (job_posting_revision_id) SELECT id FROM revision
+           RETURNING id, job_posting_revision_id),
+         draft AS (
+           INSERT INTO document_draft (application_id, job_posting_revision_id, document)
+           SELECT id, job_posting_revision_id, $1 FROM made
+           RETURNING id, application_id, job_posting_revision_id),
+         template AS (
+           INSERT INTO template_version (name, number, source, sha256, renderer_version)
+           VALUES ('v', 1, 'x', 'y', 'z') RETURNING id),
+         file AS (
+           INSERT INTO stored_file (kind, mime, bytes, sha256, size, version_owned)
+           VALUES ('version_pdf', 'application/pdf', 'x', 'y', 1, true) RETURNING id)
+       INSERT INTO document_version (application_id, draft_id, number, draft_revision, basis_sha256,
+         document, evidence, job_posting_revision_id, posting_text_sha256, template_version_id,
+         renderer_version, validation, models, file_id)
+       SELECT draft.application_id, draft.id, 1, 1, 'b', $1, '{"schemaVersion": 2}',
+         draft.job_posting_revision_id, 'x', template.id, 'x', '{"schemaVersion": 1, "units": []}',
+         '{"schemaVersion": 1, "calls": []}', file.id FROM draft, template, file
+       RETURNING id`,
+      [
+        JSON.stringify({
+          schemaVersion: 1,
+          header: { name: 'Alex Example', emails: [], phones: [], addressLines: [], urls: [] },
+          sections: [],
+          pageTarget: 1,
+        }),
+      ],
+    );
+    const report = await validateDatabase(scratchUrl);
+    expect(report.tableErrors).toEqual([
+      { table: 'document_version', rowId: rows[0].id, error: expect.stringMatching(/entries/) },
+    ]);
+  });
 });
