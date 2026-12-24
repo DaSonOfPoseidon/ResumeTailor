@@ -128,12 +128,15 @@ export function numbersIn(text: string): string[] {
 
 // what makes a number with a hyphen an amount: "500-plus", "3-times", "four-to-one"
 const OF_AN_AMOUNT = new Set(
-  'plus minus time times x fold odd ish to pct percentage k m mm mn b bn grand'.split(' '),
+  'plus minus time times x fold odd ish to pct percentage k m mm mn mil mio b bn bil t tn tr trn grand'.split(
+    ' ',
+  ),
 );
 
 // A number or number word, a hyphen and words that say what something is like, such as "four-person" or
-// "5,000-seat". It can be used where it stands in a fact. "two-thirds" and "500-plus" are amounts, and
-// "2019-present" is a time.
+// "5,000-seat". A resume's text may use it when it cites an accomplishment whose line or part holds it.
+// "two-thirds" and "500-plus" are amounts. A number that reads as a year makes a time, as in "2019-present",
+// also where it is meant as a count.
 export function isCompound(word: string): boolean {
   const [first = '', ...rest] = word.split('-');
   return (
