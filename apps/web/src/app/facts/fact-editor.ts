@@ -29,6 +29,10 @@ const FIELDS: Record<FactPayload['kind'], Field[]> = {
     { key: 'expires', label: 'Expires', hint: DATE_HINT },
   ],
   eligibility: [{ key: 'statement', label: 'Statement', long: true }],
+  project: [
+    { key: 'name', label: 'Project name' },
+    { key: 'url', label: 'Link', hint: 'A web address that starts with https:// or http://' },
+  ],
 };
 
 // The parts of an accomplishment's line, and how each is asked for

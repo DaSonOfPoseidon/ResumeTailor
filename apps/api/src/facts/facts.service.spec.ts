@@ -177,6 +177,35 @@ describe('revisions', () => {
     await expect(facts.createFact(job.id, employment, manual)).resolves.toBeDefined();
   });
 
+  it('puts the fact of a project in a project, and nowhere else', async () => {
+    const tool: FactPayload = {
+      kind: 'project',
+      schemaVersion: 1,
+      name: 'Sample Tool',
+      period: { start: '2022', end: 'present' },
+      url: 'https://code.example.org/sample/tool',
+    };
+    const job = await facts.createContainer('job', 'Example Works');
+    const school = await facts.createContainer('school', 'Example College');
+    const project = await facts.createContainer('project', 'Sample Tool');
+    for (const containerId of [null, job.id, school.id]) {
+      await expect(facts.createFact(containerId, tool, manual)).rejects.toThrow(
+        /belongs in a project/,
+      );
+    }
+    await expect(facts.createFact(project.id, employment, manual)).rejects.toThrow(
+      /belongs in a job/,
+    );
+    const { factId, revisionId } = await facts.createFact(project.id, tool, manual);
+    await facts.decide(revisionId, 'approved');
+    expect(await inUse(factId)).toEqual({
+      factId,
+      revisionId,
+      containerId: project.id,
+      payload: tool,
+    });
+  });
+
   it("can't be pointed at another fact's revision", async () => {
     const a = await facts.createFact(null, skill('A'), manual);
     const b = await facts.createFact(null, skill('B'), manual);

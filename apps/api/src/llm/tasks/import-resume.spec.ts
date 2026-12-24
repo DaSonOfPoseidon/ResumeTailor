@@ -27,9 +27,35 @@ describe('import_resume', () => {
     expect(importResumeTask.schema.safeParse(nothing).success).toBe(false);
   });
 
-  it('refuses a project without anything in it as the only answer', () => {
-    const projects = [{ name: 'X', accomplishments: [] }];
-    expect(importResumeTask.schema.safeParse({ ...nothing, projects }).success).toBe(false);
+  const undated = { start: '', end: '' };
+
+  it('takes a project with a name as a fact, and one with neither name nor work as none', () => {
+    const accepts = (name: string) =>
+      importResumeTask.schema.safeParse({
+        ...nothing,
+        projects: [{ name, period: undated, accomplishments: [] }],
+      }).success;
+    expect([accepts('Sample Tool'), accepts(''), accepts('  ')]).toEqual([true, false, false]);
+  });
+
+  it('asks for the dates of a project, and fails no reply over one it cannot read', () => {
+    for (const period of [
+      { start: '2022', end: 'present' },
+      { start: 'May 2022', end: '' },
+      { start: '2022', end: '2021' },
+    ]) {
+      const projects = [{ name: 'Sample Tool', period, accomplishments: [] }];
+      const parsed = importResumeTask.schema.parse({ ...nothing, projects });
+      expect(parsed.projects[0]!.period).toEqual(period);
+    }
+    const schema = z.toJSONSchema(importResumeTask.schema) as unknown as {
+      properties: { projects: { items: { required: string[] } } };
+    };
+    expect(schema.properties.projects.items.required).toEqual([
+      'name',
+      'period',
+      'accomplishments',
+    ]);
   });
 
   it('never makes the model invent what a resume leaves out', () => {
@@ -50,7 +76,9 @@ describe('import_resume', () => {
       importResumeTask.schema.safeParse({ ...nothing, ...part }).success;
     const job = { employer: '', title: '', location: '', period, accomplishments: [] };
     const school = { institution: '', credential: '', field: '', period };
-    expect(accepts({ projects: [{ name: '', accomplishments: [accomplishment] }] })).toBe(true);
+    expect(accepts({ projects: [{ name: '', period, accomplishments: [accomplishment] }] })).toBe(
+      true,
+    );
     expect(accepts({ jobs: [{ ...job, employer: 'Example Works' }] })).toBe(true);
     expect(accepts({ jobs: [{ ...job, title: 'Freelance designer' }] })).toBe(true);
     expect(accepts({ education: [{ ...school, institution: 'Example College' }] })).toBe(true);
@@ -102,7 +130,7 @@ describe('import_resume', () => {
       period: { start: 'May', end: '9 months' },
       results: Array.from({ length: 30 }, () => odd),
     };
-    const projects = [{ name: '', accomplishments: [accomplishment] }];
+    const projects = [{ name: '', period: undated, accomplishments: [accomplishment] }];
     expect(importResumeTask.schema.safeParse({ ...nothing, projects }).success).toBe(true);
   });
 
@@ -116,7 +144,7 @@ describe('import_resume', () => {
         period: { start: '', end: '' },
         results: [{ ...result, what: 'people', period: '' }],
       };
-      const projects = [{ name: '', accomplishments: [accomplishment] }];
+      const projects = [{ name: '', period: undated, accomplishments: [accomplishment] }];
       return importResumeTask.schema.safeParse({ ...nothing, projects }).success;
     };
     expect(['change', 'from_to', 'count'].map(accepts)).toEqual([true, true, true]);

@@ -26,13 +26,12 @@ export type FitInput = {
   facts: { ref: string; group: string | null; payload: FactPayload }[];
 };
 
-// without what only the app's records need
+// what only the app's records need, and a project's link, which shows nothing and may hold a name
+const LEFT_OUT = new Set(['id', 'schemaVersion', 'url']);
 const lines = (items: readonly object[]) =>
   items
     .map((item) =>
-      JSON.stringify(item, (key, value: unknown) =>
-        key === 'id' || key === 'schemaVersion' ? undefined : value,
-      ),
+      JSON.stringify(item, (key, value: unknown) => (LEFT_OUT.has(key) ? undefined : value)),
     )
     .join('\n');
 

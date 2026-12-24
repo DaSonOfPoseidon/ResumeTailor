@@ -26,7 +26,7 @@ const LOOSE: { id: string; name: string; kinds: FactResponse['kind'][] }[] = [
   { id: 'skills', name: 'Skills', kinds: ['skill_claim'] },
   { id: 'certifications', name: 'Certifications', kinds: ['certification'] },
   { id: 'eligibility', name: 'Eligibility', kinds: ['eligibility'] },
-  { id: 'other', name: 'Other', kinds: ['accomplishment', 'employment', 'education'] },
+  { id: 'other', name: 'Other', kinds: ['accomplishment', 'employment', 'education', 'project'] },
 ];
 
 function rowOf(fact: FactResponse, refusedOver?: string): Row {
@@ -53,6 +53,10 @@ function rowOf(fact: FactResponse, refusedOver?: string): Row {
   }
   return { fact, versions, waiting: !retired && pending };
 }
+
+// A project's own fact heads its group, so it comes first; the rest keep their order
+const headFirst = (rows: Row[]) =>
+  [...rows].sort((a, b) => Number(b.fact.kind === 'project') - Number(a.fact.kind === 'project'));
 
 // Neither in use nor waiting for a decision
 const isSettledAway = (row: Row) =>
@@ -255,7 +259,7 @@ export class FactsPage {
     const group = (id: string, name: string, own: Row[]): Group => ({
       id,
       name,
-      rows: own,
+      rows: headFirst(own),
       // one that lacks parts would be refused, and would stop the others
       waiting: own
         .filter((row) => row.waiting && missingPartsText(row.fact.newest.payload) === null)

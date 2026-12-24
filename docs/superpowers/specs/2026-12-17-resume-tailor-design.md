@@ -86,7 +86,12 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
   was created.
   - Kinds: `employment` (employer, title, dates), `accomplishment` (original line, parts, results, skill tags,
     dates), `skill_claim`, `education`, `certification`, `eligibility` (work authorization, clearance, locations,
-    relocation, travel).
+    relocation, travel), `project` (name, dates, link).
+  - A `project` fact heads its project, as `employment` heads a job: the name, dates and link that a resume shows
+    above the work are reviewed and approved like any fact. It shows no requirement by itself. A link is a web
+    address that starts with `http://` or `https://` and holds no user name or password. It is shown as text, and
+    the fit assessment doesn't get it. An import makes one for each project it can name, with its dates, and leaves
+    dates that are not valid as not stated. The user adds the link.
 - **An accomplishment is stored as parts**, so that a sentence can be built from them for a posting.
   - The original line, and copied from it: the **action** (the verb), **what** it was, **how**, and **for whom or
     where**. A part that the line doesn't state is empty.
@@ -155,7 +160,7 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
     current. Rejecting it leaves the current revision unchanged.
   - A fact that has never been approved has no current revision and isn't used anywhere.
 - Facts are retired, never deleted, once any finalized version refers to them.
-- Containers (jobs, projects, schools) only group facts. Their dates come from `employment` and
+- Containers (jobs, projects, schools) only group facts. Their dates come from `employment`, `project` and
   `education` revisions.
 
 ### 2. Generated content and supporting facts
@@ -362,6 +367,8 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
 - **Skill-specific experience:** the date ranges of employment and projects whose revisions back the skill
   are merged, so overlapping or concurrent periods count once. Professional and total experience are
   reported separately.
+  - An accomplishment without dates of its own takes those of its job or its project. Only time in a job is
+    professional.
   - Because these years are a lower bound, a shortfall gives `unknown` plus a gap question, not a confirmed
     deficiency.
   - An answer to that question is counted the same way. With too few dated years it gives `partial`, never

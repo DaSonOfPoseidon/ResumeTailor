@@ -40,6 +40,19 @@ const work = (
   },
 });
 
+const project = (containerId: string, start: string | null, end: string | null): ApprovedFact => ({
+  factId: randomUUID(),
+  revisionId: randomUUID(),
+  containerId,
+  payload: {
+    kind: 'project',
+    schemaVersion: 1,
+    name: 'Sample Tool',
+    period: { start, end },
+    url: null,
+  },
+});
+
 describe('monthsOfExperience', () => {
   it('counts each month of overlapping jobs once, up to now', () => {
     const facts = [
@@ -80,6 +93,45 @@ describe('monthsOfExperience', () => {
     const found = monthsOfExperience(facts, 'Go', now);
     expect(found).toMatchObject({ professional: 6, total: 8 });
     expect(found.evidence).toHaveLength(2);
+  });
+
+  it('takes the dates of a project for its undated work, and never as time in a job', () => {
+    const facts = [
+      project('p', '2020-01', '2020-12'),
+      project('q', '2022-01', '2022-03'),
+      work('p', 'Go'),
+      // its own dates come first
+      work('q', 'Go', { start: '2022-01', end: '2022-01' }),
+    ];
+    const found = monthsOfExperience(facts, 'Go', now);
+    expect(found).toMatchObject({ professional: 0, total: 13 });
+    expect(found.evidence).toEqual([facts[2]!.revisionId, facts[3]!.revisionId]);
+  });
+
+  it.each([
+    // December 2020 to January 2022
+    ['2020', '2022', 14],
+    ['2026-11', 'present', 2],
+    // not started yet, or with an end that isn't stated
+    ['2027', 'present', 0],
+    ['2020-01', null, 0],
+    [null, null, 0],
+  ])('gives the work of a project from %s to %s %d months', (start, end, months) => {
+    const facts = [project('p', start, end), work('p', 'Go')];
+    expect(monthsOfExperience(facts, 'Go', now)).toMatchObject({ professional: 0, total: months });
+  });
+
+  it('gives a project’s dates to nothing outside it, and counts none for the project itself', () => {
+    const facts = [
+      project('p', '2020-01', '2020-12'),
+      job('a', null, null),
+      work('a', 'Go'),
+      work(null, 'Go'),
+      work('other', 'Go'),
+    ];
+    expect(monthsOfExperience(facts, 'Go', now)).toMatchObject({ total: 0, evidence: [] });
+    const named = new Set([facts[0]!.revisionId]);
+    expect(monthsBackedBy(facts, named, now)).toMatchObject({ total: 0, evidence: [] });
   });
 
   it('counts whole jobs when they are the evidence', () => {

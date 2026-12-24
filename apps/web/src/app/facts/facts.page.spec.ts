@@ -481,6 +481,34 @@ describe('FactsPage', () => {
     expect(list).toMatch(/Version 2, Approved\s+Now[^]*Version 1, Rejected\s+Before/);
   });
 
+  it('shows a project’s own fact first among its facts, with its link as text', async () => {
+    const url = 'https://code.example.org/sample/tool';
+    const project: FactRevisionResponse = {
+      ...revision('r2', '', 'pending'),
+      payload: {
+        kind: 'project',
+        schemaVersion: 1,
+        name: 'Sample Tool',
+        period: { start: '2022', end: 'present' },
+        url,
+      },
+    };
+    // the list comes in no order that would put it first
+    const { versions, root } = await render([
+      factOf('a', revision('r1', 'One', 'pending')),
+      { ...factOf('p', project), kind: 'project' },
+      factOf('b', revision('r3', 'Two', 'pending')),
+    ]);
+    expect(versions()).toEqual([
+      ['Waiting', 'Sample Tool'],
+      ['Waiting', 'One'],
+      ['Waiting', 'Two'],
+    ]);
+    expect(root.textContent).toContain(url);
+    expect(root.querySelector(`a[href="${url}"]`)).toBeNull();
+    expect(root.querySelector('[data-test="approve-all"]')!.textContent).toContain('Approve all 3');
+  });
+
   it('leads to the import when there is nothing yet', async () => {
     const { root } = await render([]);
     expect(root.querySelector('a.button')!.getAttribute('href')).toBe('/import');

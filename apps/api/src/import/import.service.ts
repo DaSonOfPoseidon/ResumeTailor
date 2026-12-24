@@ -44,6 +44,10 @@ const periodOf = ({ start, end }: { start: string; end: string }) => ({
   end: orNull(end),
 });
 
+// a project's dates that can't be read are not stated, and the user adds them
+const projectPeriod = (period: { start: string; end: string }): Period =>
+  Period.safeParse(periodOf(period)).data ?? { start: null, end: null };
+
 // a part that doesn't fit its field, an empty one included, is left for the user
 const partOf = (field: z.ZodType<string | null>, stated: string) =>
   field.safeParse(stated).data ?? null;
@@ -235,11 +239,23 @@ export class ImportService implements OnModuleInit {
         await add(id, accomplishmentFact(accomplishment));
       }
     }
-    for (const { name, accomplishments } of resume.projects) {
-      if (accomplishments.length === 0) {
+    for (const { name, period, accomplishments } of resume.projects) {
+      if (name === '' && accomplishments.length === 0) {
         continue;
       }
       const { id } = await this.facts.createContainer('project', name || 'Untitled project', tx);
+      // without a name there is nothing that heads it
+      if (name !== '') {
+        const dates = projectPeriod(period);
+        await add(id, {
+          kind: 'project',
+          schemaVersion: 1,
+          name,
+          period: dates,
+          // a link rarely survives as text, so the user adds one
+          url: null,
+        });
+      }
       for (const accomplishment of accomplishments) {
         await add(id, accomplishmentFact(accomplishment));
       }

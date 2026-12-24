@@ -121,6 +121,62 @@ describe('FactPayload', () => {
   });
 });
 
+describe('a project', () => {
+  const project = {
+    kind: 'project',
+    schemaVersion: 1,
+    name: 'Sample Tool',
+    period: { start: '2022', end: 'present' },
+    url: null,
+  };
+  const accepts = (change: object) => FactPayload.safeParse({ ...project, ...change }).success;
+
+  it('keeps its name, dates and link', () => {
+    const url = 'https://code.example.org/sample/tool?tab=readme#use';
+    expect(FactPayload.parse({ ...project, url })).toEqual({ ...project, url });
+    expect(accepts({ url: 'HTTP://example.org' })).toBe(true);
+    expect(accepts({ period: { start: null, end: null } })).toBe(true);
+  });
+
+  it('needs a name and says what its dates and link are', () => {
+    for (const change of [
+      { name: '' },
+      { name: null },
+      { name: 'x'.repeat(201) },
+      { period: null },
+      { period: { start: '2022', end: '2021' } },
+      { url: undefined },
+      { url: '' },
+    ]) {
+      expect(accepts(change), JSON.stringify(change)).toBe(false);
+    }
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    'JavaScript://example.org/%0Aalert(1)',
+    'data:text/html,hello',
+    'file:///etc/passwd',
+    'ftp://example.org/tool',
+    'example.org/tool',
+    '//example.org/tool',
+    // without the slashes, a browser reads it as a path of the page it is on
+    'https:example.org',
+    'https://',
+    'https://exa mple.org',
+    // a name or password in a link would be stored and shown
+    'https://robin:secret@example.org',
+    'https://robin@example.org',
+  ])('takes no link but a web address: %s', (url) => {
+    expect(accepts({ url })).toBe(false);
+  });
+
+  it('takes a link of at most 500 characters', () => {
+    const url = (length: number) => 'https://example.org/'.padEnd(length, 'x');
+    expect([accepts({ url: url(500) }), accepts({ url: url(501) })]).toEqual([true, false]);
+  });
+});
+
 describe('Metric', () => {
   const accepts = (metric: object) => Metric.safeParse(metric).success;
 

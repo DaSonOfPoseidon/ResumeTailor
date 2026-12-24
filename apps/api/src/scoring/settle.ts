@@ -16,8 +16,9 @@ const SHOWN_BY: Partial<Record<Requirement['kind'], FactKind>> = {
   degree: 'education',
   certification: 'certification',
 };
+// A project's own fact says what heads it, and shows nothing by itself: its accomplishments do.
 export const canShow = (requirement: Requirement['kind'], fact: FactKind) =>
-  (SHOWN_BY[requirement] ?? fact) === fact;
+  fact !== 'project' && (SHOWN_BY[requirement] ?? fact) === fact;
 
 // A fact shows nothing before it starts, and a certification nothing once it may have expired: of a year
 // alone, only January is sure.
