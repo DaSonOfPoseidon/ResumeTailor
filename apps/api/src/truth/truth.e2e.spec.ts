@@ -30,6 +30,8 @@ import { runTask } from '../llm/run-task.js';
 import { TruthService } from './truth.service.js';
 
 const XSRF = 'A'.repeat(43);
+// the line of most drafts here, which the checker takes as one claim
+const LINE = 'Wrote a sample tool';
 // a word of the posting that no line or fact holds
 const POSTING = 'We look for a Kubernetes wizard. POSTINGMARKER';
 
@@ -735,7 +737,7 @@ describe('approval', () => {
 });
 
 describe('clearing a flag', () => {
-  async function flagged(text = 'Wrote a sample tool') {
+  async function flagged(text = LINE) {
     const made = await withUnits(text);
     answer = said('unsupported');
     return { ...made, draft: await check(made.draft), id: made.ids[0]! };
@@ -746,7 +748,7 @@ describe('clearing a flag', () => {
     const metric = change('page load time', 'decrease', 20);
     const other = await approve(did('Made the tool', { metrics: [metric] }), containerId);
 
-    const cleared = await truth.clearFlag(draft.id, id, 1, 0, other.revisionId, metric.id);
+    const cleared = await truth.clearFlag(draft.id, id, 1, 0, LINE, other.revisionId, metric.id);
 
     expect(cleared.truth[id]!.claims![0]).toMatchObject({
       status: 'unsupported',
@@ -765,7 +767,7 @@ describe('clearing a flag', () => {
     expect(replaced.truth[id]!.claims![0]).toMatchObject({ flagged: true, clearedBy: null });
     await refused(replaced, id);
 
-    const again = await truth.clearFlag(draft.id, id, 1, 0, newer);
+    const again = await truth.clearFlag(draft.id, id, 1, 0, LINE, newer);
     expect(codes(again, id)).toEqual([]);
     await facts.retire(other.factId);
     expect(codes(await read(draft), id)).toEqual(['claim_flagged']);
@@ -773,7 +775,8 @@ describe('clearing a flag', () => {
   });
 
   it('runs the code checks again with the evidence', async () => {
-    const { draft, containerId, id } = await flagged('Wrote a sample tool in Kubernetes');
+    const line = 'Wrote a sample tool in Kubernetes';
+    const { draft, containerId, id } = await flagged(line);
     const without = await approve(did('Drew a chart'), containerId);
     const with_ = await approve(
       did('Wrote a sample tool', { skills: ['Kubernetes'] }),
@@ -781,10 +784,10 @@ describe('clearing a flag', () => {
     );
     expect(draft.checks[id]).toMatchObject([{ code: 'skill_unsupported' }]);
 
-    await expect(truth.clearFlag(draft.id, id, 1, 0, without.revisionId)).rejects.toThrow(
+    await expect(truth.clearFlag(draft.id, id, 1, 0, line, without.revisionId)).rejects.toThrow(
       UnprocessableEntityException,
     );
-    const cleared = await truth.clearFlag(draft.id, id, 1, 0, with_.revisionId);
+    const cleared = await truth.clearFlag(draft.id, id, 1, 0, line, with_.revisionId);
 
     expect(cleared.checks[id]).toEqual([]);
     expect(codes(cleared, id)).toEqual([]);
@@ -807,7 +810,7 @@ describe('clearing a flag', () => {
       null,
     );
     const clear = (revisionId: string, metricId?: string) =>
-      truth.clearFlag(draft.id, id, 1, 0, revisionId, metricId);
+      truth.clearFlag(draft.id, id, 1, 0, LINE, revisionId, metricId);
 
     for (const revisionId of [
       pending.revisionId,
@@ -820,14 +823,18 @@ describe('clearing a flag', () => {
     await expect(clear(done.revisionId, randomUUID())).rejects.toThrow(
       UnprocessableEntityException,
     );
-    await expect(truth.clearFlag(draft.id, id, 2, 0, done.revisionId)).rejects.toThrow(
+    await expect(truth.clearFlag(draft.id, id, 2, 0, LINE, done.revisionId)).rejects.toThrow(
       ConflictException,
     );
-    await expect(truth.clearFlag(draft.id, id, 1, 1, done.revisionId)).rejects.toThrow(
+    await expect(truth.clearFlag(draft.id, id, 1, 1, LINE, done.revisionId)).rejects.toThrow(
       NotFoundException,
     );
-    await expect(truth.clearFlag(draft.id, randomUUID(), 1, 0, done.revisionId)).rejects.toThrow(
-      NotFoundException,
+    await expect(
+      truth.clearFlag(draft.id, randomUUID(), 1, 0, LINE, done.revisionId),
+    ).rejects.toThrow(NotFoundException);
+    // the number of a claim that the user saw before another check of the same text
+    await expect(truth.clearFlag(draft.id, id, 1, 0, 'Wrote', done.revisionId)).rejects.toThrow(
+      /checked again/,
     );
     const [row] = await validations(draft);
     expect(row!.clearingEvidence).toBeNull();
@@ -840,7 +847,7 @@ describe('clearing a flag', () => {
   it('clears nothing of a unit that is not checked', async () => {
     const { draft, done, ids } = await withUnits('Wrote a sample tool');
 
-    await expect(truth.clearFlag(draft.id, ids[0]!, 1, 0, done.revisionId)).rejects.toThrow(
+    await expect(truth.clearFlag(draft.id, ids[0]!, 1, 0, LINE, done.revisionId)).rejects.toThrow(
       ConflictException,
     );
   });
@@ -863,6 +870,7 @@ describe('unresolved', () => {
       ids[1]!,
       1,
       0,
+      'Wrote a tool',
       units(checked)[1]!.supportingFactRevisionIds[0]!,
     );
     await truth.approveAll(draft.id, checked.revision);
@@ -948,6 +956,7 @@ describe('routes', () => {
     await post(`drafts/${draft.id}/units/${ids[1]}/clear-flag`, {
       expectedRevision: 1,
       claim: 0,
+      claimText: 'Wrote a tool',
       factRevisionId: done.revisionId,
     }).expect(200);
     await post(`drafts/${draft.id}/units/${ids[1]}/approve`, { expectedRevision: 1 }).expect(200);

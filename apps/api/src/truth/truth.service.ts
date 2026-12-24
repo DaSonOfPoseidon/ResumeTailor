@@ -143,12 +143,14 @@ export class TruthService implements OnModuleInit {
 
   // A flag that the user holds to be a mistake is cleared by pointing at the fact that backs the claim. The
   // code checks run again with that fact beside the cited ones, and have to pass. It counts only while the fact
-  // revision is in use.
+  // revision is in use. A claim is named by its number and its words: the text may have been checked again
+  // since the user saw it, and another claim may have that number now.
   clearFlag(
     draftId: string,
     unitId: string,
     revision: number,
     claim: number,
+    claimText: string,
     factRevisionId: string,
     metricId: string | null = null,
   ): Promise<DraftResponse> {
@@ -160,6 +162,9 @@ export class TruthService implements OnModuleInit {
       const flagged = found.claims[claim];
       if (!flagged) {
         throw new NotFoundException(`This text has no claim ${claim}`);
+      }
+      if (flagged.text !== claimText) {
+        throw new ConflictException('This text was checked again since you opened it');
       }
       if (!flagged.flagged) {
         throw new ConflictException('There is nothing to clear on this claim');

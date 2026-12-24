@@ -37,8 +37,19 @@ export class TruthController {
     @Param('unitId', ParseUUIDPipe) unitId: string,
     @Body() body: unknown,
   ): Promise<DraftResponse> {
-    const { expectedRevision, claim, factRevisionId, metricId } = parseBody(ClearFlagRequest, body);
-    return this.truth.clearFlag(id, unitId, expectedRevision, claim, factRevisionId, metricId);
+    const { expectedRevision, claim, claimText, factRevisionId, metricId } = parseBody(
+      ClearFlagRequest,
+      body,
+    );
+    return this.truth.clearFlag(
+      id,
+      unitId,
+      expectedRevision,
+      claim,
+      claimText,
+      factRevisionId,
+      metricId,
+    );
   }
 
   @Post('approve-all')

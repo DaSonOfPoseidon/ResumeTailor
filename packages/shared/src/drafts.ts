@@ -46,6 +46,8 @@ export type ApproveUnitRequest = z.infer<typeof ApproveUnitRequest>;
 export const ClearFlagRequest = z.object({
   ...expected,
   claim: z.int().nonnegative(),
+  // the words of that claim, as the user saw them
+  claimText: z.string(),
   factRevisionId: z.uuid(),
   metricId: z.uuid().nullable().default(null),
 });
