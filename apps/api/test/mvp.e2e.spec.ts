@@ -237,14 +237,6 @@ async function textOfPdf(versionId: string): Promise<string> {
     .replace(/\s+/g, ' ');
 }
 
-const count = async (table: string, applicationId: string) =>
-  (
-    await pg.pool.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM ${table} WHERE application_id = $1`,
-      [applicationId],
-    )
-  ).rows[0]!.n;
-
 const promptsFor = (task: string, locality = 'external') =>
   calls.filter((call) => call.task === task && call.locality === locality);
 
@@ -412,7 +404,10 @@ it('goes on after its worker is killed while tailoring, and asks before a failin
   release();
   await dead.close();
   expect(await written()).toEqual(rows);
-  expect(await count('document_draft', applicationId)).toBe(1);
+  const drafts = await pg.pool.query('SELECT id FROM document_draft WHERE application_id = $1', [
+    applicationId,
+  ]);
+  expect(drafts.rows).toHaveLength(1);
 
   const draft = await checked(applicationId);
   const made = await approveEach(draft);

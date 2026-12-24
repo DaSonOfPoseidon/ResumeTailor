@@ -4,7 +4,7 @@ import { renderTools, type RenderTools } from '../../src/render/typst.js';
 
 export const REPO = join(import.meta.dirname, '..', '..', '..', '..');
 export const FETCH_SCRIPT = join(REPO, 'ops', 'fetch-render-tools.sh');
-// gitignored: the script does nothing once everything is in it
+// gitignored: the script downloads nothing once everything is in it
 const CACHE = join(REPO, '.cache', 'render-tools');
 
 // Once, before any test file starts (global-setup.ts). The script makes a folder of its own in the cache even
