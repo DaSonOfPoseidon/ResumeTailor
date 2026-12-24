@@ -9,6 +9,7 @@ import { connectionTestTask } from './tasks/connection-test.js';
 import { fitAssessmentTask } from './tasks/fit-assessment.js';
 import { importResumeTask } from './tasks/import-resume.js';
 import { postingAnalysisTask } from './tasks/posting-analysis.js';
+import { truthCheckTask } from './tasks/truth-check.js';
 
 // Every task the app can run. Each one is recorded in prompt_version when the app starts.
 export const TASKS: readonly TaskDef<never>[] = [
@@ -16,6 +17,7 @@ export const TASKS: readonly TaskDef<never>[] = [
   importResumeTask,
   postingAnalysisTask,
   fitAssessmentTask,
+  truthCheckTask,
 ];
 
 // The single way for the rest of the app to call a model
