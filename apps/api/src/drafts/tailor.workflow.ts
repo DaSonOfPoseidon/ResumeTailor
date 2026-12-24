@@ -18,6 +18,7 @@ import { WorkflowService } from '../jobs/workflow.service.js';
 import { LlmService } from '../llm/llm.module.js';
 import { hasAnswer } from '../llm/run-task.js';
 import { tailorEntryTask } from '../llm/tasks/tailor-entry.js';
+import { startVerify } from '../truth/verify-run.js';
 import { DraftService } from './draft.service.js';
 import { type EntryReply, tailoredText, tailorEntries, tailorInput } from './tailor.js';
 
@@ -162,6 +163,10 @@ export class TailorService implements OnModuleInit {
         ),
       ),
     };
-    await this.drafts.tailor(tx, applicationId, (document) => tailoredText(document, checked));
+    const draftId = await this.drafts.tailor(tx, applicationId, (document) =>
+      tailoredText(document, checked),
+    );
+    // the new lines are checked as soon as they are there
+    await startVerify(tx, this.workflows, draftId);
   }
 }

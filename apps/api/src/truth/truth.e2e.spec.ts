@@ -247,6 +247,7 @@ const context = (draftId: string, parts: Partial<StepContext> = {}): StepContext
   subjectId: draftId,
   stepId: randomUUID(),
   stepIdx: 0,
+  part: null,
   signal: new AbortController().signal,
   previous: {},
   approvedExternalRevisionIds: [],

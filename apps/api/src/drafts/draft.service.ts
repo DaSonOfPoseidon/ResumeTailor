@@ -96,12 +96,12 @@ export class DraftService {
   // The draft of an application with the text that was written for it, by entry id. It is made if there is
   // none. In one that there is, the headings are written again, the text that is still as it was written is
   // replaced, and what the user wrote or changed stays, with the new text beside it as a suggestion. All of it
-  // is part of `tx`.
+  // is part of `tx`, which holds the draft locked from then on. Returns the draft's id.
   async tailor(
     tx: Tx,
     applicationId: string,
     write: (document: ResumeDocument) => ReadonlyMap<string, readonly NewUnit[]>,
-  ): Promise<void> {
+  ): Promise<string> {
     const made = await this.insert(tx, applicationId);
     const [draft] = await tx
       .select()
@@ -133,6 +133,7 @@ export class DraftService {
         .set({ document, revision: made ? 1 : next(draft!.revision), updatedAt: sql`now()` })
         .where(eq(documentDraft.id, draftId));
     }
+    return draftId;
   }
 
   // Adds new lines to an entry that holds only the user's own texts. A line of a fact that such a text

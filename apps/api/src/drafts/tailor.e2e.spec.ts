@@ -8,7 +8,7 @@ import type {
 } from '@resumetailor/shared';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { createLocalJWKSet } from 'jose';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -19,6 +19,7 @@ import { createDb } from '../db/client.js';
 import { profile } from '../db/schema/facts.js';
 import { taskModel } from '../db/schema/models.js';
 import { application, jobPosting, jobPostingRevision } from '../db/schema/postings.js';
+import { workflowRun } from '../db/schema/workflow.js';
 import { FactService } from '../facts/facts.service.js';
 import { LlmService } from '../llm/llm.module.js';
 import { runTask } from '../llm/run-task.js';
@@ -285,6 +286,34 @@ describe('tailoring', () => {
     for (const kept of ['pending', 'rejected', 'retired', 'Robin', 'robin@', 'example.org']) {
       expect(sent).not.toContain(kept);
     }
+  });
+
+  it('has a new draft checked, in one run at a time', async () => {
+    await record();
+    goodReplies();
+    const applicationId = await newApplication();
+
+    const draft = await tailored(applicationId);
+
+    const checks = () =>
+      pg.db
+        .select({ status: workflowRun.status })
+        .from(workflowRun)
+        .where(and(eq(workflowRun.kind, 'verify'), eq(workflowRun.subjectId, draft.id)));
+    // it has no model to ask here, which fails it
+    await vi.waitFor(async () => expect(await checks()).toEqual([{ status: 'failed' }]), {
+      timeout: 20_000,
+      interval: 100,
+    });
+
+    // one that is open reads the draft again, so no other one is started
+    await pg.db
+      .update(workflowRun)
+      .set({ status: 'awaiting_user' })
+      .where(eq(workflowRun.subjectId, draft.id));
+    await tailored(applicationId);
+
+    expect(await checks()).toEqual([{ status: 'awaiting_user' }]);
   });
 
   it('writes nothing unsupported, whatever the posting asks of the model', async () => {

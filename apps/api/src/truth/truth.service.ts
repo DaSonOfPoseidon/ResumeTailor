@@ -8,14 +8,14 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import type { ContactInfo, DraftResponse, TruthProblem } from '@resumetailor/shared';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
 import { documentDraft, unitValidation } from '../db/schema/documents.js';
 import { profile, skill } from '../db/schema/facts.js';
 import { aiCall } from '../db/schema/llm.js';
-import { workflowRun } from '../db/schema/workflow.js';
 import { DraftService } from '../drafts/draft.service.js';
+import { holding } from '../drafts/entries.js';
 import { FactService } from '../facts/facts.service.js';
 import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
@@ -24,8 +24,6 @@ import { AwaitingUserError, MalformedOutputError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
 import { createRedactor } from '../llm/redact.js';
 import { type CheckedClaims, truthCheckTask } from '../llm/tasks/truth-check.js';
-import { monthNow } from '../scoring/experience.js';
-import { isValid } from '../scoring/settle.js';
 import {
   asProblem,
   type AssessedUnit,
@@ -36,9 +34,8 @@ import {
   readAssessment,
 } from './assess.js';
 import { CODE_CHECKS_VERSION } from './code-checks.js';
+import { startVerify, VERIFY_WORKFLOW } from './verify-run.js';
 
-const WORKFLOW = 'verify';
-const OPEN = ['queued', 'running', 'awaiting_user'] as const;
 // what the step saves of itself: what it has asked, whether or not the answer was of use
 const Asked = z.object({ asked: z.array(z.string()) });
 // what it keeps while it waits for the user: what the previews of external models have shown
@@ -100,7 +97,7 @@ export class TruthService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.registry.register(WORKFLOW, [
+    this.registry.register(VERIFY_WORKFLOW, [
       {
         name: 'truth_check',
         handler: (ctx) => this.checkUnits(ctx),
@@ -110,23 +107,11 @@ export class TruthService implements OnModuleInit {
     ]);
   }
 
-  // Starts a run that checks every unit that is not checked. While one is open for the draft, that one is
-  // answered: it reads the draft again before each call, and hands what comes too late to another run.
+  // Starts a run that checks every unit that is not checked, or answers with the one that is open
   verify(draftId: string): Promise<{ runId: string }> {
-    return this.drafts.change(draftId, async (tx) => {
-      const [open] = await tx
-        .select({ id: workflowRun.id })
-        .from(workflowRun)
-        .where(
-          and(
-            eq(workflowRun.kind, WORKFLOW),
-            eq(workflowRun.subjectId, draftId),
-            inArray(workflowRun.status, [...OPEN]),
-          ),
-        )
-        .limit(1);
-      return { runId: open?.id ?? (await this.workflows.startRun(WORKFLOW, draftId, tx)) };
-    });
+    return this.drafts.change(draftId, async (tx) => ({
+      runId: await startVerify(tx, this.workflows, draftId),
+    }));
   }
 
   approve(draftId: string, unitId: string, revision: number): Promise<DraftResponse> {
@@ -187,11 +172,7 @@ export class TruthService implements OnModuleInit {
       if (!flagged.flagged) {
         throw new ConflictException('There is nothing to clear on this claim');
       }
-      const inUse = new Map(
-        facts
-          .filter(({ payload }) => isValid(payload, monthNow(now)))
-          .map((fact) => [fact.revisionId, fact.payload]),
-      );
+      const inUse = new Map(holding(facts, now).map((fact) => [fact.revisionId, fact.payload]));
       const payload = inUse.get(factRevisionId);
       if (!payload) {
         throw new UnprocessableEntityException(
@@ -382,58 +363,53 @@ export class TruthService implements OnModuleInit {
     claims: CheckedClaims['claims'],
     aiCallId: string,
   ): Promise<void> {
-    try {
-      await this.drafts.change(draftId, async (tx, draft) => {
-        const still = (await this.pending(tx, draft)).find((check) => check.key === key);
-        if (!still) {
-          return;
-        }
-        const { unit, entry, inputSha256 } = still;
-        const byRef = new Map(citedBy(unit).map((id, at) => [`F${at + 1}`, id]));
-        const [call] = await tx
-          .select({ revisionId: aiCall.modelConfigRevisionId })
-          .from(aiCall)
-          .where(eq(aiCall.id, aiCallId));
-        const checks = codeChecks(
-          unit,
-          entry,
-          await this.facts.approvedFacts(tx),
-          await tx.select().from(skill),
-          [],
-          new Date(),
-        );
-        const result = {
-          codeResults: checks,
-          verifierClaims: {
-            inputSha256,
-            claims: claims.map(({ text, status, facts, explanation }) => ({
-              text,
-              status,
-              factRevisionIds: [...new Set(facts.flatMap((ref) => byRef.get(ref) ?? []))],
-              unknownFact: facts.some((ref) => !byRef.has(ref)),
-              explanation,
-            })),
-          },
-          clearingEvidence: null,
-          validatorVersions: {
-            codeChecks: CODE_CHECKS_VERSION,
-            prompt: truthCheckTask.promptVersion,
-            modelConfigRevisionId: call!.revisionId,
-          },
-          approvedAt: null,
-        };
-        await tx
-          .insert(unitValidation)
-          .values({ draftId, unitId: unit.id, unitRevision: unit.revision, ...result })
-          .onConflictDoUpdate({
-            target: [unitValidation.draftId, unitValidation.unitId, unitValidation.unitRevision],
-            set: result,
-          });
-      });
-    } catch {
-      // a database error quotes its statement and the values in it, which are the resume's text
-      throw new Error('The result of a check could not be saved');
-    }
+    await this.drafts.change(draftId, async (tx, draft) => {
+      const still = (await this.pending(tx, draft)).find((check) => check.key === key);
+      if (!still) {
+        return;
+      }
+      const { unit, entry, inputSha256 } = still;
+      const byRef = new Map(citedBy(unit).map((id, at) => [`F${at + 1}`, id]));
+      const [call] = await tx
+        .select({ revisionId: aiCall.modelConfigRevisionId })
+        .from(aiCall)
+        .where(eq(aiCall.id, aiCallId));
+      const checks = codeChecks(
+        unit,
+        entry,
+        await this.facts.approvedFacts(tx),
+        await tx.select().from(skill),
+        [],
+        new Date(),
+      );
+      const result = {
+        codeResults: checks,
+        verifierClaims: {
+          inputSha256,
+          claims: claims.map(({ text, status, facts, explanation }) => ({
+            text,
+            status,
+            factRevisionIds: [...new Set(facts.flatMap((ref) => byRef.get(ref) ?? []))],
+            unknownFact: facts.some((ref) => !byRef.has(ref)),
+            explanation,
+          })),
+        },
+        clearingEvidence: null,
+        validatorVersions: {
+          codeChecks: CODE_CHECKS_VERSION,
+          prompt: truthCheckTask.promptVersion,
+          modelConfigRevisionId: call!.revisionId,
+        },
+        approvedAt: null,
+      };
+      await tx
+        .insert(unitValidation)
+        .values({ draftId, unitId: unit.id, unitRevision: unit.revision, ...result })
+        .onConflictDoUpdate({
+          target: [unitValidation.draftId, unitValidation.unitId, unitValidation.unitRevision],
+          set: result,
+        });
+    });
   }
 
   // A unit that was added or edited after the step last looked would be left out, though a start in between was
@@ -446,7 +422,7 @@ export class TruthService implements OnModuleInit {
       .for('update');
     const done = new Set(asked);
     if ((await this.pending(tx, draft!)).some(({ key }) => !done.has(key))) {
-      await this.workflows.startRun(WORKFLOW, draftId, tx);
+      await this.workflows.startRun(VERIFY_WORKFLOW, draftId, tx);
     }
   }
 }

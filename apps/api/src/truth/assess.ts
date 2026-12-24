@@ -18,10 +18,9 @@ import type { Tx } from '../db/client.js';
 import { unitValidation } from '../db/schema/documents.js';
 import { skill } from '../db/schema/facts.js';
 import { modelConfig, modelConfigRevision, taskModel } from '../db/schema/models.js';
+import { entriesIn, holding } from '../drafts/entries.js';
 import type { ApprovedFact, FactService } from '../facts/facts.service.js';
 import type { TruthCheckInput } from '../llm/tasks/truth-check.js';
-import { monthNow } from '../scoring/experience.js';
-import { isValid } from '../scoring/settle.js';
 import type { SkillEntry } from '../scoring/terms.js';
 import { checkEntry, checkPlacement, checkUnit } from './code-checks.js';
 
@@ -72,9 +71,6 @@ export function accountFor(line: string, claims: Claim[]): Claim[] | null {
 // the fact revisions that a unit cites, in the order that the checker's labels count them
 export const citedBy = (unit: Unit): string[] => [...new Set(unit.supportingFactRevisionIds)];
 
-const holding = (facts: ApprovedFact[], now: Date) =>
-  facts.filter(({ payload }) => isValid(payload, monthNow(now)));
-
 // What the checker is given of a unit: its text, the facts that it cites and the title of its job. Null when it
 // cites no fact, or one that is not in use: then only an edit helps, whatever the checker would say.
 function checkerInput(
@@ -121,8 +117,6 @@ function verification(
     claims: fresh ? accountFor(unit.text, stored.claims) : null,
   };
 }
-
-const entriesIn = ({ sections }: ResumeDocument) => sections.flatMap((section) => section.entries);
 
 export type PendingCheck = {
   entry: ResumeEntry;
