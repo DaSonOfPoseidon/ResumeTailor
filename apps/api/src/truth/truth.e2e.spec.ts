@@ -960,6 +960,13 @@ describe('routes', () => {
         .post(`/api/drafts/${id}/${path}`)
         .set('cf-access-jwt-assertion', token)
         .expect(403);
+      // all that the CSRF check asks for, and no identity
+      await request(srv)
+        .post(`/api/drafts/${id}/${path}`)
+        .set('Origin', APP_ORIGIN)
+        .set('Cookie', `XSRF-TOKEN=${XSRF}`)
+        .set('X-XSRF-TOKEN', XSRF)
+        .expect(403);
     }
   });
 
