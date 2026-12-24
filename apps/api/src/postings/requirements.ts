@@ -30,36 +30,68 @@ function yearsOf({ kind, minYears }: Pick<Requirement, 'kind'> & { minYears: num
       { kind: kind === 'years' ? ('skill' as const) : kind, minYears: null };
 }
 
-// Whether a quote offers the terms as a choice: each has a place of its own in it, and between the first and
-// the last there is nothing but them, commas, spaces and "or", at least once. Nothing cleverer: an "and", or
-// any other word, and each is asked for by itself.
-function offersChoice(quote: string, terms: readonly string[]): boolean {
-  const places: { from: number; to: number }[] = [];
-  // the longest first, so "Developer" doesn't take its place inside "Developer Tools"
+// Where the terms stand in a quote, in its order, each with the words up to the next one. A term has a place
+// of its own, the longest first, so "Developer" doesn't take its place inside "Developer Tools". One without
+// such a place is left out.
+function placeTerms(quote: string, terms: readonly string[]) {
+  const places: { term: string; from: number; to: number }[] = [];
   for (const term of [...terms].sort((a, b) => b.length - a.length)) {
     const free = (from: number) =>
       places.every((place) => from + term.length <= place.from || from >= place.to);
     const from = [...findWhole(quote, term)].find(free);
-    if (from === undefined) {
-      return false;
+    if (from !== undefined) {
+      places.push({ term, from, to: from + term.length });
     }
-    places.push({ from, to: from + term.length });
   }
   places.sort((a, b) => a.from - b.from);
-  const between = places
-    .slice(1)
-    .flatMap(({ from }, i) => quote.slice(places[i]!.to, from).split(/[\s,]+/))
-    .filter((word) => word !== '');
-  return between.length > 0 && between.every((word) => word === 'or');
+  return places.map(({ term, to }, i) => {
+    const after = places[i + 1];
+    return {
+      term,
+      next: after
+        ? quote
+            .slice(to, after.from)
+            .split(/[\s,]+/)
+            .filter((word) => word !== '')
+        : null,
+    };
+  });
+}
+
+// Whether a quote offers the terms as a choice: it has them all, and between the first and the last there is
+// nothing but them, commas, spaces and "or", at least once. Nothing cleverer: an "and", or any other word, and
+// each is asked for by itself.
+function offersChoice(quote: string, terms: readonly string[]): boolean {
+  const places = placeTerms(quote, terms);
+  const between = places.flatMap(({ next }) => next ?? []);
+  return (
+    places.length === terms.length && between.length > 0 && between.every((word) => word === 'or')
+  );
+}
+
+const JOINS = new Set(['and', 'or', 'and/or', '&']);
+
+// The terms that a quote lists: those with nothing but commas, spaces and such a word between them and the
+// next of them
+export function listedTerms(quote: string, terms: readonly string[]): Set<string> {
+  const places = placeTerms(quote, terms);
+  return new Set(
+    places.flatMap(({ term, next }, i) =>
+      next?.every((word) => JOINS.has(word)) ? [term, places[i + 1]!.term] : [],
+    ),
+  );
 }
 
 type Found = AnalyzedPosting['required'][number];
 
-// The groups of one list: what a quote offers as a choice is one of them, and every other item its own
-function groupsOf(found: readonly Found[], importance: Requirement['importance']) {
+// The groups of one list: what a quote of the posting offers as a choice is one of them, and every other item
+// its own
+function groupsOf(found: readonly Found[], importance: Requirement['importance'], posting: string) {
   const quoting = new Map<string, Found[]>();
   for (const item of found) {
-    for (const quote of new Set(item.sourceQuotes.map(comparable))) {
+    // an invented quote must not tie what the posting asks for separately
+    const quotes = item.sourceQuotes.map(comparable).filter((quote) => contains(posting, quote));
+    for (const quote of new Set(quotes)) {
       quoting.set(quote, [...(quoting.get(quote) ?? []), item]);
     }
   }
@@ -93,12 +125,19 @@ function groupsOf(found: readonly Found[], importance: Requirement['importance']
 }
 
 // The duties are asked for only to keep them out of the two lists
-const withIds = ({ title, company, required, preferred }: AnalyzedPosting): PostingAnalysis => ({
-  title: orNull(title),
-  company: orNull(company),
-  groups: [...groupsOf(required, 'required'), ...groupsOf(preferred, 'preferred')],
-  dropped: [],
-});
+function withIds(output: AnalyzedPosting, postingText: string): PostingAnalysis {
+  const { title, company, required, preferred } = output;
+  const posting = comparable(postingText);
+  return {
+    title: orNull(title),
+    company: orNull(company),
+    groups: [
+      ...groupsOf(required, 'required', posting),
+      ...groupsOf(preferred, 'preferred', posting),
+    ],
+    dropped: [],
+  };
+}
 
 // Drops the quotes that the posting doesn't have, and the requirements that are left without one. A choice
 // is different: without one of its sides, the others would be asked for more strictly than the posting does.
@@ -200,4 +239,5 @@ export const readAnalysis = (
   output: AnalyzedPosting,
   postingText: string,
   skills: readonly SkillEntry[],
-): PostingAnalysis => dedupeRequirements(checkQuotes(withIds(output), postingText), skills);
+): PostingAnalysis =>
+  dedupeRequirements(checkQuotes(withIds(output, postingText), postingText), skills);

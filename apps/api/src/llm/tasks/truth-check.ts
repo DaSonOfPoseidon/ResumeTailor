@@ -64,7 +64,7 @@ function factLine({ ref, payload }: TruthCheckInput['facts'][number]): string {
 // words mean is this model's part.
 export const truthCheckTask = defineTask<TruthCheckInput, typeof schema>({
   name: 'truth_check',
-  promptVersion: 1,
+  promptVersion: 2,
   schemaVersion: 1,
   schema,
   system: `You check one line of a resume against the facts that it rests on. Be strict: the applicant has to defend every word of it in an interview.

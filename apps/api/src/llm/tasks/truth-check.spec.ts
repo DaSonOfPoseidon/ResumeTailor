@@ -115,6 +115,11 @@ describe('truthCheckTask', () => {
 });
 
 describe('truthCheckTask and an education with one date', () => {
+  // the line sent for a fact changed, so a verdict cached for the old one must not come back
+  it('has a new version', () => {
+    expect(truthCheckTask.promptVersion).toBe(2);
+  });
+
   it.each(['start', 'end'])('calls it the graduation, also where it stands as the %s', (side) => {
     const school: FactPayload = {
       kind: 'education',

@@ -360,7 +360,7 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   a `source_quote`.
   - The model returns no groups. It gives a required and a preferred list of single requirements, and the
     duties apart from them, which are thrown away. Code makes one `any_of` group of the items of a list that
-    share a quote in which only commas, spaces and "or" stand between their terms. Every other item is a group
+    share a quote of the posting in which only commas, spaces and "or" stand between their terms. Every other item is a group
     of its own, so an alternative with more words, such as "BS in CS or 4 years' experience", comes out as two
     requirements.
   - Code checks that each `source_quote` really appears in the posting, which catches invented
@@ -383,7 +383,7 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   reported separately.
   - An accomplishment without dates of its own takes those of its job or its project. Only time in a job is
     professional.
-  - For a named tool (a term of a list that a quote holds, or a skill that is known), only the
+  - For a named tool (a skill that is known, or a term of one word that a quote lists with others), only the
     accomplishments that name it count, over their own periods or else their job's. For the rest, such as
     "software development", the work that the comparison cites counts too.
   - Because these years are a lower bound, a shortfall gives `unknown` plus a gap question, not a confirmed

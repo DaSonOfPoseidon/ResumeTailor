@@ -562,6 +562,9 @@ describe('years with a named tool', () => {
     ...part,
   });
   const list = (...terms: string[]) => terms.map((term) => asked(term, LIST));
+  // two terms that a quote offers, so that code takes them for tools
+  const either = (term: string) =>
+    ['Rust', term].map((name) => asked(name, `${term} or Rust`)).reverse();
   // the first item, for which the model cites every fact and says that it is met
   const first = (
     items: Requirement[],
@@ -627,10 +630,11 @@ describe('years with a named tool', () => {
   it.each([
     ['Python', 'Wrote the Python services'],
     ['Golang', 'Wrote it in Go.'],
-    ['C', 'Ported C, not more'],
+    ['C#', 'Wrote it in C#.'],
+    ['Python', 'Wrote (Python) and SQL tools'],
   ])('finds "%s" as a whole word of "%s"', (term, text) => {
     const named = work([], text);
-    expect(first(list(term, 'Rust'), [job, named])).toMatchObject({
+    expect(first(either(term), [job, named])).toMatchObject({
       status: 'met',
       evidence: [named.revisionId],
     });
@@ -638,15 +642,52 @@ describe('years with a named tool', () => {
 
   it.each([
     ['Python', 'Wrote Pythonic code'],
-    ['C', 'Wrote the C++ services'],
+    ['C#', 'Wrote the C services'],
     ['Java', 'Wrote the JavaScript client'],
     // the ordinary word, and not the language
     ['Go', 'Got the team ready to go'],
+    // a part of a joined word is not the name
+    ['Go', 'Planned the Go-to-market'],
+    ['Go', 'Kept the Ready-to-Go kit'],
+    ['UX', 'Sold to the R&UX group'],
+    // one letter is too little to tell from an initial or a grade
+    ['C', 'Ported it to C.'],
+    ['R', 'Led R&D for Robin R. Sample'],
   ])('does not find "%s" in "%s"', (term, text) => {
-    expect(first(list(term, 'Rust'), [job, work([], text)])).toMatchObject({
+    expect(first(either(term), [job, work([], text)])).toMatchObject({
       status: 'unknown',
       evidence: [],
     });
+  });
+
+  it('takes a skill of one letter from the list of the work only', () => {
+    const named = work(['C']);
+    expect(first(either('C'), [job, named])).toMatchObject({
+      status: 'met',
+      evidence: [named.revisionId],
+    });
+  });
+
+  it.each([
+    ['a tool it is used with', '3 years of software development experience with Java', 'Java'],
+    ['another field', 'software development or data engineering', 'data engineering'],
+    ['a choice of tools after it', 'software development in Java or Kotlin', 'Java'],
+  ])('counts cited work as before for what is no tool, beside %s', (_, quote, other) => {
+    const items = [asked('software development', quote), asked(other, quote)];
+    expect(first(items, [job, goWork])).toMatchObject({
+      status: 'met',
+      evidence: [job.revisionId, goWork.revisionId],
+    });
+  });
+
+  it.each([
+    'Java or Kotlin experience, 1+ years',
+    '1+ years of software work with Java and Kotlin',
+    '1+ years: C#, Java & Kotlin',
+    'at least a year of Kotlin and/or Java',
+  ])('counts nothing for a tool of the list in "%s" that no fact names', (quote) => {
+    const items = [asked('Java', quote), asked('Kotlin', quote)];
+    expect(first(items, [job, goWork])).toMatchObject({ status: 'unknown', evidence: [] });
   });
 
   it.each([

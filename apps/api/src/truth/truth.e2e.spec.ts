@@ -294,7 +294,7 @@ describe('the verify step', () => {
     });
     const [row] = await validations(checked);
     expect(row).toMatchObject({
-      validatorVersions: { codeChecks: 1, prompt: 1 },
+      validatorVersions: { codeChecks: 1, prompt: 2 },
       approvedAt: null,
     });
 

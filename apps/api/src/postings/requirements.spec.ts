@@ -224,6 +224,21 @@ describe('readAnalysis', () => {
     ]);
   });
 
+  it('makes no choice of a quote that the posting does not have', () => {
+    const analysis = read(
+      [
+        { ...found('Java', 'Must know Java'), sourceQuotes: ['Java or C#', 'Must know Java'] },
+        { ...found('C#', 'Must know C#'), sourceQuotes: ['Java or C#', 'Must know C#'] },
+      ],
+      [],
+      'Must know Java. Must know C#.',
+    );
+    expect(modes(analysis)).toEqual([
+      ['all_of', 'Java'],
+      ['all_of', 'C#'],
+    ]);
+  });
+
   it('takes the importance from the list, checks the quotes and merges', () => {
     const analysis = read(
       [found('JavaScript'), found('Cobol')],

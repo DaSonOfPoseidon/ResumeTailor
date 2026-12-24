@@ -6,7 +6,7 @@ import {
   type Requirement,
 } from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
-import { comparable } from '../postings/requirements.js';
+import { comparable, listedTerms } from '../postings/requirements.js';
 import { backingSkill, monthNow, monthOf, monthsBackedBy, namingWork } from './experience.js';
 import { type SkillEntry, termIndex } from './terms.js';
 
@@ -102,15 +102,18 @@ export function settleItems(
       .map(({ revisionId }) => revisionId);
   };
 
-  // the terms that each quote of the posting asks for as something to know
+  // the terms that each quote of the posting lists, of those that it asks for as something to know
   const quoted = new Map<string, Set<string>>();
   for (const { kind, term, sourceQuotes } of analysis.groups.flatMap(({ items }) => items)) {
     if (['years', 'skill', 'other'].includes(kind)) {
       for (const quote of sourceQuotes.map(comparable)) {
-        quoted.set(quote, (quoted.get(quote) ?? new Set()).add(canonical(term)));
+        quoted.set(quote, (quoted.get(quote) ?? new Set()).add(comparable(term)));
       }
     }
   }
+  const listed = new Map(
+    [...quoted].map(([quote, terms]) => [quote, listedTerms(quote, [...terms])]),
+  );
   const known = new Set(
     [
       ...skills.map((entry) => entry.canonical),
@@ -123,11 +126,17 @@ export function settleItems(
       ),
     ].map(canonical),
   );
-  // Years of a named tool, one of a list or a skill that is known, are those of the work that names it. For
-  // the rest, such as "software development", any work that the model cites counts.
-  const namesTool = ({ term, sourceQuotes }: Requirement) =>
-    known.has(canonical(term)) ||
-    sourceQuotes.some((quote) => (quoted.get(comparable(quote))?.size ?? 0) > 1);
+  // Years of a named tool are those of the work that names it: a skill that is known, or a term of one word
+  // that the posting lists with others. For the rest, such as "software development", any work that the model
+  // cites counts.
+  const namesTool = ({ term, sourceQuotes }: Requirement) => {
+    const written = comparable(term);
+    return (
+      known.has(canonical(term)) ||
+      (!written.includes(' ') &&
+        sourceQuotes.some((quote) => listed.get(comparable(quote))?.has(written)))
+    );
+  };
 
   // Years are counted from dated work, and nobody's word replaces that
   const countYears = (

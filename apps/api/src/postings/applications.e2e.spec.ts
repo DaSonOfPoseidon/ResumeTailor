@@ -471,27 +471,20 @@ describe('applications', () => {
     expect(questionOn(now, 'SQL').answer).toEqual({ answer: 'not_met', factId: null });
   });
 
-  it('neither asks about nor counts a side of a choice that the posting has no quote for', async () => {
+  it('makes no choice of a quote that the posting does not have', async () => {
     reading = only(
       item('Java', 'We need Java', { sourceQuotes: ['Java or Kotlin', 'We need Java'] }),
       item('Kotlin', 'Java or Kotlin'),
     );
     await approved(null, claim('Kotlin'));
-    fit = [{ requirement: 'R2', status: 'met', evidence: ['F1'], reason: 'Knows Kotlin' }];
     const found = await analyzed('We need Java.');
 
-    expect(statuses(found)).toEqual({ Java: 'unknown', Kotlin: 'unknown' });
-    expect(found.analysis!.dropped).toEqual([{ term: 'Kotlin', quotes: ['Java or Kotlin'] }]);
+    expect(statuses(found)).toEqual({ Java: 'unknown' });
+    expect(found.analysis!.groups.map(({ mode }) => mode)).toEqual(['all_of']);
+    expect(found.analysis!.dropped.map(({ term }) => term)).toEqual(['Kotlin']);
     expect(found.questions.map(({ question }) => question)).toEqual([
       'The posting asks for this: Java. Does it apply to you?',
     ]);
-
-    // a "no" to the only side that the posting names leaves the choice open
-    await send(`gap-questions/${found.questions[0]!.id}/answer`, { answer: 'not_met' }).expect(204);
-    const now = await detail(found.id);
-    expect(statuses(now)).toEqual({ Java: 'not_met_confirmed', Kotlin: 'unknown' });
-    expect(now.questions).toHaveLength(1);
-    expect(now.score).toMatchObject({ fit: null, unknownCount: 1 });
   });
 
   // an application whose reading found no requirement, because no quote was in the posting
