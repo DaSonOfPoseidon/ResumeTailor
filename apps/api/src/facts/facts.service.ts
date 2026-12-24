@@ -9,6 +9,7 @@ import {
 import {
   type ContainerKind,
   type ContainerResponse,
+  type CreateContainerRequest,
   type Decision,
   type FactKind,
   type FactPayload,
@@ -69,6 +70,18 @@ export class FactService {
   ): Promise<ContainerResponse> {
     const [row] = await db.insert(container).values({ kind, name }).returning();
     return { id: row!.id, kind: row!.kind, name: row!.name };
+  }
+
+  // Makes a container and its first fact together: a refused fact leaves no empty container behind
+  async createFactInNew(
+    { kind, name }: CreateContainerRequest,
+    payload: FactPayload,
+    source: FactSource,
+  ): Promise<{ factId: string; revisionId: string }> {
+    return this.db.transaction(async (tx) => {
+      const { id } = await this.createContainer(kind, name, tx);
+      return this.createFact(id, payload, source, tx);
+    });
   }
 
   // The new fact is pending

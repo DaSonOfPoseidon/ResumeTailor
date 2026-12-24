@@ -227,6 +227,10 @@ new class.
 - **Half of a pair.** A copied fragment ended inside a bracket, so "Hosted meetups (for 40 users)" was worded
   "Hosted meetups (for 40 users", and a list of pairs missed `„` and `（`. When a piece is cut from a line, name the
   marks that may stay, and test them by Unicode property. Found by the gate on the import of results (`apps/api/src/import/stated-result.ts`).
+- **A record that can be made and never completed.** A job made for an achievement, or whose job fact was retired, had
+  no title or dates, and nothing could give it them: every new job fact made a new job. Where a form or an import can
+  leave a container or record without a part, check that something adds the part to that same record. Found by the gate
+  on adding facts by hand (`apps/web/src/app/facts/add-fact.ts`).
 - **A family of words listed one by one.** A list of number words held "tenfold" but not "fivefold", "tripled" but not
   "quintupled", and "hundred+" passed as one unknown word. Where words are formed by a rule, match the rule, and split
   at every mark, not only at those seen so far. Found by the gate on the code checks
