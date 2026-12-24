@@ -6,7 +6,7 @@ import { DownloadButton } from '../versions/download-button';
 import { DraftStore, entriesOf } from './draft-store';
 
 type Places = { title: string; items: { target: string; label: string }[] };
-// why no version was made, of the draft as it then read
+// why no version was made, of the page as it then stood
 type Refusal = { message: string; places: Places[]; of: string };
 
 // what the API sends with a refusal, beside its message: the ids of what it is about
@@ -107,9 +107,12 @@ export class Finalize {
   protected readonly busy = signal(false);
   protected readonly made = signal<FinalizeResponse | null>(null);
   private readonly refusal = signal<Refusal | null>(null);
-  // all that the draft says: an approval or a check changes it without a new revision
-  private readonly reads = computed(() => JSON.stringify(this.store.draft()));
-  // of a draft that has changed since, it says nothing
+  // all that the draft says, as an approval or a check changes it without a new revision, and how many texts
+  // wait to be saved, which can end without a change of the draft
+  private readonly reads = computed(() =>
+    JSON.stringify([this.store.draft(), this.store.typed().size]),
+  );
+  // of a page that has changed since, it says nothing
   protected readonly shown = computed(() => {
     const refusal = this.refusal();
     return refusal?.of === this.reads() ? refusal : null;

@@ -1518,6 +1518,20 @@ describe('EditorPage: finalize', () => {
     expect(refusal()).toBe('This resume has no text yet.');
   });
 
+  it('forgets a refusal once the unsaved text that it names is gone', async () => {
+    const { type, click, tick, refusal, none } = await opened();
+    await type('u1', '');
+    await click('finalize');
+    expect(refusal()).toBe('Save or discard your unsaved text first.');
+
+    // typed back, so nothing is sent and the draft reads as before
+    await type('u1', 'Built the billing store in Go');
+    await tick(800);
+
+    none('PATCH', 'drafts/d1/units/u1');
+    expect(refusal()).toBe('');
+  });
+
   it('forgets a refusal once the resume has changed', async () => {
     const { refused, refusal, root, tick, answer } = await opened();
     await refused({ message: 'This resume has no text yet.' });
