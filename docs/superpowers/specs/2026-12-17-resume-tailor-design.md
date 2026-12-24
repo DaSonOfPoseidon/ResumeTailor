@@ -470,8 +470,8 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
   - The Typst template reads it as JSON.
   - The DOCX renderer (the `docx` npm package, to be checked on Context7 when building) builds from the
     same model.
-- **Fonts** are metric-compatible pairs, for example Carlito ↔ Calibri or Liberation ↔ Arial. This brings
-  DOCX pagination in Word _close_ to ours, but doesn't guarantee it.
+- **Fonts:** the PDF is set in EB Garamond, which the image holds. The DOCX has to use it too, or a font with
+  its metrics, for its pagination in Word to come _close_ to ours. Even then nothing guarantees it.
 - **Live preview:** Typst renders the PDF pages as SVG through a small in-process render pool, debounced as
   you edit, with a 10s timeout. A page-length target (1 or 2 pages) is set per document, and the page count
   plus an overflow marker update live.
