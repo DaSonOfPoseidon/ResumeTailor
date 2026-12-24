@@ -192,9 +192,8 @@ export function settleItems(
     if (counted) {
       return counted;
     }
-    const holds = (said?.status === 'met' || said?.status === 'partial') && evidence.length > 0;
-    // a model overlooks a skill that stands in its own list, so what is named is met without it
-    const named = !holds && item.kind === 'skill' ? naming(item.term) : [];
+    // a model overlooks or doubts a skill that stands in its own list, so what is named is met whatever it says
+    const named = item.kind === 'skill' ? naming(item.term) : [];
     if (named.length > 0) {
       return {
         itemId: item.id,
@@ -204,6 +203,7 @@ export function settleItems(
         by: 'code',
       };
     }
+    const holds = (said?.status === 'met' || said?.status === 'partial') && evidence.length > 0;
     return {
       itemId: item.id,
       status: holds ? said.status : 'unknown',

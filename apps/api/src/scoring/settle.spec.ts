@@ -473,13 +473,26 @@ describe('a skill that the facts name', () => {
     expect(unsaid(term, [claim(skill)])).toMatchObject({ status: 'unknown', evidence: [] });
   });
 
-  it('never lowers or replaces what the model showed', () => {
+  it.each(['met', 'partial'])('meets a named skill that the model calls "%s" too', (status) => {
     const named = claim('Go');
-    expect(unsaid('Go', [goWork, named], says('partial', [goWork.revisionId]))).toMatchObject({
-      status: 'partial',
-      evidence: [goWork.revisionId],
-      by: 'model',
+    expect(unsaid('Go', [goWork, named], says(status, [goWork.revisionId]))).toMatchObject({
+      status: 'met',
+      evidence: [goWork.revisionId, named.revisionId],
+      reason: 'Your facts name this skill.',
+      by: 'code',
     });
+  });
+
+  it('keeps what the model showed of a skill that no fact names', () => {
+    const shown = says('partial', [goWork.revisionId]);
+    expect(unsaid('Rust', [goWork], shown)).toMatchObject({ status: 'partial', by: 'model' });
+  });
+
+  it('puts the answer of the user before the name of the skill', () => {
+    const named = claim('Go');
+    const answer = { itemId: ITEM, answer: 'partial' as const, factId: named.factId };
+    const [item] = settleItems(posting(null, 'Go'), says('met', []), [answer], [named], [], now);
+    expect(item).toMatchObject({ status: 'partial', by: 'user' });
   });
 
   it('counts for a skill only', () => {

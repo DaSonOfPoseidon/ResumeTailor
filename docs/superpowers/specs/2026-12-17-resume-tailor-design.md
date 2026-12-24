@@ -378,6 +378,8 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     importance wins, and all source quotes are kept. A cut term matches only one with the same source quotes.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
+  - A `skill` item that an approved claim or accomplishment names is `met` by code, whatever the model said. The
+    user's own answer comes first.
   - A model doesn't know today's date, so an education with dates is shown to it, here and to the truth check,
     without its period: as a completed degree, or as one that is not finished yet, with the date it is expected.
     An education that names no degree is shown as a study, not as a degree. The truth check is told what a
