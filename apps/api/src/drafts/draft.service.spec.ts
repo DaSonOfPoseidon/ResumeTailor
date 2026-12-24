@@ -71,11 +71,16 @@ const job = (
   location: null,
   period: { start, end },
 });
-const project = (name: string, start: string, end: string): FactPayload => ({
+const project = (
+  name: string,
+  start: string,
+  end: string,
+  url: string | null = null,
+): FactPayload => ({
   kind: 'project',
   schemaVersion: 1,
   name,
-  url: null,
+  url,
   period: { start, end },
 });
 const school: FactPayload = {
@@ -849,6 +854,46 @@ describe('refreshHeadings', () => {
     await expect(refresh(draft)).rejects.toThrow(ConflictException);
     expect((await read(draft)).document.header).toEqual(contact);
     await expect(drafts.refreshHeadings(randomUUID(), 1)).rejects.toThrow(NotFoundException);
+  });
+});
+
+describe('the link of a project', () => {
+  const route = (url: string | null) => project('Route Planner', '2024', 'present', url);
+  const linked = async () => {
+    await approve(job('Engineer', 'Example Works', '2020', 'present'), await container('job'));
+    return approve(route('https://example.org/routes'), await container('project'));
+  };
+  const urlOf = (draft: DraftResponse) => section(draft, 'Projects').entries[0]!.url;
+
+  it('is copied to a new draft, and written again with the headings', async () => {
+    const made = await linked();
+    let draft = await drafts.create(await newApplication());
+
+    expect(urlOf(draft)).toBe('https://example.org/routes');
+    expect(section(draft, 'Work experience').entries[0]).not.toHaveProperty('url');
+    expect(draft.headingChecks).toEqual({});
+
+    for (const url of ['https://example.org/planner', null]) {
+      await revise(made.factId, route(url));
+      expect(Object.keys((await read(draft)).headingChecks)).toEqual([made.factId]);
+      draft = await drafts.refreshHeadings(draft.id, draft.revision);
+      expect(urlOf(draft)).toBe(url);
+      expect(draft.headingChecks).toEqual({});
+    }
+  });
+
+  it('is written by tailoring, in a new draft and in one that there is', async () => {
+    const made = await linked();
+    const applicationId = await newApplication();
+    const tailor = () =>
+      pg.db.transaction((tx) => drafts.tailor(tx, applicationId, () => new Map()));
+
+    await tailor();
+    expect(urlOf(await drafts.get(applicationId))).toBe('https://example.org/routes');
+
+    await revise(made.factId, route('https://example.org/planner'));
+    await tailor();
+    expect(urlOf(await drafts.get(applicationId))).toBe('https://example.org/planner');
   });
 });
 

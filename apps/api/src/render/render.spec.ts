@@ -51,10 +51,57 @@ it('renders a whole resume on one page whose text reads back', async () => {
   expect(text).toContain('Dec. 2026');
   expect(text).toContain('TypeScript; C#; Python; SQL; Bash');
   expect(text).toContain(
-    'robin.sample@example.org | +1 202 555 0147 | Springfield, USA | https://example.org/robin',
+    'robin.sample@example.org | +1 202 555 0147 | Springfield, USA | example.org/robin',
   );
   // one employer is named once, over its four titles
   expect(text.match(/Northwind Fiber Cooperative/g)).toHaveLength(1);
+});
+
+// the addresses that can be clicked in the PDF
+const linksOf = (pdf: Buffer) =>
+  onFile(pdf, 'pdfinfo', '-url')
+    .trim()
+    .split('\n')
+    .slice(1)
+    .map((line) => line.trim().split(/\s+/)[2]);
+
+// the pages as pixels
+const pixelsOf = (pdf: Buffer) => {
+  const file = join(root, 'pixels.pdf');
+  writeFileSync(file, pdf);
+  return execFileSync('pdftoppm', ['-r', '60', file]);
+};
+
+it('links project names and the contact line, and looks as it would without', async () => {
+  const project = (title: string, url: string | null) =>
+    entry({ title, url, dates: { start: '2024', end: '2024' }, units: [unit(`Built ${title}`)] });
+  const projects = [
+    project('Trail Map', 'https://example.org/a map?q="1"&(x)#top'),
+    project('Trail Map', 'https://example.org/#panic("x")'),
+    project('Recipe Indexer', null),
+  ];
+  const skills = entry({
+    title: 'Greenhouse Controller',
+    url: 'https://example.org/greenhouse',
+    units: [unit('MQTT', 'skill_item')],
+  });
+  const doc = resume([section('Projects', ...projects, skills)]);
+  const unlinked = resume([], { sections: structuredClone(doc.sections) });
+  unlinked.sections[0]!.entries.forEach((one) => (one.url = null));
+
+  const { bytes, report } = await render(doc);
+
+  expect(report).toEqual(CLEAN);
+  expect(linksOf(bytes)).toEqual([
+    'mailto:robin.sample@example.org',
+    'https://example.org/robin',
+    'https://example.org/a%20map?q=%221%22&(x)#top',
+    'https://example.org/#panic(%22x%22)',
+    'https://example.org/greenhouse',
+  ]);
+  const plain = (await service.renderPdf(unlinked)).bytes;
+  expect(linksOf(plain)).toEqual(linksOf(bytes).slice(0, 2));
+  expect(pixelsOf(bytes).equals(pixelsOf(plain))).toBe(true);
 });
 
 it('uses its own fonts and no other', async () => {

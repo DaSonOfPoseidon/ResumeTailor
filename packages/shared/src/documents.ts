@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ConfirmedContact, Period } from './facts.js';
+import { ConfirmedContact, isWebLink, Period } from './facts.js';
 import { line, list } from './text.js';
 
 // A summary or a skills item can rest on many facts
@@ -31,7 +31,7 @@ export const Unit = z.object({
 });
 export type Unit = z.infer<typeof Unit>;
 
-// The title, organisation and dates are copied from the facts by code, never written by a model
+// The title, organisation, dates and link are copied from the facts by code, never written by a model
 export const ResumeEntry = z.object({
   id: z.uuid(),
   containerId: z.uuid().nullable(),
@@ -39,6 +39,8 @@ export const ResumeEntry = z.object({
   title: line(402).nullable(),
   org: line(200).nullable(),
   dates: Period.nullable(),
+  // a project's web address; absent in documents made before entries had one
+  url: line(500).refine(isWebLink, { message: 'must be a web address' }).nullable().optional(),
   units: list(Unit, MAX_ENTRY_UNITS),
 });
 export type ResumeEntry = z.infer<typeof ResumeEntry>;

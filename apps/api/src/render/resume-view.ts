@@ -1,27 +1,30 @@
-import type {
-  Period,
-  ResumeDocument,
-  ResumeEntry,
-  ResumeSection,
-  Unit,
+import {
+  isWebLink,
+  type Period,
+  type ResumeDocument,
+  type ResumeEntry,
+  type ResumeSection,
+  type Unit,
 } from '@resumetailor/shared';
 
 // What the template shows, as plain strings: it decides nothing, and nothing in it is read as markup
 
 type Text = { id: string; text: string };
+// a text that can be clicked where it has somewhere to lead
+type Linked = { text: string; link: string | null };
 // a line over an entry's units, with a part on its left and one on its right
 export type Line = { type: 'head' | 'sub'; left: string | null; right: string | null };
 export type Block =
   // the bold line over an entry, and the italic line under it. `further` is set on the line of a title that
-  // follows another under the same organisation.
-  | ({ further: boolean } & Line)
+  // follows another under the same organisation, and `link` leads where the left part does.
+  | ({ further: boolean; link: string | null } & Line)
   | { type: 'text'; id: string; text: string }
   | { type: 'list'; items: Text[] }
-  | { type: 'skills'; label: string | null; items: Text[] };
+  | { type: 'skills'; label: string | null; link: string | null; items: Text[] };
 
 export type ResumeView = {
   name: string;
-  contacts: string[];
+  contacts: Linked[];
   sections: { id: string; heading: string; blocks: Block[] }[];
 };
 
@@ -54,11 +57,37 @@ export function formatDates(period: Period | null): string | null {
   return written.length === 0 ? null : [...new Set(written)].join(' – ');
 }
 
-export const contactsOf = ({ header }: ResumeDocument): string[] => [
-  ...header.emails,
-  ...header.phones,
-  ...header.addressLines,
-  ...header.urls,
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
+
+// The address as a PDF can hold it, if it is one of the web
+const webLink = (url: string | null | undefined): string | null =>
+  url && isWebLink(url) ? new URL(url).href : null;
+
+const unlinked = (text: string): Linked => ({ text, link: null });
+
+function email(text: string): Linked {
+  const address = text.replace(INVISIBLE, '');
+  return /^[^\s@]+@[^\s@]+$/.test(address)
+    ? { text, link: `mailto:${address.split('@').map(encodeURIComponent).join('@')}` }
+    : unlinked(text);
+}
+
+// A web address with its scheme is a link, and is shown without the "https://" and a slash at its end. One
+// with a space holds more than an address, and is left as it is.
+function website(text: string): Linked {
+  const address = text.replace(INVISIBLE, '');
+  const link = /\s/.test(address) ? null : webLink(address);
+  return link === null
+    ? unlinked(text)
+    : { text: address.replace(/^https:\/\//i, '').replace(/\/$/, ''), link };
+}
+
+// The contact line as it is shown
+export const contactsOf = ({ header }: ResumeDocument): Linked[] => [
+  ...header.emails.map(email),
+  ...header.phones.map(unlinked),
+  ...header.addressLines.map(unlinked),
+  ...header.urls.map(website),
 ];
 
 // A group of skills is one line, led by the entry's title. With dates it is shown as any other entry.
@@ -96,7 +125,7 @@ const graphemes = new Intl.Segmenter();
 // mark of direction would turn the text around), and with zero-width spaces where a very long word may be broken
 function printed(text: string, longest = LONG_WORD): string {
   return text
-    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .replace(INVISIBLE, '')
     .split(' ')
     .map((word) => {
       if (word.length <= longest) {
@@ -127,7 +156,7 @@ function unitBlocks(units: Unit[]): Block[] {
     } else if (last?.type === 'skills') {
       last.items.push(shown(unit));
     } else {
-      blocks.push({ type: 'skills', label: null, items: [shown(unit)] });
+      blocks.push({ type: 'skills', label: null, link: null, items: [shown(unit)] });
     }
   }
   return blocks;
@@ -151,10 +180,12 @@ export function linesOf(entry: ResumeEntry, previous?: ResumeEntry, next?: Resum
 }
 
 function entryBlocks(entry: ResumeEntry, previous?: ResumeEntry, next?: ResumeEntry): Block[] {
+  // of the entry's title, which is a project's name
+  const link = webLink(entry.url);
   if (isSkillLine(entry)) {
     const label = [entry.org, entry.title].filter((part) => part !== null).join(', ');
     const items = entry.units.map(shown);
-    return [{ type: 'skills', label: label === '' ? null : printed(label), items }];
+    return [{ type: 'skills', label: label === '' ? null : printed(label), link, items }];
   }
   const further = sharesOrg(previous, entry);
   const lines: Block[] = linesOf(entry, previous, next).map(({ type, left, right }) => ({
@@ -162,6 +193,7 @@ function entryBlocks(entry: ResumeEntry, previous?: ResumeEntry, next?: ResumeEn
     left: optional(left),
     right: optional(right),
     further,
+    link: left === entry.title ? link : null,
   }));
   return [...lines, ...unitBlocks(entry.units)];
 }
@@ -169,7 +201,10 @@ function entryBlocks(entry: ResumeEntry, previous?: ResumeEntry, next?: ResumeEn
 export function resumeView(doc: ResumeDocument): ResumeView {
   return {
     name: printed(doc.header.name),
-    contacts: contactsOf(doc).map((contact) => printed(contact, LONG_CONTACT)),
+    contacts: contactsOf(doc).map(({ text, link }) => ({
+      text: printed(text, LONG_CONTACT),
+      link,
+    })),
     sections: shownSections(doc).map(({ id, heading, entries }) => ({
       id,
       heading: printed(heading.toUpperCase()),

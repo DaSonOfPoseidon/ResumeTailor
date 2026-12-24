@@ -14,9 +14,12 @@
 // (no space before a label, or it would be shown)
 #let mark(section, unit) = [#metadata((section: section, unit: unit))<rt>]
 
+// a link looks as the text would without it
+#let linked(url, body) = if url == none { body } else { link(url, body) }
+
 #block(below: 0.6em, text(size: 20pt, weight: "bold", data.name))
 #if data.contacts.len() > 0 {
-  block(data.contacts.map(contact => [#contact]).join([ | ]))
+  block(data.contacts.map(contact => linked(contact.link, [#contact.text])).join([ | ]))
 }
 #line(length: 100%, stroke: 0.8pt)
 
@@ -31,13 +34,13 @@
   if part.type == "head" {
     block(above: 0.8em, sticky: true, {
       set text(weight: "bold")
-      row(section, part.left, part.right)
+      row(section, linked(part.link, part.left), part.right)
     })
   } else if part.type == "sub" {
     // a title that follows another under the same organisation gets 3pt more over it
     block(above: if part.further { 0.5em + 3pt } else { 0.5em }, sticky: true, {
       set text(style: "italic")
-      row(section, part.left, part.right)
+      row(section, linked(part.link, part.left), part.right)
     })
   } else if part.type == "text" {
     block[#part.text#mark(section, part.id)]
@@ -45,7 +48,7 @@
     list(..part.items.map(item => [#item.text#mark(section, item.id)]))
   } else if part.type == "skills" {
     block({
-      if part.label != none [#strong(part.label + ":") ]
+      if part.label != none [#strong(linked(part.link, part.label + ":")) ]
       part.items.map(item => [#item.text#mark(section, item.id)]).join([; ])
     })
   }
