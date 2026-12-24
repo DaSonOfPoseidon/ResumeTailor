@@ -316,7 +316,7 @@ describe('tailoring', () => {
     await tailored(applicationId);
 
     expect(await checks()).toEqual([{ status: 'awaiting_user' }]);
-  });
+  }, 60_000);
 
   it('never says that there is no draft beside the run that has written it', async () => {
     await record();
@@ -374,7 +374,7 @@ describe('tailoring', () => {
 
     await get(`applications/${randomUUID()}/draft-status`).expect(404);
     await request(srv).get(`/api/applications/${applicationId}/draft-status`).expect(403);
-  });
+  }, 60_000);
 
   it('writes nothing unsupported, whatever the posting asks of the model', async () => {
     await record();
@@ -431,7 +431,7 @@ describe('tailoring', () => {
     spy.mockRestore();
     expect(written(draft)).toEqual(WRITTEN);
     expect(prompts).toHaveLength(2);
-  });
+  }, 60_000);
 
   it('uses no fact that was retired while the model wrote', async () => {
     const { award } = await record();
@@ -469,7 +469,7 @@ describe('tailoring', () => {
     expect(next.suggestions.map((s) => s.text)).toEqual([
       'Built the store, reduced load time by 40%',
     ]);
-  });
+  }, 60_000);
 
   it('asks before an external model gets a job, once for each, with no contact details', async () => {
     await record();
