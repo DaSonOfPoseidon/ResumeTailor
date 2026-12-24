@@ -11,13 +11,11 @@
   z-index: 1;
   background: var(--sheet);
 
+  // holds its line, so that the cards don't move under the pointer with every action
   p {
+    min-height: 2em;
     margin: 0;
     padding-block: var(--space-1);
-  }
-
-  p:empty {
-    padding: 0;
   }
 }
 
