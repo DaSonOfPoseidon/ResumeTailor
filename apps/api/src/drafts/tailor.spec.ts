@@ -331,7 +331,12 @@ describe('the lines made of a reply', () => {
   });
 
   it('adds no full stop after one of an abbreviation or after a question mark', () => {
-    for (const text of ['Wrote tools for the U.S.', 'Asked why pages were slow?']) {
+    const ended = [
+      'Wrote tools for the U.S.',
+      'Asked why pages were slow?',
+      'Wrote tools and more…',
+    ];
+    for (const text of ended) {
       expect(texts(lines([{ facts: ['F1'], text }]))).toEqual([text]);
     }
   });

@@ -101,6 +101,11 @@ export class ModelNote {
     () => this.settings() !== null && this.lines().every(({ text }) => text !== null),
   );
 
+  // whether the note says where the data of one task goes
+  says(task: ModelTask): boolean {
+    return this.lines().some((line) => line.task === task && line.text !== null);
+  }
+
   constructor() {
     void this.load();
   }

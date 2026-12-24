@@ -1,4 +1,13 @@
-import { Component, computed, inject, input, OnInit, viewChild } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  OnInit,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, type CanDeactivateFn, RouterLink } from '@angular/router';
 import type { FactResponse, ResumeEntry, ResumeSection, UnitKind } from '@resumetailor/shared';
@@ -68,7 +77,12 @@ function headingPeriod(period: ResumeEntry['dates']): string {
               Approve all without problems
             </button>
             @if (store.unchecked() && !store.checking()) {
-              <button type="button" data-test="check" (click)="store.check()">
+              <button
+                type="button"
+                data-test="check"
+                [disabled]="locked() || !models.says('truth_check')"
+                (click)="store.check()"
+              >
                 Check the lines
               </button>
             }
@@ -273,6 +287,15 @@ export class EditorView implements OnInit {
   private readonly api = inject(DraftsApi);
 
   readonly applicationId = input.required<string>();
+
+  private readonly note = viewChild(ModelNote);
+
+  constructor() {
+    effect(() => {
+      const named = this.note()?.says('truth_check') ?? false;
+      untracked(() => this.store.allowChecks(named));
+    });
+  }
 
   protected readonly period = headingPeriod;
   protected readonly locked = computed(() => this.store.writing());

@@ -296,3 +296,7 @@ new class.
 - **Stuck under something else that sticks.** Two sticky elements had their own `top`, and the status bar covered the
   head of the preview once the page was scrolled. jsdom lays nothing out: scroll the built page in a browser and compare
   the boxes. Found by the gate on the draft editor (`apps/web/src/app/drafts/editor.page.scss`).
+- **An older read written over newer state.** A page asked for a draft's runs, waited behind a queued save for the draft
+  itself, and then wrote the old runs over the check that had started meanwhile. Around every await that precedes a write
+  of state, ask what else can set it, and write only what is still the newest. Found by the gate on the draft editor
+  (`apps/web/src/app/drafts/draft-store.ts`).

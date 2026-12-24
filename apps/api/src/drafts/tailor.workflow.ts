@@ -54,6 +54,8 @@ export class TailorService implements OnModuleInit {
   }
 
   async status(applicationId: string): Promise<DraftStatusResponse> {
+    // the run before the draft: a run that is read as succeeded has committed its draft by then
+    const tailor = await this.newestRun(WORKFLOW, applicationId);
     const [row] = await this.db
       .select({ draftId: documentDraft.id })
       .from(application)
@@ -64,7 +66,7 @@ export class TailorService implements OnModuleInit {
     }
     return {
       draftId: row.draftId,
-      tailor: await this.newestRun(WORKFLOW, applicationId),
+      tailor,
       verify: row.draftId ? await this.newestRun(VERIFY_WORKFLOW, row.draftId) : null,
     };
   }

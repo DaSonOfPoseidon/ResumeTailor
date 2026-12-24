@@ -48,6 +48,14 @@ export const unitsOf = ({ document }: DraftResponse) =>
   entriesOf(document).flatMap((entry) => entry.units);
 const statusOf = (error: unknown) => (error instanceof HttpErrorResponse ? error.status : 0);
 
+// As the API has it, a fact whose period starts after this month holds nothing yet: no entry, no line and no
+// claim can rest on it. A year alone starts in January.
+function started({ current }: FactResponse): boolean {
+  const payload = current!.payload;
+  const start = 'period' in payload ? payload.period?.start : null;
+  return !start || start <= new Date().toISOString().slice(0, 7);
+}
+
 // The draft on the page. Every read and change of it goes through one queue, so each is sent with the revision
 // that the last one answered with, and no older answer replaces a newer one.
 @Injectable()
@@ -80,12 +88,14 @@ export class DraftStore {
       return codes.includes('not_checked') && !codes.includes('evidence_invalid');
     }),
   );
-  // the facts that are in use, by the revision that a line cites
+  // the facts that are in use now, by the revision that a line cites
   readonly inUse = computed(
     () =>
       new Map(
         (this.facts()?.facts ?? []).flatMap((fact): [string, FactResponse][] =>
-          fact.status === 'active' && fact.current ? [[fact.current.id, fact]] : [],
+          fact.status === 'active' && fact.current && started(fact)
+            ? [[fact.current.id, fact]]
+            : [],
         ),
       ),
   );
@@ -94,6 +104,10 @@ export class DraftStore {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   // a text was saved since a check was last asked for
   private edited = false;
+  // whether the page has said which model reads the lines that are checked
+  private named = false;
+  // counts the loads, so that what an earlier one brings changes nothing
+  private loads = 0;
   // the changes that are on their way, so that a second click sends none of them again
   private readonly sending = new Set<string>();
 
@@ -111,21 +125,36 @@ export class DraftStore {
   }
 
   async load(): Promise<void> {
+    const turn = ++this.loads;
+    const before = { tailor: this.tailorRun(), verify: this.verifyRun() };
     try {
       const [status, facts] = await Promise.all([
         this.api.status(this.applicationId),
         this.factsApi.list(),
       ]);
+      if (turn !== this.loads) {
+        return;
+      }
       this.facts.set(facts);
       if (status.draftId) {
         await this.queue(() => this.readDraft());
       }
-      this.tailorRun.set(status.tailor);
-      this.verifyRun.set(status.verify);
+      if (turn !== this.loads) {
+        return;
+      }
+      // a run that was started while the draft was read is newer than the status
+      if (this.tailorRun() === before.tailor) {
+        this.tailorRun.set(status.tailor);
+      }
+      if (this.verifyRun() === before.verify) {
+        this.verifyRun.set(status.verify);
+      }
       this.loaded.set(true);
       this.loadError.set(null);
     } catch (error) {
-      this.loadError.set(errorText(error));
+      if (turn === this.loads) {
+        this.loadError.set(errorText(error));
+      }
     }
   }
 
@@ -238,7 +267,8 @@ export class DraftStore {
         this.focus(typeof focus === 'string' ? focus : focus(this.draft()!));
       }
     } catch (error) {
-      if (statusOf(error) === 409) {
+      // changed or removed somewhere else
+      if ([404, 409].includes(statusOf(error))) {
         await this.queue(() => this.readDraft()).catch(() => undefined);
       }
       this.error.set(errorText(error));
@@ -253,6 +283,12 @@ export class DraftStore {
       this.edited = true;
       this.settled();
     }
+  }
+
+  // A check that starts by itself waits for the page to name the model that reads the lines
+  allowChecks(named: boolean): void {
+    this.named = named;
+    this.settled();
   }
 
   async check(): Promise<void> {
@@ -296,7 +332,7 @@ export class DraftStore {
     const waiting = [...this.typed().values()].some(
       ({ state }) => state === 'waiting' || state === 'saving',
     );
-    if (this.edited && !waiting && !this.checking()) {
+    if (this.edited && this.named && !waiting && !this.checking()) {
       this.edited = false;
       if (this.unchecked()) {
         void this.check();

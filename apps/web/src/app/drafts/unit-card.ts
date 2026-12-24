@@ -18,7 +18,7 @@ import {
 } from '@resumetailor/shared';
 import { factText, metricText } from '../facts/fact-text';
 import { ConfirmButton } from '../shared/confirm-button';
-import { CHANGED, DraftStore, oneLine } from './draft-store';
+import { CHANGED, DraftStore, entriesOf, oneLine } from './draft-store';
 import { DraftsApi } from './drafts-api';
 
 const REASONS: Record<Claim['status'], string> = {
@@ -194,7 +194,7 @@ const accomplishmentOf = (fact: FactResponse) => {
             type="button"
             data-test="more"
             [attr.aria-expanded]="open()"
-            [attr.aria-label]="'Move or remove ' + unit().text"
+            [attr.aria-label]="'More: move or remove ' + unit().text"
             (click)="open.set(!open())"
           >
             More
@@ -205,7 +205,7 @@ const accomplishmentOf = (fact: FactResponse) => {
             type="button"
             data-test="up"
             [disabled]="locked() || position() === 0"
-            (click)="move(position() - 1)"
+            (click)="move(-1)"
           >
             Move up
           </button>
@@ -213,7 +213,7 @@ const accomplishmentOf = (fact: FactResponse) => {
             type="button"
             data-test="down"
             [disabled]="locked() || position() === entry().units.length - 1"
-            (click)="move(position() + 1)"
+            (click)="move(1)"
           >
             Move down
           </button>
@@ -504,12 +504,21 @@ export class UnitCard {
     );
   }
 
-  protected move(position: number): void {
+  // by one from where the line stands when this is sent, which a change before it may have shifted
+  protected move(by: -1 | 1): void {
     const { id } = this.unit();
     void this.store.act(
       `move:${id}`,
       'Line moved.',
-      (draft) => this.api.moveUnit(draft.id, id, draft.revision, position),
+      async (draft) => {
+        const units = entriesOf(draft.document).find((entry) =>
+          entry.units.some((one) => one.id === id),
+        )?.units;
+        const to = (units?.findIndex((one) => one.id === id) ?? 0) + by;
+        return units && to >= 0 && to < units.length
+          ? this.api.moveUnit(draft.id, id, draft.revision, to)
+          : CHANGED;
+      },
       `unit-${id}`,
     );
   }

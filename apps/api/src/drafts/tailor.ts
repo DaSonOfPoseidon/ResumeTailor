@@ -232,7 +232,7 @@ function filled(text: string, cited: readonly number[], labels: TailorSource['la
 
 // A worded line ends as the user's own line does, which is how a copied line ends
 function endedAs(line: string, own: string): string {
-  return FULL_STOP.test(own.trimEnd()) && !/[.!?]$/.test(line)
+  return FULL_STOP.test(own.trimEnd()) && !/[.!?…]$/.test(line)
     ? `${line.replace(/[,;:]$/, '')}.`
     : line;
 }

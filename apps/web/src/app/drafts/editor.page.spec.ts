@@ -28,7 +28,8 @@ const STATUS: DraftStatusResponse = {
   verify: null,
 };
 
-async function open(data = draft(), record = facts(), status = STATUS) {
+// the models of the tasks: by default both are set, and on the network
+async function open(data = draft(), record = facts(), status = STATUS, named = true) {
   vi.useFakeTimers();
   let blobs = 0;
   URL.createObjectURL = vi.fn(() => `blob:${++blobs}`);
@@ -61,12 +62,12 @@ async function open(data = draft(), record = facts(), status = STATUS) {
     return request.request.body as Record<string, unknown>;
   };
   // the names of the models that tailoring and checking would use
-  const answerModels = async () => {
+  const answerModels = async (tasks = ['tailor_entry', 'truth_check']) => {
     for (const request of http.match((r) => r.url.startsWith('/api/settings/'))) {
       const name = request.request.url.split('/').at(-1);
       request.flush(
         name === 'tasks'
-          ? ['tailor_entry', 'truth_check'].map((taskName) => ({
+          ? tasks.map((taskName) => ({
               taskName,
               modelConfigId: 'm1',
               fallbackModelConfigIds: [],
@@ -87,7 +88,9 @@ async function open(data = draft(), record = facts(), status = STATUS) {
   if (status.draftId) {
     await answer('GET', 'applications/a1/draft', data);
   }
-  await answerModels();
+  if (named) {
+    await answerModels();
+  }
 
   const all = <T extends Element = HTMLElement>(selector: string, within: Element = root) =>
     Array.from(within.querySelectorAll<T>(selector));
@@ -215,6 +218,10 @@ describe('EditorPage', () => {
     expect(card('s1').classList).toContain('compact');
     expect(card('s1').querySelector('textarea')).toBeNull();
     expect(card('s1').getAttribute('aria-label')).toBe('Skill Go');
+    // what is read out begins with what is written on the button
+    expect(card('s1').querySelector('[data-test="more"]')!.getAttribute('aria-label')).toMatch(
+      /^More/,
+    );
     expect(text('.name', card('s1'))).toBe('Go');
     expect(text('[data-test="badge"]', card('s1'))).toBe('Ready');
     expect(text('.name', card('s2'))).toBe(MARKUP);
@@ -235,7 +242,7 @@ describe('EditorPage', () => {
 
     expect(hidden()).toEqual([]);
     expect(more().getAttribute('aria-expanded')).toBe('false');
-    expect(more().getAttribute('aria-label')).toBe('Move or remove Go');
+    expect(more().getAttribute('aria-label')).toBe('More: move or remove Go');
     await click('more', card('s1'));
     expect(hidden()).toHaveLength(3);
     expect(more().getAttribute('aria-expanded')).toBe('true');
@@ -683,6 +690,121 @@ describe('EditorPage', () => {
     const { root } = await open(data);
 
     expect(root.querySelector('[data-test="check"]')).toBeNull();
+  });
+
+  it('sends no line to be checked before it has said which model reads it', async () => {
+    const data = draft();
+    data.truth['u2'] = unchecked();
+    const { root, answerModels, none, type, tick, answer } = await open(
+      data,
+      facts(),
+      STATUS,
+      false,
+    );
+    const button = () => root.querySelector<HTMLButtonElement>('[data-test="check"]')!;
+    expect(button().disabled).toBe(true);
+    // nor by itself after an edit
+    await type('u1', 'Built the store');
+    await tick(800);
+    await answer('PATCH', 'drafts/d1/units/u1', saved('u1', 'Built the store'));
+    none('POST', 'drafts/d1/verify');
+
+    await answerModels();
+
+    await answer('POST', 'drafts/d1/verify', { runId: 'v1' });
+    expect(button()).toBeNull();
+  });
+
+  it('checks the lines though no model is set to write them', async () => {
+    const data = draft();
+    data.truth['u2'] = unchecked();
+    const { root, answerModels } = await open(data, facts(), STATUS, false);
+
+    await answerModels(['truth_check']);
+
+    expect(root.querySelector<HTMLButtonElement>('[data-test="check"]')!.disabled).toBe(false);
+  });
+
+  it('follows a check that started while the draft was read again', async () => {
+    const { tick, type, sent, answer, card, text } = await open(draft(), facts(), {
+      ...STATUS,
+      verify: { id: 'v1', status: 'running' },
+    });
+    await answer('GET', 'runs/v1', { id: 'v1', status: 'running', steps: [], awaiting: null });
+    await type('u1', 'Built the store');
+    await tick(800);
+    const save = sent('PATCH', 'drafts/d1/units/u1');
+    await tick(700);
+    await answer('GET', 'runs/v1', { id: 'v1', status: 'succeeded', steps: [], awaiting: null });
+    await answer('GET', 'applications/a1/draft-status', {
+      ...STATUS,
+      verify: { id: 'v1', status: 'succeeded' },
+    });
+    await answer('GET', 'facts', facts());
+
+    // the save ends first, and the check that follows it is named before the draft is read
+    save.flush(saved('u1', 'Built the store'));
+    await tick();
+    await answer('POST', 'drafts/d1/verify', { runId: 'v2' });
+    await answer('GET', 'applications/a1/draft', saved('u1', 'Built the store'));
+
+    await answer('GET', 'runs/v2', { id: 'v2', status: 'running', steps: [], awaiting: null });
+    expect(text('[data-test="badge"]', card('u1'))).toBe('Checking');
+  });
+
+  it('offers nothing of a fact that starts after this month', async () => {
+    const later = employment('e1');
+    Object.assign(later.current!.payload, { period: { start: '2999-01', end: 'present' } });
+    const coming = fact('coming', {
+      kind: 'accomplishment',
+      schemaVersion: 1,
+      text: 'Will lead the team',
+      use: 'free',
+      action: null,
+      object: null,
+      method: null,
+      context: null,
+      skills: [],
+      period: { start: '2999', end: null },
+      metrics: [],
+    });
+    const data = draft({
+      headingChecks: {
+        e1: [{ code: 'name_mismatch', severity: 'error', quote: null, message: 'It differs.' }],
+      },
+    });
+    data.document.removedEntries = ['e1'];
+    const { root, all } = await open(data, facts([later, coming]));
+
+    expect(root.querySelector('[data-test="refresh-headings"]')).toBeNull();
+    expect(all('[data-test="take-back"]')).toEqual([]);
+    expect(all('[data-test="unused"]').map((e) => e.textContent)).not.toContainEqual(
+      expect.stringContaining('Will lead the team'),
+    );
+  });
+
+  it('moves a line by one from where it stands when the request is sent', async () => {
+    const { answer, card, click, confirm, tick, sent } = await open();
+
+    await confirm('remove', card('u1'));
+    const removal = sent('POST', 'drafts/d1/units/u1/remove');
+    await click('up', card('u3'));
+    removal.flush(draft({ revision: 6 }, units().slice(1)));
+    await tick();
+
+    const body = await answer('POST', 'drafts/d1/units/u3/move', draft());
+    expect(body).toEqual({ expectedRevision: 6, position: 0 });
+  });
+
+  it('reads the draft again when what was clicked is gone', async () => {
+    const { answer, card, click, text } = await open();
+
+    await click('approve', card('u2'));
+    await answer('POST', 'drafts/d1/units/u2/approve', { message: 'No text u2' }, 404);
+    await answer('GET', 'applications/a1/draft', draft({ revision: 6 }, units().slice(0, 1)));
+
+    expect(card('u2')).toBeNull();
+    expect(text('[data-test="action-error"]')).toContain('No text u2');
   });
 
   it('shows why a check failed, with a way to the task settings', async () => {
