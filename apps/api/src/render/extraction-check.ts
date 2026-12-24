@@ -55,18 +55,15 @@ function endOf({ letters, gaps }: Folded, needle: string, from: number): number 
 
 type Part = { text: string; style: FontStyle };
 type Result = 'found' | 'missing' | 'outOfOrder';
-type Span = [start: number, end: number];
 
-// The first place of `needle` at or after `from` that no other part of the document has taken
-function freeSpan(pdf: Folded, needle: string, from: number, taken: Span[]): Span | null {
-  for (let end = endOf(pdf, needle, from); end >= 0;) {
-    const start = end - needle.length;
-    if (taken.every(([first, last]) => end <= first || start >= last)) {
-      return [start, end];
-    }
-    end = endOf(pdf, needle, start + 1);
+// Where the first place of `needle` ends that is at or after `from` and has no letter of another part in it;
+// -1 if nowhere. `taken` marks the letters that show a part.
+function freeEnd(pdf: Folded, needle: string, from: number, taken: Uint8Array): number {
+  let end = endOf(pdf, needle, from);
+  while (end >= 0 && taken.subarray(end - needle.length, end).includes(1)) {
+    end = endOf(pdf, needle, end - needle.length + 1);
   }
-  return null;
+  return end;
 }
 
 // Looks for the document in the text of its PDF, line by line in the order in which it is shown
@@ -77,8 +74,8 @@ export function compareText(
 ): ExtractionReport {
   const pdf = fold(text);
   let cursor = 0;
-  // the places of the parts found so far: what shows one part shows no other
-  const taken: Span[] = [];
+  // what shows one part shows no other
+  const taken = new Uint8Array(pdf.letters.length);
   // The parts of one line may be read in any order, but each needs a place of its own
   const find = (parts: Part[]): Result => {
     let result: Result = 'found';
@@ -88,14 +85,14 @@ export function compareText(
     for (const { text, style, needle } of needles.sort(
       (a, b) => b.needle.length - a.needle.length,
     )) {
-      const span = freeSpan(pdf, needle, cursor, taken);
-      if (!drawable(text, style) || (span === null && freeSpan(pdf, needle, 0, taken) === null)) {
+      const end = freeEnd(pdf, needle, cursor, taken);
+      if (!drawable(text, style) || (end < 0 && freeEnd(pdf, needle, 0, taken) < 0)) {
         result = 'missing';
-      } else if (span === null) {
+      } else if (end < 0) {
         result = result === 'missing' ? result : 'outOfOrder';
       } else {
-        taken.push(span);
-        next = Math.max(next, span[1]);
+        taken.fill(1, end - needle.length, end);
+        next = Math.max(next, end);
       }
     }
     cursor = next;
