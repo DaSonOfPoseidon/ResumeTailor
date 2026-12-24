@@ -14,6 +14,7 @@ const existingImmutable = [
   'fact_revision_decision',
   'job_posting_revision',
   'scoring_version',
+  'template_version',
 ] as const;
 const NEW_REVISION = `INSERT INTO fact_revision (fact_id, number, payload, source)
     SELECT id, (SELECT coalesce(max(number), 0) + 1 FROM fact_revision), '{}', '{}' FROM fact LIMIT 1`;
@@ -35,6 +36,8 @@ const INSERT_ROW: Record<(typeof existingImmutable)[number], string> = {
     FROM job_posting LIMIT 1`,
   scoring_version: `INSERT INTO scoring_version (number, weights)
     VALUES ((SELECT coalesce(max(number), 0) + 1 FROM scoring_version), '{}')`,
+  template_version: `INSERT INTO template_version (name, number, source, sha256, renderer_version)
+    VALUES ('t', (SELECT coalesce(max(number), 0) + 1 FROM template_version), 'x', 'y', 'z')`,
 };
 
 beforeAll(async () => {

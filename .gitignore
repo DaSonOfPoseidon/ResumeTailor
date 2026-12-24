@@ -6,3 +6,4 @@ providers.env
 coverage
 .angular
 .superpowers
+.cache

@@ -7,6 +7,7 @@ import { ENV, loadEnv, type Env } from '../../src/config/env.js';
 import { configureApp } from '../../src/configure-app.js';
 import { JobsRuntime } from '../../src/jobs/jobs.module.js';
 import { PromptVersionSync } from '../../src/llm/llm.module.js';
+import { TemplateSync } from '../../src/render/template-sync.js';
 import { ACCESS_JWKS } from '../../src/security/access.guard.js';
 
 export const TEAM_DOMAIN = 'team.cloudflareaccess.com';
@@ -90,6 +91,7 @@ export async function createTestApp(
     // no lifecycle hooks: nothing connects to Postgres
     builder = builder.overrideProvider(JobsRuntime).useValue({});
     builder = builder.overrideProvider(PromptVersionSync).useValue({});
+    builder = builder.overrideProvider(TemplateSync).useValue({});
   }
   if (options.configure) {
     builder = options.configure(builder);
