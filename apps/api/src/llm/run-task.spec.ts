@@ -15,7 +15,12 @@ import { testEnv } from '../../test/support/app.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { currentPeriod, estimateTokens, preflight } from './budget.js';
 import { putCached } from './cache.js';
-import { MalformedOutputError, ModelBusyError, PermanentTaskError } from './errors.js';
+import {
+  classifyError,
+  MalformedOutputError,
+  ModelBusyError,
+  PermanentTaskError,
+} from './errors.js';
 import {
   finishAiCall,
   markOrphanedCalls,
@@ -741,13 +746,14 @@ describe('the output schema', () => {
 });
 
 describe('an ollama model', () => {
-  it('gets its limits and settings where Ollama reads them', async () => {
-    const bodies: Record<string, unknown>[] = [];
+  // Answers as Ollama's /api/chat does, and keeps what it was sent
+  async function fakeOllama() {
+    const requests: { path: string; body: Record<string, unknown> }[] = [];
     const server = createServer((req, res) => {
       let body = '';
       req.on('data', (chunk) => (body += chunk));
       req.on('end', () => {
-        bodies.push(JSON.parse(body) as Record<string, unknown>);
+        requests.push({ path: req.url!, body: JSON.parse(body) as Record<string, unknown> });
         res.setHeader('content-type', 'application/json');
         res.end(
           JSON.stringify({
@@ -763,11 +769,16 @@ describe('an ollama model', () => {
       });
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    return { requests, baseUrl: `http://127.0.0.1:${port}/api`, close: () => server.close() };
+  }
+
+  it('gets its limits and settings where Ollama reads them', async () => {
+    const ollama = await fakeOllama();
     try {
-      const { port } = server.address() as AddressInfo;
       const task = uniqueTask();
       await seedModel(db, task.name, {
-        provider: { kind: 'ollama', baseUrl: `http://127.0.0.1:${port}` },
+        provider: { kind: 'ollama', baseUrl: ollama.baseUrl },
         revision: {
           contextTokens: 32_000,
           maxOutputTokens: 1_234,
@@ -778,7 +789,8 @@ describe('an ollama model', () => {
       const result = await runTask({ db, env }, task, { echo: 'hi' });
 
       expect(result.output).toEqual({ ok: true, echo: 'hi' });
-      expect(bodies[0]?.options).toEqual({
+      expect(ollama.requests[0]?.path).toBe('/api/chat');
+      expect(ollama.requests[0]?.body.options).toEqual({
         num_ctx: 32_000,
         num_predict: 1_234,
         temperature: 0.2,
@@ -786,8 +798,66 @@ describe('an ollama model', () => {
         seed: 7,
       });
     } finally {
-      server.close();
+      ollama.close();
     }
+  });
+
+  // Ollama's own default is 4,096 tokens, and it drops what is beyond without an error. Thinking would
+  // spend the output tokens before the answer.
+  it('gets a long prompt whole, with room for it in the context and thinking off', async () => {
+    const ollama = await fakeOllama();
+    try {
+      const task = uniqueTask();
+      await seedModel(db, task.name, {
+        provider: { kind: 'ollama', baseUrl: ollama.baseUrl },
+        revision: { contextTokens: 16_384, maxOutputTokens: 7_000 },
+      });
+      const long = 'word '.repeat(4_000);
+
+      await runTask({ db, env }, task, { echo: long });
+
+      const { messages, options, think } = ollama.requests[0]!.body as {
+        messages: { content: string }[];
+        options: { num_ctx: number; num_predict: number };
+        think: unknown;
+      };
+      const sent = messages.map((message) => message.content).join('\n');
+      expect(sent).toContain(long);
+      expect(estimateTokens(sent)).toBeGreaterThan(4_096);
+      expect(options.num_ctx).toBeGreaterThanOrEqual(estimateTokens(sent) + options.num_predict);
+      expect(think).toBe(false);
+    } finally {
+      ollama.close();
+    }
+  });
+
+  it('whose service is not up yet fails as an outage, for the job to try again', async () => {
+    const task = uniqueTask();
+    await seedModel(db, task.name, {
+      provider: { kind: 'ollama', baseUrl: 'http://ollama:11434/api' },
+    });
+    // what Docker's DNS answers while the service has no container
+    const unknown = Object.assign(new Error('getaddrinfo ENOTFOUND ollama'), {
+      code: 'ENOTFOUND',
+    });
+    const before = await db.select().from(aiCall);
+
+    const error = await runTask(
+      {
+        db,
+        env,
+        resolveHost: async () => {
+          throw unknown;
+        },
+      },
+      task,
+      { echo: 'hi' },
+    ).catch((e: unknown) => e);
+
+    expect(error).toBe(unknown);
+    expect(classifyError(error)).toBe('transient');
+    // nothing was sent, so nothing was logged or reserved
+    expect(await db.select().from(aiCall)).toHaveLength(before.length);
   });
 });
 
