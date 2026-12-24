@@ -1,5 +1,5 @@
 import type { Period } from '@resumetailor/shared';
-import { findWhole, tidy } from '../common/words.js';
+import { contains, tidy } from '../common/words.js';
 import type { ApprovedFact } from '../facts/facts.service.js';
 import { type SkillEntry, termIndex } from './terms.js';
 
@@ -105,21 +105,9 @@ export function backingSkill(
   );
 }
 
-// Whether a text has the name as a word of its own, and not as a part of a joined one: "Go-to-market", "R&D"
-function namedIn(text: string, name: string): boolean {
-  for (const at of findWhole(text, name)) {
-    const before = text.slice(Math.max(0, at - 3), at);
-    const after = text.slice(at + name.length, at + name.length + 3);
-    if (!/[\p{L}\p{N}][-&]$/u.test(before) && !/^[-&][\p{L}\p{N}]/u.test(after)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-// The revisions of accomplishments that name the skill, in their list or as a word of their text. In the text
-// it is spelled as the posting or the skill list spell it ("ready to go" is not Go), and has more than one
-// letter: a "C" or an "R" there may be an initial or a grade.
+// The revisions of accomplishments that name the skill, in their list or as a whole word of their text. In
+// the text it is spelled as the posting or the skill list spell it ("ready to go" is not Go). A name of one or
+// two letters is not read there: "Go", "C" or "R" is as often another word, an initial or a grade.
 export function namingWork(
   facts: readonly ApprovedFact[],
   skill: string,
@@ -129,13 +117,13 @@ export function namingWork(
   const names = skills
     .filter((entry) => canonical(entry.canonical) === canonical(skill))
     .flatMap((entry) => [entry.canonical, ...entry.synonyms]);
-  const written = [skill, ...names].map(tidy).filter((name) => name.length > 1);
+  const written = [skill, ...names].map(tidy).filter((name) => !/^\p{L}{1,2}$/u.test(name));
   const inText = facts.filter(({ payload }) => {
     if (payload.kind !== 'accomplishment') {
       return false;
     }
     const text = tidy(payload.text);
-    return written.some((name) => namedIn(text, name));
+    return written.some((name) => contains(text, name));
   });
   return new Set([
     ...backingSkill(facts, skill, skills),

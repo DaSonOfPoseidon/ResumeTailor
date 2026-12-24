@@ -285,7 +285,8 @@ new class.
   backup test (`ops/backup/test/run.sh`).
 - **Two things taken for one kind because they stand together.** Terms that share a quote were taken for a list of
   tools, so "software development experience with Java" lost the years of the user's jobs for the general phrase. Read
-  what stands between them, and test a sentence where two things only share it. Found by the gate on reading postings
+  what stands between them, and test a sentence where two things only share it, and one where nothing stands between
+  them: `every` is true of an empty list. Found by the gate on reading postings
   (`apps/api/src/scoring/settle.ts`).
 - **A claim used before the check that can drop it.** A choice was formed from a model's quote before the quote was
   looked up in the posting, so an invented "Java or C#" made two requirements alternatives. Check first, then build on

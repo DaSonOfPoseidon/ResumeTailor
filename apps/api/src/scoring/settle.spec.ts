@@ -629,7 +629,9 @@ describe('years with a named tool', () => {
 
   it.each([
     ['Python', 'Wrote the Python services'],
-    ['Golang', 'Wrote it in Go.'],
+    ['Golang', 'Wrote it in Golang.'],
+    ['Python', 'Built Python-based services'],
+    ['C++', 'Wrote the C++ services'],
     ['C#', 'Wrote it in C#.'],
     ['Python', 'Wrote (Python) and SQL tools'],
   ])('finds "%s" as a whole word of "%s"', (term, text) => {
@@ -647,10 +649,10 @@ describe('years with a named tool', () => {
     // the ordinary word, and not the language
     ['Go', 'Got the team ready to go'],
     // a part of a joined word is not the name
-    ['Go', 'Planned the Go-to-market'],
-    ['Go', 'Kept the Ready-to-Go kit'],
+    // one or two letters are too little to tell from another word, an initial or a grade
+    ['Go', 'Owned the Go To Market plan'],
+    ['Golang', 'Wrote it in Go.'],
     ['UX', 'Sold to the R&UX group'],
-    // one letter is too little to tell from an initial or a grade
     ['C', 'Ported it to C.'],
     ['R', 'Led R&D for Robin R. Sample'],
   ])('does not find "%s" in "%s"', (term, text) => {
@@ -674,6 +676,15 @@ describe('years with a named tool', () => {
     ['a choice of tools after it', 'software development in Java or Kotlin', 'Java'],
   ])('counts cited work as before for what is no tool, beside %s', (_, quote, other) => {
     const items = [asked('software development', quote), asked(other, quote)];
+    expect(first(items, [job, goWork])).toMatchObject({
+      status: 'met',
+      evidence: [job.revisionId, goWork.revisionId],
+    });
+  });
+
+  it('takes two words side by side for one phrase, and not for a list', () => {
+    const quote = '3 years of development Java';
+    const items = [asked('development', quote), asked('Java', quote)];
     expect(first(items, [job, goWork])).toMatchObject({
       status: 'met',
       evidence: [job.revisionId, goWork.revisionId],

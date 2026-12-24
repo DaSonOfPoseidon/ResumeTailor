@@ -202,6 +202,8 @@ describe('readAnalysis', () => {
     // a term that the quote doesn't say, and one that has no place of its own
     ['Java or a related language', ['Java', 'Kotlin']],
     ['Developer Tools or Rust', ['Developer', 'Developer Tools', 'Rust']],
+    // two words side by side are one phrase, and not two of the things offered
+    ['AWS Lambda or Azure', ['AWS', 'Lambda', 'Azure']],
   ])('asks for each term of "%s" by itself', (quote, terms) => {
     const analysis = read(
       terms.map((term) => found(term, quote)),

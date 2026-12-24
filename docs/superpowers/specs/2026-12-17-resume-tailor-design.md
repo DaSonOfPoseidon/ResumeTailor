@@ -360,15 +360,16 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   a `source_quote`.
   - The model returns no groups. It gives a required and a preferred list of single requirements, and the
     duties apart from them, which are thrown away. Code makes one `any_of` group of the items of a list that
-    share a quote of the posting in which only commas, spaces and "or" stand between their terms. Every other item is a group
+    share a quote of the posting that has all their terms, each parted from the next by nothing but commas,
+    spaces and "or", with at least one "or". Every other item is a group
     of its own, so an alternative with more words, such as "BS in CS or 4 years' experience", comes out as two
     requirements.
   - Code checks that each `source_quote` really appears in the posting, which catches invented
     requirements.
-  - A side of an `any_of` group whose quote is not found stays in it without a quote, so the other sides are not
-    asked for more strictly than in the posting. It stays `unknown`: nothing, the user's answer included, makes it
-    met, it gets no gap question, and its `hard` and `required` count for nothing. Such a choice can be met by
-    another side, but not confirmed as not met.
+  - A choice is made only from a quote that the posting has, so each side of it has one. An analysis stored by an
+    earlier reading may hold a side of an `any_of` group without a quote. It stays `unknown`: nothing, the user's
+    answer included, makes it met, it gets no gap question, and its `hard` and `required` count for nothing. Such
+    a choice can be met by another side, but not confirmed as not met.
   - Code also **removes duplicates**: items match on normalized term plus synonyms plus kind. The strongest
     importance wins, and all source quotes are kept.
 - **`FitAssessment`** gives each item a status:
@@ -384,7 +385,8 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   - An accomplishment without dates of its own takes those of its job or its project. Only time in a job is
     professional.
   - For a named tool (a skill that is known, or a term of one word that a quote lists with others), only the
-    accomplishments that name it count, over their own periods or else their job's. For the rest, such as
+    accomplishments that name it count (in their skills, or in their text if the name is more than two letters),
+    over their own periods or else their job's. For the rest, such as
     "software development", the work that the comparison cites counts too.
   - Because these years are a lower bound, a shortfall gives `unknown` plus a gap question, not a confirmed
     deficiency.

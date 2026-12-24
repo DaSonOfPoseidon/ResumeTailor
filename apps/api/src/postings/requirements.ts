@@ -30,9 +30,9 @@ function yearsOf({ kind, minYears }: Pick<Requirement, 'kind'> & { minYears: num
       { kind: kind === 'years' ? ('skill' as const) : kind, minYears: null };
 }
 
-// Where the terms stand in a quote, in its order, each with the words up to the next one. A term has a place
-// of its own, the longest first, so "Developer" doesn't take its place inside "Developer Tools". One without
-// such a place is left out.
+// Where the terms stand in a quote, in its order, each with what parts it from the next one. A term has a
+// place of its own, the longest first, so "Developer" doesn't take its place inside "Developer Tools". One
+// without such a place is left out.
 function placeTerms(quote: string, terms: readonly string[]) {
   const places: { term: string; from: number; to: number }[] = [];
   for (const term of [...terms].sort((a, b) => b.length - a.length)) {
@@ -46,38 +46,34 @@ function placeTerms(quote: string, terms: readonly string[]) {
   places.sort((a, b) => a.from - b.from);
   return places.map(({ term, to }, i) => {
     const after = places[i + 1];
-    return {
-      term,
-      next: after
-        ? quote
-            .slice(to, after.from)
-            .split(/[\s,]+/)
-            .filter((word) => word !== '')
-        : null,
-    };
+    const gap = after ? quote.slice(to, after.from) : '';
+    const words = gap.split(/[\s,]+/).filter((word) => word !== '');
+    // two terms side by side are one phrase, such as "AWS Lambda": a comma or a word parts two things
+    return { term, words, parted: words.length > 0 || gap.includes(',') };
   });
 }
 
-// Whether a quote offers the terms as a choice: it has them all, and between the first and the last there is
-// nothing but them, commas, spaces and "or", at least once. Nothing cleverer: an "and", or any other word, and
-// each is asked for by itself.
+// Whether a quote offers the terms as a choice: it has them all, and from the first to the last each is parted
+// from the next by commas, spaces and "or", with at least one "or". Nothing cleverer: an "and", or any other
+// word, and each is asked for by itself.
 function offersChoice(quote: string, terms: readonly string[]): boolean {
   const places = placeTerms(quote, terms);
-  const between = places.flatMap(({ next }) => next ?? []);
+  const between = places.slice(0, -1);
   return (
-    places.length === terms.length && between.length > 0 && between.every((word) => word === 'or')
+    places.length === terms.length &&
+    between.every(({ parted, words }) => parted && words.every((word) => word === 'or')) &&
+    between.some(({ words }) => words.length > 0)
   );
 }
 
 const JOINS = new Set(['and', 'or', 'and/or', '&']);
 
-// The terms that a quote lists: those with nothing but commas, spaces and such a word between them and the
-// next of them
+// The terms that a quote lists: those parted from the next one by commas, spaces and such a word, with it
 export function listedTerms(quote: string, terms: readonly string[]): Set<string> {
   const places = placeTerms(quote, terms);
   return new Set(
-    places.flatMap(({ term, next }, i) =>
-      next?.every((word) => JOINS.has(word)) ? [term, places[i + 1]!.term] : [],
+    places.flatMap(({ term, words, parted }, i) =>
+      parted && words.every((word) => JOINS.has(word)) ? [term, places[i + 1]!.term] : [],
     ),
   );
 }
