@@ -43,11 +43,11 @@ describe('fitInput', () => {
 
   // a model does not know today's date, so it is told what a date means and not left to judge it
   it.each([
-    ['its single date this month', '2026-12', null],
-    ['its single date last year', null, '2025'],
-    ['an end that is behind', '2018-09', '2022-05'],
-  ])('shows a degree with %s as completed, and without its dates', (_, start, end) => {
-    expect(shown([degree(start, end)])).toEqual([{ ...plain, degree: 'completed' }]);
+    ['its single date this month', '2026-12', null, '2026-12'],
+    ['its single date last year', null, '2025', '2025'],
+    ['an end that is behind', '2018-09', '2022-05', '2022-05'],
+  ])('shows a degree with %s as completed, with its graduation', (_, start, end, graduated) => {
+    expect(shown([degree(start, end)])).toEqual([{ ...plain, degree: 'completed', graduated }]);
   });
 
   it.each([
@@ -64,6 +64,21 @@ describe('fitInput', () => {
     expect(shown([degree('2024-09', 'present')])).toEqual([
       { ...plain, degree: 'not finished yet' },
     ]);
+  });
+
+  it.each([
+    ['is over', '2018', '2020', { study: 'ended', ended: '2020' }],
+    ['goes on', '2024-09', 'present', { study: 'not finished yet' }],
+    [
+      'has its single date ahead',
+      '2027-01',
+      null,
+      { study: 'not finished yet', expected: '2027-01' },
+    ],
+  ])('calls a study that names no degree no degree, when it %s', (_, start, end, state) => {
+    const studied = { ...school, credential: null, field: 'Computing' };
+    const attended = fact({ ...studied, period: { start, end } }, 'school');
+    expect(shown([attended])).toStrictEqual([{ schemaVersion: 1, ...studied, ...state }]);
   });
 
   it('leaves an education without dates as it is', () => {
