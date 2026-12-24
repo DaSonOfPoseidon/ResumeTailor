@@ -108,13 +108,14 @@ const project = (
   name: string,
   start: string | null = '2020-01',
   end: string | null = '2021-06',
+  url: string | null = null,
 ) =>
   fact(containerId, {
     kind: 'project',
     schemaVersion: 1,
     name,
     period: { start, end },
-    url: null,
+    url,
   });
 const certification = (name: string, issued: string | null, expires: string | null) =>
   fact(null, { kind: 'certification', schemaVersion: 1, name, issuer: null, issued, expires });
@@ -905,6 +906,34 @@ describe('checkEntry', () => {
   ])('refuses a wrong %s', (_, part) => {
     expect(checkEntry(entry(part), facts)).toMatchObject([
       { code: 'name_mismatch', severity: 'error' },
+    ]);
+  });
+
+  it.each(['https://example.org/other', null, undefined])(
+    'refuses a link that is not that of the fact: %s',
+    (url) => {
+      const tool = randomUUID();
+      const routes = 'https://example.org/routes';
+      const facts = [project(tool, 'Route Planner', '2020-01', '2021-06', routes)];
+      const part = {
+        containerId: tool,
+        title: 'Route Planner',
+        org: null,
+        dates: { start: '2020-01', end: '2021-06' },
+      };
+
+      expect(checkEntry(entry({ ...part, url: routes }), facts)).toEqual([]);
+      expect(checkEntry(entry({ ...part, url }), facts)).toMatchObject([
+        { code: 'name_mismatch', message: 'The link is not that of the approved fact.' },
+      ]);
+    },
+  );
+
+  it('takes no link for a job or a school', () => {
+    const linked = entry({ url: 'https://example.org/works' });
+
+    expect(checkEntry(linked, facts)).toMatchObject([
+      { code: 'name_mismatch', quote: 'https://example.org/works' },
     ]);
   });
 

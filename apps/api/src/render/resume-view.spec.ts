@@ -1,3 +1,4 @@
+import type { ResumeDocument } from '@resumetailor/shared';
 import { entry, resume, section, unit } from '../../test/support/resume.js';
 import { formatDates, resumeView } from './resume-view.js';
 
@@ -119,18 +120,26 @@ it('leaves out characters that are not seen, such as soft hyphens and marks of d
   );
 });
 
-const contactsShown = (url: string) =>
+const contactsFor = (parts: Partial<ResumeDocument['header']>) =>
   resumeView(
     resume([], {
-      header: { name: 'Robin Sample', emails: [], phones: [], addressLines: [], urls: [url] },
+      header: {
+        name: 'Robin Sample',
+        emails: [],
+        phones: [],
+        addressLines: [],
+        urls: [],
+        ...parts,
+      },
     }),
   ).contacts;
+const contactsShown = (url: string) => contactsFor({ urls: [url] }).map(({ text }) => text);
 
 it('leaves a web address that fits its line whole', () => {
   const url = `https://www.example.org/in/${'robin-sample-'.repeat(4)}developer`;
 
   expect(url.length).toBeGreaterThan(70);
-  expect(contactsShown(url)).toEqual([url]);
+  expect(contactsShown(url)).toEqual([url.slice('https://'.length)]);
 });
 
 it('gives a web address that is wider than the page places to break', () => {
@@ -138,3 +147,89 @@ it('gives a web address that is wider than the page places to break', () => {
 
   expect(shown!.split('\u200b').length).toBeGreaterThan(5);
 });
+
+it('links the email and the web addresses of the contact line, and shows them shorter', () => {
+  const contacts = contactsFor({
+    emails: ['robin+jobs@example.org'],
+    phones: ['+1 202 555 0147'],
+    addressLines: ['Springfield, USA'],
+    urls: ['HTTPS://Example.org/robin/', 'http://example.org/old/', 'https://example.org'],
+  });
+
+  expect(contacts).toEqual([
+    { text: 'robin+jobs@example.org', link: 'mailto:robin%2Bjobs@example.org' },
+    { text: '+1 202 555 0147', link: null },
+    { text: 'Springfield, USA', link: null },
+    { text: 'Example.org/robin', link: 'https://example.org/robin/' },
+    { text: 'http://example.org/old', link: 'http://example.org/old/' },
+    { text: 'example.org', link: 'https://example.org/' },
+  ]);
+});
+
+it.each([
+  'example.org/robin',
+  'javascript:alert(1)//',
+  'https://example.org/robin (portfolio)',
+  'https://robin:secret@example.org/',
+])('shows %s as it is, without a link', (url) => {
+  expect(contactsFor({ urls: [url] })).toEqual([{ text: url, link: null }]);
+});
+
+it.each(['robin at example.org', 'Robin <robin@example.org>', 'a@b@example.org'])(
+  'makes no link of the email %s',
+  (email) => {
+    expect(contactsFor({ emails: [email] })).toEqual([{ text: email, link: null }]);
+  },
+);
+
+it('leads where the contact line says, without characters that are not seen', () => {
+  expect(contactsFor({ urls: ['https://example.org/ro\u00adbin'] })).toEqual([
+    { text: 'example.org/robin', link: 'https://example.org/robin' },
+  ]);
+});
+
+const dates = { start: '2023', end: '2023' };
+
+it('links the name of a project to its address, written so that a PDF can hold it', () => {
+  const url = 'https://example.org/a map?q="1"&(x)#panic("é")';
+
+  expect(blocksOf({ title: 'Trail Map', url, dates })).toEqual([
+    expect.objectContaining({
+      type: 'head',
+      left: 'Trail Map',
+      link: 'https://example.org/a%20map?q=%221%22&(x)#panic(%22%C3%A9%22)',
+    }),
+  ]);
+});
+
+it('links two projects of one name each to its own address', () => {
+  const at = (url: string) => ({ title: 'Trail Map', url, dates });
+
+  expect(blocksOf(at('https://example.org/one'), at('https://example.org/two'))).toMatchObject([
+    { link: 'https://example.org/one' },
+    { link: 'https://example.org/two' },
+  ]);
+});
+
+it('links the label of a project that is shown as a line of skills', () => {
+  const blocks = blocksOf({
+    title: 'Trail Map',
+    url: 'https://example.org/map',
+    units: [unit('Go', 'skill_item')],
+  });
+
+  expect(blocks).toMatchObject([
+    { type: 'skills', label: 'Trail Map', link: 'https://example.org/map' },
+  ]);
+});
+
+it.each([undefined, null, 'javascript:alert(1)', 'file:///etc/passwd'])(
+  'links nothing for a project whose address is %s',
+  (url) => {
+    const doc = resume([section('Projects', entry({ title: 'Trail Map', dates }))]);
+    // not by way of the schema, which refuses such an address
+    doc.sections[0]!.entries[0]!.url = url;
+
+    expect(resumeView(doc).sections[0]!.blocks).toMatchObject([{ link: null }]);
+  },
+);

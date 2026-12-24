@@ -80,6 +80,24 @@ describe('ResumeDocument', () => {
     expect(accepts(document({ sections: [section({ entries: [bare] })] }))).toBe(true);
   });
 
+  it('takes a link on an entry, none, and a document from before there was one', () => {
+    const linked = (url: unknown) =>
+      accepts(document({ sections: [section({ entries: [entry({ url })] })] }));
+    expect(linked('https://example.org/alex')).toBe(true);
+    expect(linked('http://example.org')).toBe(true);
+    expect(linked(null)).toBe(true);
+    expect(accepts(document())).toBe(true);
+    for (const url of [
+      'javascript:alert(1)',
+      'mailto:alex@example.com',
+      'https://alex:secret@example.org',
+      'example.org',
+      `https://example.org/${'a'.repeat(500)}`,
+    ]) {
+      expect(linked(url), url.slice(0, 40)).toBe(false);
+    }
+  });
+
   it('needs the name in the header', () => {
     expect(
       accepts(document({ header: { emails: [], phones: [], addressLines: [], urls: [] } })),

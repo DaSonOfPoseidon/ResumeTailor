@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
-import type { DraftResponse } from '@resumetailor/shared';
+import type { DraftPreviewResponse, DraftResponse } from '@resumetailor/shared';
 import { createLocalJWKSet } from 'jose';
 import request from 'supertest';
 import { APP_ORIGIN, createTestApp, makeKey, mintToken, testEnv } from '../../test/support/app.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
+import { testRenderTools } from '../../test/support/render-tools.js';
 import { createDb } from '../db/client.js';
 import { profile } from '../db/schema/facts.js';
 import { application, jobPosting, jobPostingRevision } from '../db/schema/postings.js';
 import { FactService } from '../facts/facts.service.js';
+import { RENDER_TOOLS } from '../render/render.service.js';
 import { DraftService } from './draft.service.js';
 
 const XSRF = 'A'.repeat(43);
@@ -30,7 +32,10 @@ beforeAll(async () => {
   app = await createTestApp(
     testEnv({ DATABASE_URL: testDb.urls.rt_app }),
     createLocalJWKSet({ keys: [key.publicJwk] }),
-    { database: true },
+    {
+      database: true,
+      configure: (builder) => builder.overrideProvider(RENDER_TOOLS).useValue(testRenderTools()),
+    },
   );
   srv = app.getHttpServer();
 
@@ -117,6 +122,13 @@ describe('drafts', () => {
     await post(`/api/drafts/${id}/entries/1/restore`, { expectedRevision: 1 }).expect(400);
   });
 
+  it('refuse a preview of a draft that there is none of', async () => {
+    const path = `/api/drafts/${randomUUID()}/preview`;
+    await request(srv).get(path).expect(403);
+    await get(path).expect(404);
+    await get('/api/drafts/1/preview').expect(400);
+  });
+
   it('are made, edited and read', async () => {
     let draft = draftOf(await post(`/api/applications/${applicationId}/draft`).expect(201));
     await post(`/api/applications/${applicationId}/draft`).expect(409);
@@ -200,5 +212,11 @@ describe('drafts', () => {
       await post(`${entry}/restore`, { expectedRevision: draft.revision }).expect(200),
     );
     expect(draft.document.removedEntries).toEqual([]);
+
+    const preview = await get(`${base}/preview`).expect(200);
+    expect(preview.headers['cache-control']).toBe('no-store');
+    const { pages, ...rest } = preview.body as DraftPreviewResponse;
+    expect(rest).toEqual({ revision: draft.revision, pageCount: 1, overflow: null });
+    expect(pages).toEqual([expect.stringMatching(/^<svg /)]);
   });
 });

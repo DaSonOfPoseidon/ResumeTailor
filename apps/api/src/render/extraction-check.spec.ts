@@ -3,7 +3,7 @@ import { compareText } from './extraction-check.js';
 
 const all = () => true;
 const HEADER =
-  'Robin Sample\nrobin.sample@example.org | +1 202 555 0147 | Springfield, USA | https://example.org/robin\n';
+  'Robin Sample\nrobin.sample@example.org | +1 202 555 0147 | Springfield, USA | example.org/robin\n';
 
 const units = [unit('Ran efficient, user-friendly tests'), unit('C'), unit('Fixed the printer')];
 const work = entry({
@@ -50,6 +50,14 @@ it('names a missing heading, entry line and contact detail', () => {
     ok: false,
     contactFound: false,
   });
+});
+
+it('compares the contact line as it is shown, not as it is stored', () => {
+  const text = `${HEADER}${BODY}• C\n• Fixed the printer\n`;
+
+  expect(check(text)).toMatchObject({ ok: true, contactFound: true });
+  // the domain of the email is not the web address
+  expect(check(text.replace(' | example.org/robin', ''))).toMatchObject({ contactFound: false });
 });
 
 // one entry and nothing else under its heading

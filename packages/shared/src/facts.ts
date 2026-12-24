@@ -114,7 +114,7 @@ export const EducationFields = z.object({
 
 // Only a web address written in full: it is stored, shown and may be put in an href. Without the "//" a browser
 // reads "https:example.org" as a path of its own page, and a name or password in a link is not for showing.
-const isWebLink = (value: string) => {
+export const isWebLink = (value: string) => {
   if (!/^https?:\/\//i.test(value) || !URL.canParse(value)) {
     return false;
   }
