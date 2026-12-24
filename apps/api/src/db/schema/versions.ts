@@ -27,7 +27,7 @@ export const documentVersion = pgTable(
     // 1, 2, 3... within the application
     number: integer('number').notNull(),
     draftRevision: integer('draft_revision').notNull(),
-    // of the fact revisions that it rests on, which can change while the draft does not
+    // of all that it records of the draft, much of which can change while the draft does not
     basisSha256: text('basis_sha256').notNull(),
     document: zjsonb('document', ResumeDocument).notNull(),
     evidence: zjsonb('evidence', VersionEvidence).notNull(),
@@ -51,7 +51,7 @@ export const documentVersion = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    // a revision of a draft is finalized once on the same facts
+    // a revision of a draft is finalized once while nothing that a version records changes
     unique('document_version_basis_key').on(table.draftId, table.draftRevision, table.basisSha256),
     unique('document_version_number_key').on(table.applicationId, table.number),
     // named here: the default name is longer than Postgres keeps

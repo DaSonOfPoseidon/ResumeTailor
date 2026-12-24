@@ -27,12 +27,14 @@ import {
   scoringVersion,
   strengthAssessment,
 } from '../db/schema/postings.js';
+import { templateVersion } from '../db/schema/templates.js';
 import { jobStep, workflowRun } from '../db/schema/workflow.js';
 import { validateDatabase } from '../db/validate.js';
 import { DraftService } from '../drafts/draft.service.js';
 import { FactService } from '../facts/facts.service.js';
 import { RenderBusyError } from '../render/render-pool.js';
 import { RENDER_TOOLS, RenderService } from '../render/render.service.js';
+import { TEMPLATE } from '../render/template-sync.js';
 import { pendingChecks } from '../truth/assess.js';
 import { CODE_CHECKS_VERSION } from '../truth/code-checks.js';
 import { TruthService } from '../truth/truth.service.js';
@@ -464,14 +466,16 @@ describe('finalizing', () => {
       status: 'succeeded' | 'failed',
       outcome: 'succeeded' | 'cached' | 'failed',
       modelConfigRevisionId: string,
+      step: 'done' | 'failed' = 'done',
+      name = kind === 'analyze' ? 'posting_analysis' : 'entry:x',
     ) => {
       const [run] = await pg.db.insert(workflowRun).values({ kind, subjectId, status }).returning();
-      const [step] = await pg.db
+      const [made] = await pg.db
         .insert(jobStep)
-        .values({ workflowRunId: run!.id, idx: 0, name: 'entry:x', status: 'done' })
+        .values({ workflowRunId: run!.id, idx: 0, name, status: step })
         .returning();
       await pg.db.insert(aiCall).values({
-        jobStepId: step!.id,
+        jobStepId: made!.id,
         taskName: tasks[kind]!,
         modelConfigRevisionId,
         attempt: 1,
@@ -479,7 +483,19 @@ describe('finalizing', () => {
       });
     };
     const reader = (await seedModel(pg.db, 'posting_analysis')).revision.id;
-    await call('analyze', draft.applicationId, 'succeeded', 'succeeded', reader);
+    // the step that read the posting saved the analysis, though the run failed after it
+    await call('analyze', draft.applicationId, 'failed', 'succeeded', reader);
+    await call('analyze', draft.applicationId, 'failed', 'succeeded', other, 'failed');
+    // what was compared is saved by the last step only
+    await call(
+      'analyze',
+      draft.applicationId,
+      'failed',
+      'succeeded',
+      other,
+      'done',
+      'fit_assessment',
+    );
     await call('tailor', draft.applicationId, 'succeeded', 'succeeded', writer);
     await call('tailor', draft.applicationId, 'succeeded', 'cached', writer);
     // none of these wrote anything of this draft
@@ -707,6 +723,52 @@ describe('finalizing', () => {
     expect(await version(first.versionId)).toEqual({ ...was, factsChanged: true });
     expect(await finalized(draft)).toEqual(second);
     expect((await stored(draft.draftId)).versions).toBe(2);
+  });
+
+  it('makes a new version when anything else that a version records changed', async () => {
+    const draft = await approvedDraft();
+    const numbered = async () => (await finalized(draft)).number;
+    expect(await numbered()).toBe(1);
+
+    const analysis: PostingAnalysis = { title: null, company: null, groups: [], dropped: [] };
+    await pg.db
+      .update(application)
+      .set({ analysis })
+      .where(eq(application.id, draft.applicationId));
+    expect(await numbered()).toBe(2);
+
+    const [weights] = await pg.db.select().from(scoringVersion).limit(1);
+    await pg.db.insert(strengthAssessment).values({
+      applicationId: draft.applicationId,
+      number: 1,
+      source: 'answer',
+      fromModel: [],
+      items: [],
+      score: {
+        eligibility: 'eligible',
+        fit: null,
+        completeness: 0,
+        lowConfidence: true,
+        rankingScore: 0,
+        state: 'no_requirements',
+        unknownCount: 0,
+      },
+      scoringVersionId: weights!.id,
+    });
+    expect(await numbered()).toBe(3);
+
+    // as after an upgrade of the app, whose template has another number
+    const was = TEMPLATE.number;
+    await pg.db
+      .insert(templateVersion)
+      .values({ name: TEMPLATE.name, number: 99, source: 'x', sha256: 'y', rendererVersion: 'z' });
+    TEMPLATE.number = 99;
+    try {
+      expect(await numbered()).toBe(4);
+      expect(await numbered()).toBe(4);
+    } finally {
+      TEMPLATE.number = was;
+    }
   });
 
   it('gives no version that there is while something of the draft is open', async () => {

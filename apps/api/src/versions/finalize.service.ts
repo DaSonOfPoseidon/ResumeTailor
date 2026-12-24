@@ -13,7 +13,8 @@ import type {
   ResumeDocument,
   VersionModels,
 } from '@resumetailor/shared';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import stringify from 'safe-stable-stringify';
 import type { Db, Tx } from '../db/client.js';
 import { documentDraft, draftSuggestion } from '../db/schema/documents.js';
 import { profile } from '../db/schema/facts.js';
@@ -38,9 +39,7 @@ type Draft = typeof documentDraft.$inferSelect;
 type Assessment = Awaited<ReturnType<typeof readAssessment>>;
 type Pdf = { bytes: Buffer; pageCount: number };
 
-// the workflows whose calls made the analysis, the score and the drafts, and the outcomes of a call that
-// gave an answer
-const WRITING = ['analyze', 'tailor'];
+// the outcomes of a call that gave an answer
 const ANSWERED = ['succeeded', 'cached'] as const;
 
 // thrown to take back the file of a version that another request made first
@@ -112,19 +111,6 @@ function kept({ entries, facts, now }: Assessment) {
   };
 }
 
-// What a version rests on beside its draft: the fact revisions that head the entries, those that the units
-// cite, and what cleared their flags. The draft's revision counts none of them.
-function basisOf({ evidence, validation }: ReturnType<typeof kept>): string {
-  const ids = ({ facts }: { facts: EvidenceFact[] }) => facts.map(({ revisionId }) => revisionId);
-  return sha256(
-    JSON.stringify([
-      evidence.entries.map((entry) => [entry.entryId, ids(entry)]),
-      evidence.units.map((unit) => [unit.unitId, ids(unit)]),
-      validation.units.map(({ claims }) => claims.map(({ clearedBy }) => clearedBy)),
-    ]),
-  );
-}
-
 // Turns an approved draft into a version that never changes: the PDF, and everything that it rests on
 @Injectable()
 export class FinalizeService {
@@ -135,7 +121,7 @@ export class FinalizeService {
     private readonly renderer: RenderService,
   ) {}
 
-  // The same revision of a draft on the same facts gives the same version, however often it is asked for
+  // While a new version would record the same, this gives the one there is, however often it is asked for
   async finalize(draftId: string, expectedRevision: number): Promise<FinalizeResponse> {
     const { draft, basisSha256 } = await this.ready(draftId, expectedRevision);
     if (entriesIn(draft.document).every(({ units }) => units.length === 0)) {
@@ -174,7 +160,8 @@ export class FinalizeService {
         expectRevision(draft, expectedRevision);
         const assessment = await readAssessment(tx, this.facts, draft);
         refuseOpen(openItems(assessment.entries));
-        return { draft, basisSha256: basisOf(kept(assessment)) };
+        const { basisSha256 } = await this.record(tx, draft, assessment);
+        return { draft, basisSha256 };
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
@@ -204,12 +191,9 @@ export class FinalizeService {
     return { bytes, pageCount };
   }
 
-  // With the draft locked: nothing may be open now either, and the version and its file are written together
-  private async save(tx: Tx, draft: Draft, { bytes, pageCount }: Pdf): Promise<FinalizeResponse> {
-    const assessment = await readAssessment(tx, this.facts, draft);
-    refuseOpen(openItems(assessment.entries));
-    const record = kept(assessment);
-    const basisSha256 = basisOf(record);
+  // Everything that a version records of the draft, but its number and its file, with a hash of it all: two
+  // requests that would record the same get one version. Nothing may be open.
+  private async record(tx: Tx, draft: Draft, assessment: Assessment) {
     const [posting] = await tx
       .select({ text: jobPostingRevision.text })
       .from(jobPostingRevision)
@@ -233,6 +217,29 @@ export class FinalizeService {
       .where(
         and(eq(templateVersion.name, TEMPLATE.name), eq(templateVersion.number, TEMPLATE.number)),
       );
+    const values = {
+      applicationId: draft.applicationId,
+      draftId: draft.id,
+      draftRevision: draft.revision,
+      document: draft.document,
+      ...kept(assessment),
+      jobPostingRevisionId: draft.jobPostingRevisionId,
+      postingTextSha256: sha256(posting!.text),
+      analysis: analysis && { schemaVersion: 1 as const, analysis },
+      score: assessed ? { schemaVersion: 1 as const, score: assessed.score } : null,
+      scoringVersionId: assessed?.scoringVersionId ?? null,
+      templateVersionId: template!.id,
+      rendererVersion: RENDERER_VERSION,
+      models: await this.models(tx, draft.applicationId, assessment),
+    };
+    return { values, basisSha256: sha256(stringify(values)) };
+  }
+
+  // With the draft locked: nothing may be open now either, and the version and its file are written together
+  private async save(tx: Tx, draft: Draft, { bytes, pageCount }: Pdf): Promise<FinalizeResponse> {
+    const assessment = await readAssessment(tx, this.facts, draft);
+    refuseOpen(openItems(assessment.entries));
+    const { values, basisSha256 } = await this.record(tx, draft, assessment);
     // the draft's lock is the application's: it has one draft
     const [{ number }] = await tx
       .select({ number: sql<number>`coalesce(max(${documentVersion.number}), 0) + 1` })
@@ -252,25 +259,7 @@ export class FinalizeService {
       .returning({ id: storedFile.id });
     const [version] = await tx
       .insert(documentVersion)
-      .values({
-        applicationId: draft.applicationId,
-        draftId: draft.id,
-        number,
-        draftRevision: draft.revision,
-        basisSha256,
-        document: draft.document,
-        evidence: record.evidence,
-        jobPostingRevisionId: draft.jobPostingRevisionId,
-        postingTextSha256: sha256(posting!.text),
-        analysis: analysis && { schemaVersion: 1, analysis },
-        score: assessed ? { schemaVersion: 1, score: assessed.score } : null,
-        scoringVersionId: assessed?.scoringVersionId ?? null,
-        templateVersionId: template!.id,
-        rendererVersion: RENDERER_VERSION,
-        validation: record.validation,
-        models: await this.models(tx, draft.applicationId, assessment),
-        fileId: file!.id,
-      })
+      .values({ ...values, basisSha256, number, fileId: file!.id })
       // the key decides which of two requests made the version, not a look before this
       .onConflictDoNothing({
         target: [
@@ -303,10 +292,15 @@ export class FinalizeService {
       .innerJoin(workflowRun, eq(workflowRun.id, jobStep.workflowRunId))
       .where(
         and(
-          inArray(workflowRun.kind, WRITING),
           eq(workflowRun.subjectId, applicationId),
-          eq(workflowRun.status, 'succeeded'),
           inArray(aiCall.outcome, [...ANSWERED]),
+          inArray(workflowRun.kind, ['analyze', 'tailor']),
+          // What a call gave is saved by the last step of its run, so the run has to have succeeded. Only the
+          // analysis is saved as soon as the posting is read, and stays though a later step fails.
+          or(
+            eq(workflowRun.status, 'succeeded'),
+            and(eq(jobStep.name, 'posting_analysis'), eq(jobStep.status, 'done')),
+          ),
         ),
       )
       .orderBy(aiCall.taskName, aiCall.modelConfigRevisionId);
@@ -327,7 +321,7 @@ export class FinalizeService {
     };
   }
 
-  // The version of this revision of the draft on these facts, if there is one
+  // The version of this revision of the draft that records the same, if there is one
   private async made(draft: Draft, basisSha256: string): Promise<FinalizeResponse | undefined> {
     const [version] = await this.db
       .select({ versionId: documentVersion.id, number: documentVersion.number })
