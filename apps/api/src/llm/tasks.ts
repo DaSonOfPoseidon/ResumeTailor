@@ -11,6 +11,8 @@ export type TaskDef<I = never, O extends z.ZodTypeAny = z.ZodTypeAny> = {
   schema: O;
   system: string;
   buildPrompt: (input: I) => string;
+  // no model outside the network gets this task's input, as a fallback either
+  localOnly?: boolean;
 };
 
 // A task is a named prompt with a versioned output schema. Change the prompt or the schema and you

@@ -23,7 +23,7 @@ const StatedPeriod = z.object({ start: z.string(), end: z.string() }).superRefin
 // structured output follow that better than a union. Only the kind is checked: structured output can then give
 // no other than the three, and a reply with another one is asked again like any malformed one. The other fields
 // are free, because a result that code can't place is left out and must not fail the reply.
-const StatedResult = z.object({
+export const StatedResult = z.object({
   type: z.enum(['change', 'from_to', 'count']),
   direction: z.string(),
   subject: z.string(),
