@@ -837,6 +837,18 @@ describe('POST /api/import', () => {
 });
 
 describe('an import into a record that holds some of it', () => {
+  const accomplished = {
+    kind: 'accomplishment',
+    schemaVersion: 1,
+    use: 'free',
+    action: null,
+    object: null,
+    method: null,
+    context: null,
+    skills: [],
+    period: null,
+    metrics: [],
+  } as const;
   type Resume = typeof RESUME;
   const line = (text: string, skills: string[] = []) => ({
     text,
@@ -978,6 +990,27 @@ describe('an import into a record that holds some of it', () => {
     expect((await ofKind('skill_claim')).map(({ newest }) => newest.payload)).toMatchObject([
       { skill: 'Golang' },
     ]);
+  });
+
+  it('looks for a line under every copy of a job that the record holds twice', async () => {
+    const [job] = RESUME.jobs;
+    const nothing = { projects: [], education: [], skills: [] };
+    await imported({ ...nothing, jobs: [{ ...job!, accomplishments: [] }] });
+    const facts = app.get(FactService);
+    const [head] = await ofKind('employment');
+    const copy = await facts.createContainer('job', 'Example Works');
+    const manual = { kind: 'manual' } as const;
+    await facts.createFact(copy.id, head!.newest.payload, manual);
+    await facts.createFact(
+      copy.id,
+      { ...accomplished, text: job!.accomplishments[0]!.text },
+      manual,
+    );
+
+    const { result } = await imported({ ...nothing, jobs: [job!] });
+
+    expect(result).toEqual({ added: 0, alreadyThere: 2, toApprove: 0 });
+    expect(await ofKind('accomplishment')).toHaveLength(1);
   });
 
   it('adds a job that was held again, and one without a name of its own', async () => {

@@ -207,20 +207,20 @@ export function groupsOf<T extends LiveFact>(facts: readonly T[], canonical: Can
   return [...groups.values()].filter((group) => group.length > 1);
 }
 
-// The fact of these that a new one says again, the first of them that it fits. None where it fits two that don't
-// fit each other.
-export function matchOf<T extends LiveFact>(
+// The facts of these that a new one says again, in the order that they are given in. None where it fits two that
+// don't fit each other.
+export function matchesOf<T extends LiveFact>(
   payload: FactPayload,
   facts: readonly T[],
   canonical: Canonical,
-): T | null {
+): T[] {
   const matching = facts.filter(({ payloads }) =>
     payloads.every((one) => samePayload(one, payload, canonical)),
   );
   const agree = matching.every((a, i) =>
     matching.slice(i + 1).every((b) => sameFact(a, b, canonical)),
   );
-  return agree ? (matching[0] ?? null) : null;
+  return agree ? matching : [];
 }
 
 // what the kept fact states, and what only the other one states

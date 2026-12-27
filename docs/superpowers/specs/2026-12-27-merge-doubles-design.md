@@ -41,7 +41,8 @@ job held twice with other dates) is matched with none of them.
 
 In the transaction that saves the facts:
 
-- A match isn't added. Its lines go into the job or project of the match. A line that is there already isn't added.
+- A match isn't added. Its lines go into the job or project of the match. A line that is there already, under any
+  copy of it that the record holds, isn't added.
 - Where the import states something that the fact lacks (a date, a location, a field, an issuer), a pending revision
   with only that added is proposed. Nothing that is stated is overwritten. Nothing is proposed when the fact's newest
   revision is pending or rejected, so also not between two entries of one import.

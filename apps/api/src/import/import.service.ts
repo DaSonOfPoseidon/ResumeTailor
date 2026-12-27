@@ -28,7 +28,7 @@ import { profile, skill } from '../db/schema/facts.js';
 import { storedFile } from '../db/schema/files.js';
 import { jobStep, workflowRun } from '../db/schema/workflow.js';
 import { FactService } from '../facts/facts.service.js';
-import { filled, lineKey, type LiveFact, liveFacts, matchOf } from '../facts/same.js';
+import { filled, lineKey, type LiveFact, liveFacts, matchesOf } from '../facts/same.js';
 import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
@@ -297,11 +297,12 @@ export class ImportService implements OnModuleInit {
       });
       counts.added += 1;
     };
-    // the fact that says this already, if there is one
-    const held = async (payload: FactPayload): Promise<Held | null> => {
-      const found = matchOf(payload, record, canonical);
+    // the facts that say this already; the first of them is the one that is kept
+    const held = async (payload: FactPayload): Promise<Held[]> => {
+      const matches = matchesOf(payload, record, canonical);
+      const [found] = matches;
       if (!found) {
-        return null;
+        return matches;
       }
       counts.alreadyThere += 1;
       const more =
@@ -311,41 +312,49 @@ export class ImportService implements OnModuleInit {
         found.approvedNewest = null;
         counts.toApprove += 1;
       }
-      return found;
+      return matches;
     };
     const addUnlessHeld = async (containerId: string | null, payload: FactPayload) => {
-      if (!(await held(payload))) {
+      if ((await held(payload)).length === 0) {
         await add(containerId, payload);
       }
     };
-    // the job or project that `head` is of, made if the record has none, with `head`
+    // The job or project that `head` is of, made with `head` if the record has none. `all` are every one that the
+    // record holds of it: a line that stands in any of them is not added again.
     const containerFor = async (kind: ContainerKind, name: string, head: FactPayload) => {
-      const found = await held(head);
-      if (found) {
-        return found.containerId!;
+      const matches = await held(head);
+      if (matches.length > 0) {
+        return {
+          id: matches[0]!.containerId!,
+          all: new Set(matches.map(({ containerId }) => containerId!)),
+        };
       }
       const { id } = await this.facts.createContainer(kind, name, tx);
       await add(id, head);
-      return id;
+      return { id, all: new Set([id]) };
     };
-    const addLines = async (containerId: string, lines: Accomplishment[]) => {
+    const addLines = async (
+      { id, all }: { id: string; all: Set<string> },
+      lines: Accomplishment[],
+    ) => {
       for (const payload of lines.map(accomplishmentFact)) {
         const key = lineKey(payload.text);
         const there = record.some(
           (fact) =>
-            fact.containerId === containerId &&
+            fact.containerId !== null &&
+            all.has(fact.containerId) &&
             fact.payloads.some((one) => one.kind === 'accomplishment' && lineKey(one.text) === key),
         );
         if (there) {
           counts.alreadyThere += 1;
         } else {
-          await add(containerId, payload);
+          await add(id, payload);
         }
       }
     };
 
     for (const { accomplishments, ...job } of resume.jobs) {
-      const id = await containerFor('job', job.employer || job.title, {
+      const place = await containerFor('job', job.employer || job.title, {
         kind: 'employment',
         schemaVersion: 1,
         ...job,
@@ -354,25 +363,28 @@ export class ImportService implements OnModuleInit {
         location: orNull(job.location),
         period: periodOf(job.period),
       });
-      await addLines(id, accomplishments);
+      await addLines(place, accomplishments);
     }
     for (const { name, period, accomplishments } of resume.projects) {
       if (name === '' && accomplishments.length === 0) {
         continue;
       }
       // without a name there is nothing that heads it, and nothing to know it by
-      const id =
-        name === ''
-          ? (await this.facts.createContainer('project', UNTITLED_PROJECT, tx)).id
-          : await containerFor('project', name, {
-              kind: 'project',
-              schemaVersion: 1,
-              name,
-              period: projectPeriod(period),
-              // a link rarely survives as text, so the user adds one
-              url: null,
-            });
-      await addLines(id, accomplishments);
+      let place;
+      if (name === '') {
+        const { id } = await this.facts.createContainer('project', UNTITLED_PROJECT, tx);
+        place = { id, all: new Set([id]) };
+      } else {
+        place = await containerFor('project', name, {
+          kind: 'project',
+          schemaVersion: 1,
+          name,
+          period: projectPeriod(period),
+          // a link rarely survives as text, so the user adds one
+          url: null,
+        });
+      }
+      await addLines(place, accomplishments);
     }
     for (const education of resume.education) {
       await containerFor('school', education.institution || education.credential, {

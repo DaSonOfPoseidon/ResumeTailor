@@ -1,6 +1,6 @@
 import type { FactPayload, FactResponse, FactRevisionResponse } from '@resumetailor/shared';
 import { termIndex } from '../scoring/terms.js';
-import { filled, groupsOf, type LiveFact, liveFacts, matchOf, samePayload } from './same.js';
+import { filled, groupsOf, type LiveFact, liveFacts, matchesOf, samePayload } from './same.js';
 
 type Kind<K extends FactPayload['kind']> = Extract<FactPayload, { kind: K }>;
 const canonical = termIndex([{ canonical: 'Go', synonyms: ['Golang'] }]);
@@ -339,16 +339,18 @@ describe('groupsOf', () => {
   });
 });
 
-describe('matchOf', () => {
-  it('gives the first of the facts that say the same', () => {
+describe('matchesOf', () => {
+  it('gives the facts that say the same, in their order', () => {
     const [a, b] = [live(job()), live(job())];
 
-    expect(matchOf(job(), [live(job({ title: 'Lead' })), a, b], canonical)).toBe(a);
-    expect(matchOf(job({ title: 'Other' }), [a, b], canonical)).toBeNull();
+    expect(matchesOf(job(), [live(job({ title: 'Lead' })), a, b], canonical)).toEqual([a, b]);
+    expect(matchesOf(job({ title: 'Other' }), [a, b], canonical)).toEqual([]);
   });
 
   it('gives none when it fits facts that don’t fit each other', () => {
-    expect(matchOf(dated(null), [live(dated('2015')), live(dated('2020'))], canonical)).toBeNull();
+    expect(matchesOf(dated(null), [live(dated('2015')), live(dated('2020'))], canonical)).toEqual(
+      [],
+    );
   });
 });
 
