@@ -386,6 +386,82 @@ describe('results that are dropped', () => {
   });
 });
 
+describe('a second result with the same amount', () => {
+  const twice = 'Reduced page load time by 30% while cutting costs by 30%';
+  const load = change('page load time', '30%');
+  const costs = change('costs', '30%');
+  const metric = (subject: string): Accomplishment['metrics'][number] => ({
+    type: 'change',
+    id: '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a01',
+    direction: 'decrease',
+    subject,
+    by: 30,
+    unit: '%',
+    period: null,
+  });
+  const holding = (text: string, subjects: string[], ...found: Result[]) =>
+    detailsOf({ results: found, skills: [] }, line(text, { metrics: subjects.map(metric) }), {
+      dictionary: [],
+      record: [],
+    });
+
+  it('is offered beside a ticked one when the line holds the amount once more', () => {
+    const found = read(twice, load, costs);
+
+    expect(ticked(found)).toEqual(['reduced page load time by 30%']);
+    expect(found.drafts).toMatchObject([{ subject: 'costs' }]);
+    expect(read('Reduced page load time by 30% for costs', load, costs).drafts).toEqual([]);
+  });
+
+  it('keeps one of two identical readings, however often the line holds the amount', () => {
+    // not placed: a word that the line doesn't have in this field
+    const unplaced = change('Page load time', '30%', { what: 'more' });
+
+    const found = read(twice, load, unplaced, load, costs, costs);
+
+    expect(ticked(found)).toEqual(['reduced page load time by 30%']);
+    expect(found.drafts).toMatchObject([{ subject: 'costs' }]);
+  });
+
+  it('is offered beside one that the fact holds when the line holds the amount once more', () => {
+    const text = 'Then cut page load time by 30% while cutting costs by 30%';
+
+    expect(holding(text, ['load time'], costs).drafts).toMatchObject([{ subject: 'costs' }]);
+    expect(holding('Then cut costs by 30%', ['load time'], costs).drafts).toEqual([]);
+    expect(holding(text, ['load time', 'errors'], load, costs).drafts).toEqual([]);
+  });
+
+  it('is not the one that the fact holds, offered again', () => {
+    const found = holding(twice, ['page load time'], load, costs);
+
+    expect(found.results).toEqual([]);
+    expect(found.drafts).toMatchObject([{ subject: 'costs' }]);
+  });
+
+  it('is not offered for two ticked readings of one number', () => {
+    const counted = count('30%', 'in a year');
+    const text = 'Reduced page load time by 30% in a year';
+    expect(ticked(read(text, counted))).toHaveLength(1);
+
+    expect(ticked(read(text, change('page load time', '30%'), counted))).toEqual([
+      'reduced page load time by 30%',
+    ]);
+  });
+
+  it('needs both values of a range once more', () => {
+    const builds = range('build time', '40', '5');
+    const tests = range('test time', '40', '5');
+    const both = 'Reduced build time from 40 to 5 while cutting test time from 40 to 5';
+
+    const found = read(both, builds, tests);
+
+    expect(found.results).toHaveLength(1);
+    expect(found.drafts).toMatchObject([{ subject: 'test time' }]);
+    const one = 'Reduced build time from 40 to 5 while cutting test time for 40 users';
+    expect(read(one, builds, tests).drafts).toEqual([]);
+  });
+});
+
 describe('skills', () => {
   it('are ticked when the dictionary or the record knows them', () => {
     expect(

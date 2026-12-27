@@ -5,7 +5,6 @@ import {
   type FactSuggestion,
   type Metric,
   type ResultDraft,
-  wordingsOf,
 } from '@resumetailor/shared';
 import { findWhole, lowered } from '../common/words.js';
 import { amountOf, resultOf, uncut } from '../import/stated-result.js';
@@ -128,7 +127,7 @@ function countOf({ amount, what }: Result, line: string): ResultDraft | null {
 
 const DRAFTS = { change: changeOf, from_to: rangeOf, count: countOf };
 
-// The amounts of a result as they are written: a fact that has them needs no second result with them
+// The amounts of a result as they are written
 function amountsOf(result: Metric | ResultDraft): string {
   const values =
     result.type === 'count'
@@ -139,35 +138,58 @@ function amountsOf(result: Metric | ResultDraft): string {
   return values.map((value) => amountText(value, result.unit).toLowerCase()).join(' ');
 }
 
+// The same for two readings of one result: its amounts, and the words for what they measure or count
+const readingOf = (result: Metric | ResultDraft) =>
+  `${amountsOf(result)} ${lowered(result.type === 'count' ? result.what : result.subject)}`;
+
+// How often the line holds the amounts of a stated result
+function timesIn(line: string, { type, amount, from, to }: Result): number {
+  const times = (stated: string) => amountsIn(line, stated).length;
+  return type === 'from_to' ? Math.min(times(from), times(to)) : times(amount);
+}
+
 function resultsOf(stated: Result[], { use, text, metrics }: Accomplishment) {
   // a quoted line is used word for word, so a result would say nothing
   if (use === 'quote_only') {
     return { results: [], drafts: [] };
   }
   const line = flat(text);
-  const held = new Set(metrics.map(amountsOf));
-  const results = new Map<string, Metric>();
+  const readings = new Set<string>();
+  // how many results of the fact, and ticked ones, have these amounts
+  const accounted = new Map<string, number>();
+  const account = (result: Metric) => {
+    const amounts = amountsOf(result);
+    accounted.set(amounts, (accounted.get(amounts) ?? 0) + 1);
+    readings.add(readingOf(result));
+  };
+  // Whether it is no reading that is there already, and the line holds its amounts more often than the results
+  // that are there account for
+  const another = (result: Metric | ResultDraft, from: Result) => {
+    const taken = accounted.get(amountsOf(result)) ?? 0;
+    return !readings.has(readingOf(result)) && (taken === 0 || timesIn(line, from) > taken);
+  };
+  metrics.forEach(account);
+  const results: Metric[] = [];
   const unplaced: Result[] = [];
   for (const result of stated) {
     const metric = resultOf(result, line);
     if (!metric) {
       unplaced.push(result);
-    } else if (!held.has(amountsOf(metric))) {
-      // the wording without a time span: two readings of one result differ in nothing else
-      results.set(wordingsOf(metric)[0]!, metric);
+    } else if (another(metric, result)) {
+      results.push(metric);
+      account(metric);
     }
   }
-  for (const metric of results.values()) {
-    held.add(amountsOf(metric));
-  }
-  const drafts = new Map<string, ResultDraft>();
+  // after all the ticked ones, so that none of them is offered as a draft too
+  const drafts: ResultDraft[] = [];
   for (const result of unplaced) {
     const draft = DRAFTS[result.type](result, line);
-    if (draft && !held.has(amountsOf(draft))) {
-      drafts.set(JSON.stringify(draft), draft);
+    if (draft && another(draft, result)) {
+      drafts.push(draft);
+      readings.add(readingOf(draft));
     }
   }
-  return { results: [...results.values()], drafts: [...drafts.values()] };
+  return { results, drafts };
 }
 
 export type Known = {
