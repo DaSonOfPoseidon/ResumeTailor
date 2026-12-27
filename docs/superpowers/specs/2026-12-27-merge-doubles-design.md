@@ -43,6 +43,8 @@ In the transaction that saves the facts:
 
 - A match isn't added. Its lines go into the job or project of the match. A line that is there already, under any
   copy of it that the record holds, isn't added.
+- A later entry of the same file has to fit what the earlier entries that matched a fact state, so two stints beside
+  an undated job don't both count as it.
 - A line that is there already gets the results, skills and dates that only the import states, but no parts: they are a
   reading of the same words.
 - A project that the resume doesn't name is known by a line that it shares with an unnamed project of the record.

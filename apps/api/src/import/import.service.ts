@@ -312,6 +312,11 @@ export class ImportService implements OnModuleInit {
         return matches;
       }
       await alreadyHeld(found, payload);
+      // a later entry has to fit what this one states too, as it would in a later import: of two stints beside an
+      // undated job, the second is another job
+      for (const match of matches) {
+        match.payloads = [...match.payloads, payload];
+      }
       return matches;
     };
     // counts a fact that was there, and proposes what only this import states of it

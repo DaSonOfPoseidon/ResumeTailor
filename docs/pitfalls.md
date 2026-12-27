@@ -347,3 +347,7 @@ new class.
   waiting one, and nothing is overwritten, so the value that the user had corrected won, and the double was retired.
   Where several versions of one record count, say which speaks for it, and test a correction. Found by the gate on
   merging doubles (`apps/api/src/doubles/doubles.service.ts`).
+- **Matched against what was, not what was just written.** An import kept the record in memory and added to it what it
+  created, but not what it matched: two stints both counted as one undated job, and the second employment was lost. A
+  loop that compares against state it also changes updates that state for every entry, matched or added. Test two that
+  fit the same one and not each other. Found by Codex on merging doubles (`apps/api/src/import/import.service.ts`).

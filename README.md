@@ -112,9 +112,11 @@ Open the app at its address. It needs models before it can import a resume or re
    fallback. No page of the app starts `find_doubles` yet. For the app's own Ollama, follow [Local models](#local-models) instead.
 2. **Import your resume** on the Import page: a PDF or Word document (`.docx`) of up to 10 MB. A scan holds no text and is
    refused. Check the contact details that it shows: they head your resumes, and they are taken out of the text before a
-   model outside your network sees it. A further resume, such as a profile saved as a PDF, adds only what your record
-   doesn't hold: a job, school, project, skill or certification that is there already isn't added again. Where the new
-   file states more about one that you approved, such as a start date, that waits for your approval.
+   model outside your network sees it. A further resume, such as a profile saved as a PDF, adds what your record
+   doesn't hold. A job, school, project, skill or certification that is there already isn't added again, where both say
+   enough to tell: a job its employer and title, a school its name. Where the new file states more about one that you
+   approved, such as a start date, that waits for your approval, unless a change to it is waiting already or you rejected
+   the last one.
 3. **Approve the facts** on Your record. Nothing is used until you approve it. Correct what was read wrongly, and add what
    your old resume leaves out. **Fill the gaps** there goes through the facts that lack results, skills, dates and the
    like, one at a time: tick what your words already say, type what only you know, and **Save and approve**. **Read my

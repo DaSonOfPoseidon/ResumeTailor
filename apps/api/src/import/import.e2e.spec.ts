@@ -998,6 +998,33 @@ describe('an import into a record that holds some of it', () => {
     ]);
   });
 
+  it.each([
+    ['that was approved', true],
+    ['that this import adds', false],
+  ])('keeps two stints apart beside an undated job %s', async (_, held) => {
+    const job = { ...RESUME.jobs[0]!, period: { start: '', end: '' }, accomplishments: [] };
+    const nothing = { projects: [], education: [], skills: [] };
+    const stint = (start: string, end: string, text: string) => ({
+      ...job,
+      period: { start, end },
+      accomplishments: [line(text)],
+    });
+    const stints = [
+      stint('2015', '2017', 'Ran the sample desk'),
+      stint('2020', '2024', 'Led the sample team'),
+    ];
+    if (held) {
+      await imported({ ...nothing, jobs: [job] });
+      await approveAll();
+    }
+
+    await imported({ ...nothing, jobs: held ? stints : [job, ...stints] });
+
+    expect(await ofKind('employment')).toHaveLength(2);
+    const places = (await ofKind('accomplishment')).map(({ containerId }) => containerId);
+    expect(new Set(places).size).toBe(2);
+  });
+
   it('looks for a line under every copy of a job that the record holds twice', async () => {
     const [job] = RESUME.jobs;
     const nothing = { projects: [], education: [], skills: [] };
