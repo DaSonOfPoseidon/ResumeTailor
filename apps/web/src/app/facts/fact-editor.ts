@@ -14,7 +14,7 @@ import {
 type Field = { key: string; label: string; long?: boolean; hint?: string };
 
 export const DATE_HINT = 'Year, or year and month: 2021 or 2021-03';
-const FIELDS: Record<FactPayload['kind'], Field[]> = {
+export const FIELDS: Record<FactPayload['kind'], Field[]> = {
   employment: [
     { key: 'title', label: 'Title' },
     { key: 'employer', label: 'Employer' },
@@ -45,7 +45,7 @@ const FIELDS: Record<FactPayload['kind'], Field[]> = {
 };
 
 // The parts of an accomplishment's line, and how each is asked for
-const PARTS = [
+export const PARTS = [
   { key: 'action', label: 'What you did (verb)', example: 'reduced' },
   { key: 'object', label: 'What it was', example: 'page load time' },
   { key: 'method', label: 'How', example: 'by adding a cache' },
