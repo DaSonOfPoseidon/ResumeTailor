@@ -231,8 +231,8 @@ export class FactService {
   }
 
   // A retired fact is no longer used, and keeps its history
-  async retire(factId: string): Promise<void> {
-    const rows = await this.db
+  async retire(factId: string, db: Db | Tx = this.db): Promise<void> {
+    const rows = await db
       .update(fact)
       .set({ status: 'retired' })
       .where(eq(fact.id, factId))
@@ -240,6 +240,12 @@ export class FactService {
     if (rows.length === 0) {
       throw new NotFoundException(`No fact ${factId}`);
     }
+  }
+
+  // Every fact of one job, project or school goes into another, and the empty one is deleted
+  async mergeContainers(tx: Tx, from: string, into: string): Promise<void> {
+    await tx.update(fact).set({ containerId: into }).where(eq(fact.containerId, from));
+    await tx.delete(container).where(eq(container.id, from));
   }
 
   // Holds the record still for a change that rests on all of it: an import and a merge come one after another, and

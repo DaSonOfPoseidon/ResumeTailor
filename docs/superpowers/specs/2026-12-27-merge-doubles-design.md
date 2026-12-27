@@ -85,7 +85,8 @@ So no draft and no version breaks, and nothing in a finished version is written 
 
 Workflow `find_doubles`, run by the user's click (`POST /api/facts/doubles/find`), on a local model only, with no outside
 fallback. For each job or project that holds lines from more than one source (an imported file, or the user), the lines
-of each later source are compared with those of the earlier ones, at most 30 against 10 in one call. Code checks every
+of each later source are compared with those of the earlier ones, at most 30 (of 12,000 characters) against 10 in one
+call. Code checks every
 label of the reply. What it said is stored per pair of **revisions**, so a changed line is compared again. It goes on like
 the reading of lines for details: one call after the other, each saved as it comes, for at most an hour, the unanswered
 ones last.

@@ -29,6 +29,7 @@ import { DB } from '../jobs/jobs.module.js';
 import { readAssessment, writerAmongCheckers } from '../truth/assess.js';
 import { entriesIn, HEADED, headed, holding, newDocument } from './entries.js';
 import type { NewUnit } from './tailor.js';
+import type { entryHeading } from '../truth/code-checks.js';
 
 // as much as an integer column holds
 const MAX_REVISION = 2_147_483_647;
@@ -134,6 +135,62 @@ export class DraftService {
         .where(eq(documentDraft.id, draftId));
     }
     return draftId;
+  }
+
+  // Puts what stands under the entries of retired doubles into the entry of the fact that is kept, in every
+  // draft. What moved loses its check and approval, as after an edit. All of it is part of `tx`, which holds the
+  // drafts locked from then on.
+  async mergeEntries(
+    tx: Tx,
+    kept: { factId: string; containerId: string | null; heading: ReturnType<typeof entryHeading> },
+    retired: readonly string[],
+  ): Promise<void> {
+    const rows = await tx.select().from(documentDraft).orderBy(asc(documentDraft.id)).for('update');
+    for (const { id: draftId, document, revision } of rows) {
+      const before = structuredClone(document);
+      for (const section of document.sections) {
+        const doubles = section.entries.filter(({ id }) => retired.includes(id));
+        if (doubles.length === 0) {
+          continue;
+        }
+        let into = section.entries.find(({ id }) => id === kept.factId);
+        const moved: Unit[] = [];
+        if (!into) {
+          // the draft has none: a double's entry becomes it, also where the user had left the kept one out
+          into = doubles[0]!;
+          Object.assign(into, {
+            id: kept.factId,
+            containerId: kept.containerId,
+            ...kept.heading,
+          });
+          moved.push(...into.units);
+          if (document.removedEntries) {
+            document.removedEntries = document.removedEntries.filter((id) => id !== kept.factId);
+          }
+        }
+        for (const other of doubles.filter((one) => one !== into)) {
+          moved.push(...other.units);
+          into.units.push(...other.units);
+        }
+        if (into.units.length > MAX_ENTRY_UNITS) {
+          throw new ConflictException(
+            `A draft would have more than ${MAX_ENTRY_UNITS} texts under one of these. Remove some of them there first.`,
+          );
+        }
+        section.entries = section.entries.filter(
+          (entry) => entry === into || !doubles.includes(entry),
+        );
+        for (const unit of moved) {
+          await this.wipe(tx, draftId, unit.id);
+        }
+      }
+      if (!isDeepStrictEqual(document, before)) {
+        await tx
+          .update(documentDraft)
+          .set({ document, revision: next(revision), updatedAt: sql`now()` })
+          .where(eq(documentDraft.id, draftId));
+      }
+    }
   }
 
   // Adds new lines to an entry that holds only the user's own texts. A line of a fact that such a text
