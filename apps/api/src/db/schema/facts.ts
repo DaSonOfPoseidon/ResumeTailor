@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -131,6 +132,41 @@ export const factGapDismissal = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [primaryKey({ columns: [table.factId, table.gap] })],
+);
+
+// What a model on the user's network said of two achievement lines of one job or project: whether they describe
+// the same work. It is kept for the two revisions, so a changed line is compared again.
+export const lineComparison = pgTable(
+  'line_comparison',
+  {
+    firstRevisionId: uuid('first_revision_id')
+      .notNull()
+      .references(() => factRevision.id),
+    secondRevisionId: uuid('second_revision_id')
+      .notNull()
+      .references(() => factRevision.id),
+    same: boolean('same').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.firstRevisionId, table.secondRevisionId] })],
+);
+
+// What the user said of two achievement lines: that both stay, so they are not shown as a pair again, or which of
+// them was dropped as the double, so no import brings it back
+export const lineDecision = pgTable(
+  'line_decision',
+  {
+    firstFactId: uuid('first_fact_id')
+      .notNull()
+      .references(() => fact.id),
+    secondFactId: uuid('second_fact_id')
+      .notNull()
+      .references(() => fact.id),
+    // null where both stay
+    droppedFactId: uuid('dropped_fact_id').references(() => fact.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.firstFactId, table.secondFactId] })],
 );
 
 // The dictionary that says which names mean the same skill

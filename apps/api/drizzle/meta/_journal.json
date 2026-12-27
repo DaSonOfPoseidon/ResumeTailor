@@ -106,6 +106,13 @@
       "when": 1798385236623,
       "tag": "0014_watery_nightshade",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798396558853,
+      "tag": "0015_wild_hellfire_club",
+      "breakpoints": true
     }
   ]
 }

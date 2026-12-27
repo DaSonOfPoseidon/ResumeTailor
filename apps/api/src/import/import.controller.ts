@@ -3,6 +3,8 @@ import {
   Body,
   Controller,
   Get,
+  Param,
+  ParseUUIDPipe,
   Post,
   UploadedFile,
   UseInterceptors,
@@ -10,6 +12,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ImportRequest,
+  type ImportResultResponse,
   MAX_UPLOAD_BYTES,
   type OpenImportsResponse,
   type RunStartedResponse,
@@ -37,6 +40,11 @@ export class ImportController {
   @Get('import')
   async open(): Promise<OpenImportsResponse> {
     return { runs: await this.imports.open() };
+  }
+
+  @Get('import/:id')
+  result(@Param('id', ParseUUIDPipe) id: string): Promise<ImportResultResponse> {
+    return this.imports.result(id);
   }
 
   @Post('import')

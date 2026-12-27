@@ -17,19 +17,18 @@ import { workflowRun } from '../db/schema/workflow.js';
 import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
-import { MalformedOutputError, PermanentTaskError } from '../llm/errors.js';
+import { MalformedOutputError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
 import { findDetailsTask, type FoundDetails } from '../llm/tasks/find-details.js';
 import { FactService } from './facts.service.js';
 import { detailsOf } from './find-details.js';
+import { readEach } from './reading.js';
 
 // the workflow that has a local model read results and skills out of achievement lines
 const WORKFLOW = 'find_details';
 const OPEN = ['queued', 'running', 'awaiting_user'] as const;
 // the kinds whose fact heads its job, project or school
 const HEADS = new Set<FactKind>(['employment', 'project', 'education']);
-// An attempt asks about no further line after this long, so that it doesn't hold up the other work of the app
-const READING_BUDGET_MS = 60 * 60_000;
 
 type Accomplishment = Extract<FactPayload, { kind: 'accomplishment' }>;
 // an item with the id of the revision that is shown of it
@@ -56,8 +55,7 @@ const skillsIn = (payload: FactPayload) =>
 export class GapsService implements OnModuleInit {
   // the time, which a test sets
   clock = () => Date.now();
-  // Lines that were asked about and got no answer. A later attempt reads them last, so that they can't keep the
-  // others from being read.
+  // lines that were asked about and got no answer
   private readonly unanswered = new Set<string>();
 
   constructor(
@@ -150,65 +148,36 @@ export class GapsService implements OnModuleInit {
     }));
   }
 
-  // One step, one call for each line, each saved as it comes: a retry, a restart or the next reading goes on
-  // with what is left
-  private async readLines(ctx: StepContext): Promise<void> {
-    const began = this.clock();
-    const asked = new Set<string>();
-    // whether the model answered for any line of this attempt
-    let answered = false;
-    for (;;) {
-      ctx.signal.throwIfAborted();
-      // read again before each call: facts are changed and retired while this runs
-      const items = await this.snapshot((tx) => this.incomplete(tx));
-      const open = items.filter(
-        ({ revisionId, item: { payload, gaps, suggestion } }) =>
-          payload.kind === 'accomplishment' &&
-          suggestion === null &&
-          !asked.has(revisionId) &&
-          gaps.some((gap) => gap === 'results' || gap === 'skills'),
-      );
-      const next = open.find(({ revisionId }) => !this.unanswered.has(revisionId)) ?? open[0];
-      if (!next) {
-        break;
-      }
-      // what is unread stays without a suggestion, and the next reading goes on there
-      if (this.clock() - began >= READING_BUDGET_MS) {
-        break;
-      }
-      asked.add(next.revisionId);
-      const payload = next.item.payload as Accomplishment;
-      let reply: FoundDetails | null = null;
-      try {
-        reply = await this.ask(payload.text, ctx);
-      } finally {
-        // a call that was cancelled says nothing about its line
-        if (!reply && !ctx.signal.aborted) {
-          this.unanswered.add(next.revisionId);
+  // One step, one call for each line
+  private readLines(ctx: StepContext): Promise<void> {
+    return readEach({
+      signal: ctx.signal,
+      clock: this.clock,
+      unanswered: this.unanswered,
+      open: async () =>
+        (await this.snapshot((tx) => this.incomplete(tx))).filter(
+          ({ item: { payload, gaps, suggestion } }) =>
+            payload.kind === 'accomplishment' &&
+            suggestion === null &&
+            gaps.some((gap) => gap === 'results' || gap === 'skills'),
+        ),
+      keyOf: ({ revisionId }) => revisionId,
+      read: async ({ revisionId, item }) => {
+        const payload = item.payload as Accomplishment;
+        const reply = await this.ask(payload.text, ctx);
+        // nothing is stored for it, so the next reading asks again
+        if (!reply) {
+          return false;
         }
-      }
-      // nothing is stored for it, so the next reading asks again
-      if (!reply) {
-        continue;
-      }
-      answered = true;
-      const dictionary = await this.db.select().from(skill);
-      const record = (await this.facts.approvedFacts()).flatMap((fact) => skillsIn(fact.payload));
-      await this.db
-        .insert(factSuggestion)
-        .values({
-          revisionId: next.revisionId,
-          details: detailsOf(reply, payload, { dictionary, record }),
-        })
-        .onConflictDoNothing();
-    }
-    // A reading that got nothing says so, as a model that is set up wrongly answers for nothing. Another attempt
-    // of the job wouldn't change that.
-    if (asked.size > 0 && !answered) {
-      throw new PermanentTaskError(
-        'The model gave no usable answer for any line that it was asked about. If this happens again, check the model’s settings.',
-      );
-    }
+        const dictionary = await this.db.select().from(skill);
+        const record = (await this.facts.approvedFacts()).flatMap((fact) => skillsIn(fact.payload));
+        await this.db
+          .insert(factSuggestion)
+          .values({ revisionId, details: detailsOf(reply, payload, { dictionary, record }) })
+          .onConflictDoNothing();
+        return true;
+      },
+    });
   }
 
   // null when the model can't answer for this line, which doesn't stop the others

@@ -20,7 +20,7 @@ import {
   type Gap,
   missingPartsText,
 } from '@resumetailor/shared';
-import { asc, desc, eq } from 'drizzle-orm';
+import { asc, desc, eq, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
 import {
   container,
@@ -231,8 +231,8 @@ export class FactService {
   }
 
   // A retired fact is no longer used, and keeps its history
-  async retire(factId: string): Promise<void> {
-    const rows = await this.db
+  async retire(factId: string, db: Db | Tx = this.db): Promise<void> {
+    const rows = await db
       .update(fact)
       .set({ status: 'retired' })
       .where(eq(fact.id, factId))
@@ -240,6 +240,19 @@ export class FactService {
     if (rows.length === 0) {
       throw new NotFoundException(`No fact ${factId}`);
     }
+  }
+
+  // Every fact of one job, project or school goes into another, and the empty one is deleted
+  async mergeContainers(tx: Tx, from: string, into: string): Promise<void> {
+    await tx.update(fact).set({ containerId: into }).where(eq(fact.containerId, from));
+    await tx.delete(container).where(eq(container.id, from));
+  }
+
+  // Holds the record still for a change that rests on all of it: an import and a merge come one after another, and
+  // meanwhile no fact is revised, decided or retired
+  async lockRecord(tx: Tx): Promise<void> {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('record', 0))`);
+    await tx.select({ id: fact.id }).from(fact).orderBy(asc(fact.id)).for('update');
   }
 
   // The only facts that may be used as evidence

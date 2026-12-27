@@ -10,26 +10,31 @@ import {
 import {
   AccomplishmentFields,
   type ConfirmedContact,
+  type ContainerKind,
   type FactPayload,
   type FactSource,
   graduationOf,
+  type ImportCounts,
+  type ImportResultResponse,
   type OpenImportsResponse,
   Period,
   type UploadResponse,
   UNTITLED_PROJECT,
 } from '@resumetailor/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
-import { profile } from '../db/schema/facts.js';
+import { lineDecision, profile, skill } from '../db/schema/facts.js';
 import { storedFile } from '../db/schema/files.js';
-import { workflowRun } from '../db/schema/workflow.js';
+import { jobStep, workflowRun } from '../db/schema/workflow.js';
 import { FactService } from '../facts/facts.service.js';
+import { asLive, filled, lineKey, type LiveFact, liveFacts, matchesOf } from '../facts/same.js';
 import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
 import { PermanentTaskError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
+import { termIndex } from '../scoring/terms.js';
 import { orNull } from '../llm/tasks/fields.js';
 import { type ImportedResume, importResumeTask } from '../llm/tasks/import-resume.js';
 import { detectContact, withScheme } from './contact-block.js';
@@ -40,6 +45,14 @@ const WORKFLOW = 'import';
 const OPEN = ['queued', 'running', 'awaiting_user'] as const;
 
 type Accomplishment = ImportedResume['jobs'][number]['accomplishments'][number];
+
+// a fact of the record, and the revision that a proposal for it may follow: none while one waits or was rejected
+type Held = LiveFact & { approvedNewest: string | null };
+
+// what a done step keeps of what its import did
+const Done = z.object({
+  counts: z.object({ added: z.number(), alreadyThere: z.number(), toApprove: z.number() }),
+});
 
 const periodOf = ({ start, end }: { start: string; end: string }) => ({
   start: orNull(start),
@@ -61,7 +74,9 @@ const projectPeriod = (period: { start: string; end: string }): Period =>
 const partOf = (field: z.ZodType<string | null>, stated: string) =>
   field.safeParse(stated).data ?? null;
 
-const accomplishmentFact = (accomplishment: Accomplishment): FactPayload => {
+type LineFact = Extract<FactPayload, { kind: 'accomplishment' }>;
+
+const accomplishmentFact = (accomplishment: Accomplishment): LineFact => {
   const { text, action, object, method, context, skills, period, results } = accomplishment;
   const dates =
     period.start === '' && period.end === '' ? undefined : Period.safeParse(periodOf(period)).data;
@@ -223,6 +238,20 @@ export class ImportService implements OnModuleInit {
     return failed.length > 0;
   }
 
+  // What the import did, once it is done
+  async result(runId: string): Promise<ImportResultResponse> {
+    const [run] = await this.db
+      .select({ output: jobStep.output })
+      .from(workflowRun)
+      .innerJoin(jobStep, eq(jobStep.workflowRunId, workflowRun.id))
+      .where(and(eq(workflowRun.id, runId), eq(workflowRun.kind, WORKFLOW)));
+    if (!run) {
+      throw new NotFoundException(`No import ${runId}`);
+    }
+    return { result: Done.safeParse(run.output).data?.counts ?? null };
+  }
+
+  // Adds what the record doesn't hold yet. What this resume adds to a fact that it holds is a pending revision.
   private async saveFacts(tx: Tx, output: unknown, ctx: StepContext): Promise<void> {
     const parsed = importResumeTask.schema.safeParse(output);
     if (!parsed.success) {
@@ -230,13 +259,139 @@ export class ImportService implements OnModuleInit {
       throw new PermanentTaskError('The facts of this resume could not be saved', parsed.error);
     }
     const resume = parsed.data;
-    const source: FactSource = { kind: 'imported', fileId: ctx.subjectId!, runId: ctx.runId };
-    const add = (containerId: string | null, payload: FactPayload) =>
-      this.facts.createFact(containerId, payload, source, tx);
+    const counts = await this.addMissing(tx, resume, {
+      kind: 'imported',
+      fileId: ctx.subjectId!,
+      runId: ctx.runId,
+    });
+    await tx
+      .update(jobStep)
+      .set({ output: { ...resume, counts } })
+      .where(eq(jobStep.id, ctx.stepId));
+  }
+
+  private async addMissing(
+    tx: Tx,
+    resume: ImportedResume,
+    source: FactSource,
+  ): Promise<ImportCounts> {
+    await this.facts.lockRecord(tx);
+    const canonical = termIndex(await tx.select().from(skill));
+    const { containers, facts } = await this.facts.record(tx);
+    // the lines that the user dropped as doubles
+    const dropped = new Set(
+      (await tx.select({ id: lineDecision.droppedFactId }).from(lineDecision)).map(({ id }) => id),
+    );
+    // the projects that no resume named
+    const untitled = new Set(
+      containers
+        .filter(({ kind, name }) => kind === 'project' && name === UNTITLED_PROJECT)
+        .map(({ id }) => id),
+    );
+    // the record, and then also what this import added: two of its entries can say the same
+    const record: Held[] = [
+      ...liveFacts({ containers, facts }).map((fact) => ({
+        ...fact,
+        approvedNewest: fact.newest.status === 'approved' ? fact.newest.id : null,
+      })),
+      // a dropped line counts as there, so it doesn't come back, and nothing is proposed for it
+      ...facts
+        .filter(({ id }) => dropped.has(id))
+        .map((fact) => ({ ...asLive(fact), approvedNewest: null })),
+    ];
+    const counts: ImportCounts = { added: 0, alreadyThere: 0, toApprove: 0 };
+
+    const add = async (containerId: string | null, payload: FactPayload) => {
+      const { factId } = await this.facts.createFact(containerId, payload, source, tx);
+      record.push({
+        factId,
+        kind: payload.kind,
+        containerId,
+        payloads: [payload],
+        inUse: false,
+        rejected: false,
+        approvedNewest: null,
+      });
+      counts.added += 1;
+    };
+    // the facts that say this already; the first of them is the one that is kept
+    const held = async (payload: FactPayload): Promise<Held[]> => {
+      const matches = matchesOf(payload, record, canonical);
+      const [found] = matches;
+      if (!found) {
+        return matches;
+      }
+      await alreadyHeld(found, payload);
+      // a later entry has to fit what this one states too, as it would in a later import: of two stints beside an
+      // undated job, the second is another job
+      for (const match of matches) {
+        match.payloads = [...match.payloads, payload];
+      }
+      return matches;
+    };
+    // counts a fact that was there, and proposes what this import adds to it
+    const alreadyHeld = async (fact: Held, payload: FactPayload) => {
+      counts.alreadyThere += 1;
+      const more =
+        fact.approvedNewest === null ? null : filled(fact.payloads[0]!, payload, canonical);
+      if (more) {
+        await this.facts.proposeRevision(fact.factId, more, source, fact.approvedNewest!, tx);
+        fact.approvedNewest = null;
+        counts.toApprove += 1;
+      }
+    };
+    // the lines of these places that say one of these texts
+    const linesOf = (places: Set<string>, texts: Set<string>) =>
+      record.filter(
+        (fact) =>
+          fact.containerId !== null &&
+          places.has(fact.containerId) &&
+          fact.payloads.some(
+            (one) => one.kind === 'accomplishment' && texts.has(lineKey(one.text)),
+          ),
+      );
+    const addUnlessHeld = async (containerId: string | null, payload: FactPayload) => {
+      if ((await held(payload)).length === 0) {
+        await add(containerId, payload);
+      }
+    };
+    // The job or project that `head` is of, made with `head` if the record has none. `all` are every one that the
+    // record holds of it: a line that stands in any of them is not added again.
+    const containerFor = async (kind: ContainerKind, name: string, head: FactPayload) => {
+      const matches = await held(head);
+      if (matches.length > 0) {
+        return {
+          id: matches[0]!.containerId!,
+          all: new Set(matches.map(({ containerId }) => containerId!)),
+        };
+      }
+      const { id } = await this.facts.createContainer(kind, name, tx);
+      await add(id, head);
+      return { id, all: new Set([id]) };
+    };
+    const addLines = async (
+      { id, all }: { id: string; all: Set<string> },
+      lines: Accomplishment[],
+    ) => {
+      for (const payload of lines.map(accomplishmentFact)) {
+        const [there] = linesOf(all, new Set([lineKey(payload.text)]));
+        if (there) {
+          // the parts are a reading of the words, which the record has; what else is read of them may be new
+          await alreadyHeld(there, {
+            ...payload,
+            action: null,
+            object: null,
+            method: null,
+            context: null,
+          });
+        } else {
+          await add(id, payload);
+        }
+      }
+    };
 
     for (const { accomplishments, ...job } of resume.jobs) {
-      const { id } = await this.facts.createContainer('job', job.employer || job.title, tx);
-      await add(id, {
+      const place = await containerFor('job', job.employer || job.title, {
         kind: 'employment',
         schemaVersion: 1,
         ...job,
@@ -245,38 +400,35 @@ export class ImportService implements OnModuleInit {
         location: orNull(job.location),
         period: periodOf(job.period),
       });
-      for (const accomplishment of accomplishments) {
-        await add(id, accomplishmentFact(accomplishment));
-      }
+      await addLines(place, accomplishments);
     }
     for (const { name, period, accomplishments } of resume.projects) {
       if (name === '' && accomplishments.length === 0) {
         continue;
       }
-      const { id } = await this.facts.createContainer('project', name || UNTITLED_PROJECT, tx);
-      // without a name there is nothing that heads it
-      if (name !== '') {
-        const dates = projectPeriod(period);
-        await add(id, {
+      // without a name there is nothing that heads it, and only its lines to know it by
+      let place;
+      if (name === '') {
+        const texts = new Set(accomplishments.map(({ text }) => lineKey(text)));
+        const known = linesOf(untitled, texts).map(({ containerId }) => containerId!);
+        const id =
+          known[0] ?? (await this.facts.createContainer('project', UNTITLED_PROJECT, tx)).id;
+        untitled.add(id);
+        place = { id, all: new Set([id, ...known]) };
+      } else {
+        place = await containerFor('project', name, {
           kind: 'project',
           schemaVersion: 1,
           name,
-          period: dates,
+          period: projectPeriod(period),
           // a link rarely survives as text, so the user adds one
           url: null,
         });
       }
-      for (const accomplishment of accomplishments) {
-        await add(id, accomplishmentFact(accomplishment));
-      }
+      await addLines(place, accomplishments);
     }
     for (const education of resume.education) {
-      const { id } = await this.facts.createContainer(
-        'school',
-        education.institution || education.credential,
-        tx,
-      );
-      await add(id, {
+      await containerFor('school', education.institution || education.credential, {
         kind: 'education',
         schemaVersion: 1,
         ...education,
@@ -287,7 +439,7 @@ export class ImportService implements OnModuleInit {
       });
     }
     for (const certification of resume.certifications) {
-      await add(null, {
+      await addUnlessHeld(null, {
         kind: 'certification',
         schemaVersion: 1,
         ...certification,
@@ -296,12 +448,18 @@ export class ImportService implements OnModuleInit {
         expires: orNull(certification.expires),
       });
     }
-    const skills = new Map(resume.skills.map((skill) => [skill.toLowerCase(), skill]));
-    for (const skill of skills.values()) {
-      await add(null, { kind: 'skill_claim', schemaVersion: 1, skill, detail: null });
+    const skills = new Map(resume.skills.map((name) => [name.toLowerCase(), name]));
+    for (const name of skills.values()) {
+      await addUnlessHeld(null, {
+        kind: 'skill_claim',
+        schemaVersion: 1,
+        skill: name,
+        detail: null,
+      });
     }
     for (const eligibility of resume.eligibility) {
-      await add(null, { kind: 'eligibility', schemaVersion: 1, ...eligibility });
+      await addUnlessHeld(null, { kind: 'eligibility', schemaVersion: 1, ...eligibility });
     }
+    return counts;
   }
 }

@@ -339,3 +339,19 @@ new class.
   only what the user typed is carried over, and a form that holds the whole record can't be saved over the new one.
   Test it with what is incomplete or no longer shown, and check the message that says what stays.
   Found by the gate on filling the gaps (`apps/web/src/app/facts/gaps.page.ts`).
+- **Read from one place, carried over from another.** Two schools counted as the same by a field written after the
+  comma of the credential, but what filled one from the other copied only the separate field: the field was lost, or
+  was added beside the credential that held it. Where a comparison reads a value from somewhere, whatever carries it
+  over reads it there too, through the same function. Found by the gate on merging doubles (`apps/api/src/facts/same.ts`).
+- **The older version folded first.** A merge added what a double's versions state, the approved one before the
+  waiting one, and nothing is overwritten, so the value that the user had corrected won, and the double was retired.
+  Where several versions of one record count, say which speaks for it, and test a correction. Found by the gate on
+  merging doubles (`apps/api/src/doubles/doubles.service.ts`).
+- **Matched against what was, not what was just written.** An import kept the record in memory and added to it what it
+  created, but not what it matched: two stints both counted as one undated job, and the second employment was lost. A
+  loop that compares against state it also changes updates that state for every entry, matched or added. Test two that
+  fit the same one and not each other. Found by Codex on merging doubles (`apps/api/src/import/import.service.ts`).
+- **A rule loosened, and the promise beside it left.** Two schools came to count as the same when one field only held
+  more parts than the other, while a field that is filled in is never changed, so the README's "what the new file adds
+  waits for your approval" no longer held. When more things count as the same, say for each extra thing what carries it
+  over, or that nothing does. Found by the gate on merging doubles (`apps/api/src/facts/same.ts`).

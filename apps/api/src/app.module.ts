@@ -3,6 +3,7 @@ import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common
 import { APP_GUARD } from '@nestjs/core';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { ENV, loadEnv } from './config/env.js';
+import { DoublesModule } from './doubles/doubles.module.js';
 import { DraftsModule } from './drafts/drafts.module.js';
 import { FactsModule } from './facts/facts.module.js';
 import { HealthController } from './health/health.controller.js';
@@ -24,6 +25,7 @@ import { CsrfMiddleware } from './security/csrf.middleware.js';
     SettingsModule,
     FactsModule,
     ImportModule,
+    DoublesModule,
     PostingsModule,
     DraftsModule,
     RenderModule,
