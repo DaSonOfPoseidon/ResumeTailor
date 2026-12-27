@@ -186,6 +186,8 @@ export class FactEditor {
   readonly busy = input(false);
   readonly saveLabel = input('Save change');
   readonly discardLabel = input('Discard change');
+  // results that another form started, which follow those of the payload, filled in as far as they are
+  readonly extraResults = input<readonly ResultValues[]>([]);
   // what the server said about the last save
   readonly error = input<string | null>(null);
   readonly save = output<FactPayload>();
@@ -211,7 +213,9 @@ export class FactEditor {
   });
   protected readonly results = linkedSignal<ResultValues[]>(() => {
     const payload = this.payload();
-    return payload.kind === 'accomplishment' ? payload.metrics.map(valuesOf) : [];
+    return payload.kind === 'accomplishment'
+      ? [...payload.metrics.map(valuesOf), ...this.extraResults()]
+      : [];
   });
   protected readonly uncovered = computed(() => {
     const { quoteOnly, text, skills } = this.parts();
