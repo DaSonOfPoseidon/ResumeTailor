@@ -75,10 +75,11 @@ function offersChoice(quote: string, terms: readonly string[]): boolean {
 type Found = AnalyzedPosting['required'][number];
 
 // The groups of one list: what a quote of the posting offers as a choice is one of them, and every other item
-// is a group of its own. An item of a choice is never also asked for by itself, whatever its other quotes say,
-// as decided: a posting that offers "Java or Kotlin" and elsewhere asks for Java alone is read as the choice.
-// This errs on the lenient side. It touches only the application's score, never what a resume says, and the
-// user sees all the quotes.
+// is a group of its own. An item of a choice is never also a group of its own, whatever its other quotes say,
+// as decided: where the model gives Java once, with a quote that offers "Java or Kotlin" and one that asks for
+// Java alone, it is read as the choice. This errs on the lenient side. It touches only the application's score,
+// never what a resume says, and the user sees all the quotes. Items are not tied by their term, so where the
+// model gives Java a second time, as an item of its own, that one is asked for by itself.
 function groupsOf(found: readonly Found[], importance: Requirement['importance'], posting: string) {
   const inPosting = (quote: string) => contains(posting, comparable(quote));
   const quoting = new Map<string, Found[]>();

@@ -280,6 +280,20 @@ describe('readAnalysis', () => {
     expect(analysis.dropped).toEqual([]);
   });
 
+  it('asks by itself for a term that the model returns a second time, apart from the choice', () => {
+    const [alone, choice] = ['You must know Java', 'written in Java or Kotlin'];
+    const analysis = read(
+      [found('Java', alone), found('Java', choice), found('Kotlin', choice)],
+      [],
+      'You must know Java. Our services are written in Java or Kotlin.',
+    );
+
+    expect(quoted(analysis)).toEqual([
+      ['all_of', `Java: ${alone}`],
+      ['any_of', `Java: ${choice}`, `Kotlin: ${choice}`],
+    ]);
+  });
+
   it('keeps both of two choices that share a term', () => {
     const [first, second] = ['Java or Kotlin', 'Java or Scala'];
     const analysis = read(

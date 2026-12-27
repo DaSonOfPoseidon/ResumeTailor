@@ -366,10 +366,11 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     so an alternative with more words, such as "BS in CS or 4 years' experience", comes out as two
     requirements. A "/" is not read as "or": in "Java/Kotlin or Scala" all three are asked for, on purpose, which
     errs on the strict side.
-  - An item of a choice is never also a group of its own, whatever its other quotes say. This is decided: a
-    posting that offers "Java or Kotlin" and elsewhere asks for Java alone is read as the choice. It errs on the
-    lenient side, touches only the application's score and never what a resume says, and the user sees all the
-    quotes. An item can stand in more than one choice.
+  - An item of a choice is never also a group of its own, whatever its other quotes say. This is decided: where
+    the model gives Java once, with a quote that offers "Java or Kotlin" and one that asks for Java alone, it is
+    read as the choice. It errs on the lenient side, touches only the application's score and never what a resume
+    says, and the user sees all the quotes. Items are not tied by their term: where the model gives Java a second
+    time, as an item of its own, that one is asked for by itself. An item can stand in more than one choice.
   - Code checks that each `source_quote` really appears in the posting, which catches invented
     requirements.
   - A choice is made only from a quote that the posting has, so each side of it has one. An analysis stored by an
