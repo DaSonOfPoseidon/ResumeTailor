@@ -109,7 +109,7 @@ Open the app at its address. It needs models before it can import a resume or re
    `import_resume`, `posting_analysis`, `fit_assessment`, `tailor_entry`, `truth_check`, `find_details` and
    `find_doubles`. The last two read your own lines, `find_details` for results and skills that they name and
    `find_doubles` for two that describe the same work. Both run only on a model on your network, with no outside
-   fallback. No page of the app starts `find_doubles` yet. For the app's own Ollama, follow [Local models](#local-models) instead.
+   fallback. For the app's own Ollama, follow [Local models](#local-models) instead.
 2. **Import your resume** on the Import page: a PDF or Word document (`.docx`) of up to 10 MB. A scan holds no text and is
    refused. Check the contact details that it shows: they head your resumes, and they are taken out of the text before a
    model outside your network sees it. A further resume, such as a profile saved as a PDF, adds what your record
@@ -120,9 +120,13 @@ Open the app at its address. It needs models before it can import a resume or re
    in stays as it is, so a further field of study isn't added to a field that names one. A line's skills are added to,
    and a line without results gets the file's.
 3. **Approve the facts** on Your record. Nothing is used until you approve it. Correct what was read wrongly, and add what
-   your old resume leaves out. **Fill the gaps** there goes through the facts that lack results, skills, dates and the
-   like, one at a time: tick what your words already say, type what only you know, and **Save and approve**. **Read my
-   lines for details** on that page has the `find_details` model find results and skills that your lines name.
+   your old resume leaves out. After a further resume, start with **Doubles** there: it lists what is in your record
+   twice, and **Merge** makes one of each. Then **Compare my lines** has the `find_doubles` model look, in each job or
+   project, for lines from different files, or typed by you, that may describe the same work. For each pair you choose
+   **Keep both**, **Keep the first** or **Keep the second**; keeping one stops using the other. **Fill the gaps** there
+   goes through the facts that lack results, skills, dates and the like, one at a time: tick what your words already say,
+   type what only you know, and **Save and approve**. **Read my lines for details** on that page has the `find_details`
+   model find results and skills that your lines name.
 4. **Add a posting** on the Applications page. Answer its questions about what your record doesn't show, then **Tailor a
    resume**, approve each line, and **Finalize** to download the PDF.
 

@@ -1,7 +1,7 @@
 # Merge what two imports both hold: design
 
 Asked for by the user on 2026-12-27: "de-duplication between imports so it only adds new data". Built in two pull
-requests: the API first, then the page on Your record.
+requests: the API, and then the Doubles page on Your record with what the Import page says of a run.
 
 **Why.** A second resume, or a profile exported as a PDF, repeats most of the first one. Every import added all of it, so
 the same job, degree, project and skill stood in the record twice.

@@ -2,7 +2,12 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import type { FactPayload, FactResponse, FactRevisionResponse } from '@resumetailor/shared';
+import type {
+  DoublesResponse,
+  FactPayload,
+  FactResponse,
+  FactRevisionResponse,
+} from '@resumetailor/shared';
 import { FactsPage } from './facts.page';
 
 type Accomplishment = Extract<FactPayload, { kind: 'accomplishment' }>;
@@ -57,6 +62,16 @@ async function settle(fixture: ComponentFixture<unknown>): Promise<void> {
   fixture.detectChanges();
 }
 
+const NO_DOUBLES: DoublesResponse = { run: null, merges: [], lines: [], toCompare: 0 };
+// only their number counts for the link
+const doubles = (merges: number, lines: number, toCompare = 0) =>
+  ({
+    run: null,
+    merges: Array.from({ length: merges }, () => ({})),
+    lines: Array.from({ length: lines }, () => ({})),
+    toCompare,
+  }) as DoublesResponse;
+
 async function render(facts: FactResponse[]) {
   TestBed.configureTestingModule({
     providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
@@ -64,8 +79,8 @@ async function render(facts: FactResponse[]) {
   const http = TestBed.inject(HttpTestingController);
   const fixture = TestBed.createComponent(FactsPage);
   fixture.detectChanges();
-  // the record, and with it how many facts lack something
-  const answer = async (list = facts, lacking = 0) => {
+  // the record, and with it how many facts lack something and what is there twice
+  const answer = async (list = facts, lacking = 0, doubles = NO_DOUBLES) => {
     http
       .expectOne('/api/facts')
       .flush({ containers: [{ id: 'job', kind: 'job', name: 'Example Works' }], facts: list });
@@ -73,6 +88,7 @@ async function render(facts: FactResponse[]) {
     http
       .expectOne('/api/facts/gaps')
       .flush({ run: null, items: Array.from({ length: lacking }, () => ({})) });
+    http.expectOne('/api/facts/doubles').flush(doubles);
     await settle(fixture);
   };
   await answer();
@@ -116,8 +132,29 @@ describe('FactsPage', () => {
     http.expectOne('/api/facts').flush({ containers: [], facts: [] });
     await settle(fixture);
     http.expectOne('/api/facts/gaps').flush(null, { status: 500, statusText: 'No' });
+    http.expectOne('/api/facts/doubles').flush(null, { status: 500, statusText: 'No' });
     await settle(fixture);
     expect(root.querySelector('[data-test="gaps"]')!.textContent!.trim()).toBe('Fill the gaps');
+    const link = root.querySelector('[data-test="doubles"]')!;
+    expect(link.textContent!.trim()).toBe('Doubles');
+    expect(link.getAttribute('href')).toBe('/facts/doubles');
+  });
+
+  it.each([
+    ['how many there are to merge and to decide', doubles(2, 5), 'Doubles (7)'],
+    ['no number where lines are only left to compare', doubles(0, 0, 3), 'Doubles'],
+    ['nothing where nothing is there twice or left to compare', doubles(0, 0), undefined],
+  ])('links to the doubles with %s', async (_, counted, text) => {
+    const { root, answer, click, http, fixture } = await render([
+      factOf('f', revision('r1', 'Text', 'pending')),
+    ]);
+    const link = () => root.querySelector('[data-test="doubles"]');
+    expect(link()).toBeNull();
+    await click('approve');
+    http.expectOne('/api/facts/revisions/r1/decision').flush(null);
+    await settle(fixture);
+    await answer([], 0, counted);
+    expect(link()?.textContent!.trim()).toBe(text);
   });
 
   it('shows the version in use and the changed one side by side', async () => {

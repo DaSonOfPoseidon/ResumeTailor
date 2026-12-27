@@ -19,6 +19,11 @@ export const routes: Routes = [
     title: 'Fill the gaps',
     loadComponent: () => import('./facts/gaps.page').then((m) => m.GapsPage),
   },
+  {
+    path: 'facts/doubles',
+    title: 'Doubles',
+    loadComponent: () => import('./facts/doubles.page').then((m) => m.DoublesPage),
+  },
   { path: 'import', title: 'Import a resume', component: ImportPage },
   { path: 'applications', title: 'Applications', component: ApplicationsPage },
   { path: 'applications/new', title: 'Add a posting', component: NewApplicationPage },

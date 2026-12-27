@@ -1,11 +1,16 @@
 import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import type { OpenImportsResponse, RunResponse, UploadResponse } from '@resumetailor/shared';
+import type {
+  ImportCounts,
+  OpenImportsResponse,
+  RunResponse,
+  UploadResponse,
+} from '@resumetailor/shared';
 import { map } from 'rxjs';
 import { errorText } from '../shared/error-text';
 import { RunStatus } from '../shared/run-status';
-import { FactsApi } from './facts-api';
+import { FactsApi, hasDoubles } from './facts-api';
 
 const LISTS = [
   { key: 'emails', label: 'Emails' },
@@ -20,6 +25,23 @@ const linesOf = (text: string) =>
     .map((line) => line.trim())
     .filter((line) => line !== '');
 
+// What the import did, in words
+function countsText({ added, alreadyThere, toApprove }: ImportCounts): string {
+  const first =
+    added === 0
+      ? 'No new facts were added.'
+      : `Added ${added} new ${added === 1 ? 'fact' : 'facts'}.`;
+  if (alreadyThere === 0) {
+    return first;
+  }
+  const there = `${alreadyThere} ${alreadyThere === 1 ? 'was' : 'were'} already in your record`;
+  if (toApprove === 0) {
+    return `${first} ${there}.`;
+  }
+  const got = alreadyThere === 1 ? 'it' : `${toApprove} of them`;
+  return `${first} ${there}; ${got} got new details to approve.`;
+}
+
 // Upload a resume, confirm the contact details, follow the import
 @Component({
   selector: 'app-import-page',
@@ -30,8 +52,17 @@ const linesOf = (text: string) =>
       <p role="alert" class="error">{{ error() }}</p>
     }
     @if (runId(); as id) {
-      <app-run-status [runId]="id" (ended)="outcome.set($event)" />
+      <app-run-status [runId]="id" (ended)="ended(id, $event)" />
       @if (outcome() === 'succeeded') {
+        @if (added(); as sentence) {
+          <p data-test="added">{{ sentence }}</p>
+        }
+        @if (doubled()) {
+          <p>
+            Something may be in your record twice:
+            <a routerLink="/facts/doubles">Doubles</a>
+          </p>
+        }
         <p>
           Nothing is used until you approve it. <a routerLink="/facts/gaps">Fill the gaps</a> on
           your record then asks for what the facts lack.
@@ -146,6 +177,9 @@ export class ImportPage {
   protected readonly confirmed = signal(false);
   protected readonly busy = signal(false);
   protected readonly outcome = signal<RunResponse['status'] | null>(null);
+  // of the import that is followed, once it succeeded
+  protected readonly added = signal<string | null>(null);
+  protected readonly doubled = signal(false);
   protected readonly error = signal<string | null>(null);
 
   protected readonly open = signal<OpenImportsResponse['runs']>([]);
@@ -157,11 +191,33 @@ export class ImportPage {
       const following = this.runId() !== null;
       untracked(() => {
         this.outcome.set(null);
+        this.added.set(null);
+        this.doubled.set(false);
         if (!following) {
           this.loadOpen().catch((error: unknown) => this.error.set(errorText(error)));
         }
       });
     });
+  }
+
+  protected async ended(runId: string, status: RunResponse['status']): Promise<void> {
+    this.outcome.set(status);
+    if (status !== 'succeeded') {
+      return;
+    }
+    // a help beside the facts: what can't be loaded is not said
+    const [added, doubled] = await Promise.all([
+      this.api.importResult(runId).then(
+        ({ result }) => result && countsText(result),
+        () => null,
+      ),
+      this.api.doubles().then(hasDoubles, () => false),
+    ]);
+    // another import can be followed by now
+    if (this.runId() === runId) {
+      this.added.set(added);
+      this.doubled.set(doubled);
+    }
   }
 
   private async loadOpen(): Promise<void> {

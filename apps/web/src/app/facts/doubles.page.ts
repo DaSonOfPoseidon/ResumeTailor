@@ -1,0 +1,528 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { RouterLink } from '@angular/router';
+import type {
+  DecideLinesRequest,
+  DoubleFact,
+  DoublesResponse,
+  FactKind,
+  FactsResponse,
+  RunResponse,
+} from '@resumetailor/shared';
+import { ModelNote } from '../applications/model-note';
+import { ConfirmButton } from '../shared/confirm-button';
+import { errorText } from '../shared/error-text';
+import { RunStatus } from '../shared/run-status';
+import { factText } from './fact-text';
+import { FactsApi } from './facts-api';
+
+type Group = DoublesResponse['merges'][number];
+type Pair = DoublesResponse['lines'][number];
+type Keep = DecideLinesRequest['keep'];
+
+// the comparison that goes on: the page follows it
+const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_user'];
+
+// what goes before a name that doesn't say what it is of
+const PREFIXES: Partial<Record<FactKind, string>> = {
+  skill_claim: 'Skill',
+  certification: 'Certification',
+  project: 'Project',
+  eligibility: 'Eligibility',
+};
+
+const groupKey = ({ keep }: Group) => keep.factId;
+const pairKey = ({ first, second }: Pair) => `${first.factId} ${second.factId}`;
+const requestOf = ({ keep, others }: Group) => ({
+  keepFactId: keep.factId,
+  otherFactIds: others.map(({ factId }) => factId),
+  basedOnRevisionIds: [keep, ...others].map(({ basedOnRevisionId }) => basedOnRevisionId),
+});
+
+// What each copy states that not all of them do, or null where they state the same
+function copiesOf({ keep, others }: Group): { label: string; states: string[] }[] | null {
+  const stated = [keep, ...others].map(({ payload }) => {
+    const { main, details } = factText(payload);
+    return [main, ...details];
+  });
+  const own = stated.map((states) =>
+    states.filter((state) => !stated.every((other) => other.includes(state))),
+  );
+  return own.every((states) => states.length === 0)
+    ? null
+    : own.map((states, i) => ({ label: i === 0 ? 'Kept' : 'Double', states }));
+}
+
+// What is in the record twice, merged with a click, and then the lines that may say the same
+@Component({
+  selector: 'app-doubles-page',
+  imports: [RouterLink, ModelNote, RunStatus, ConfirmButton],
+  template: `
+    <h1>Doubles</h1>
+    <p><a routerLink="/facts">Back to your record</a></p>
+    @if (loadError()) {
+      <p role="alert" class="error">{{ loadError() }}</p>
+      <button type="button" data-test="load-again" (click)="reload()">Try again</button>
+    }
+    <p role="status" data-test="done">{{ done() }}</p>
+    @if (failure(); as f) {
+      @if (!isShown(f.at)) {
+        <p role="alert" class="error" data-test="failure" tabindex="-1">{{ f.text }}</p>
+      }
+    }
+    @if (data(); as d) {
+      @if (d.merges.length > 0) {
+        <section aria-labelledby="merges-head">
+          <h2 id="merges-head">In your record twice</h2>
+          <p class="note">
+            Achievements of both move under one. Nothing is deleted, and new details wait for your
+            approval.
+          </p>
+          @if (d.merges.length > 1) {
+            <!-- a new button for other groups: the second click is about what the first one showed -->
+            @for (key of [mergeKey()]; track key) {
+              <app-confirm-button
+                [label]="'Merge all ' + d.merges.length"
+                question="Merge all of these?"
+                keepLabel="Not now"
+                [disabled]="busy()"
+                (confirmed)="mergeAll()"
+              />
+            }
+          }
+          @for (group of d.merges; track group.keep.factId; let i = $index) {
+            <div class="group" data-test="group" [attr.data-key]="group.keep.factId">
+              <h3 [id]="'group-' + i" tabindex="-1">{{ name(group) }}</h3>
+              @if (copies(group); as all) {
+                <ul>
+                  @for (copy of all; track $index) {
+                    <li data-test="copy">
+                      <span class="mark">{{ copy.label }}</span>
+                      @for (state of copy.states; track $index) {
+                        <span>{{ state }}</span>
+                      }
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <p class="note">The copies say the same.</p>
+              }
+              @if (failure()?.at === group.keep.factId) {
+                <p role="alert" class="error" data-test="failure" tabindex="-1">
+                  {{ failure()!.text }}
+                </p>
+              }
+              <button
+                type="button"
+                class="primary"
+                data-test="merge"
+                [attr.aria-describedby]="'group-' + i"
+                [disabled]="busy()"
+                (click)="merge($event, group)"
+              >
+                Merge
+              </button>
+            </div>
+          }
+        </section>
+      }
+      @if (d.merges.length > 0 || d.lines.length > 0 || d.toCompare > 0 || followed()) {
+        <section aria-labelledby="lines-head">
+          <h2 id="lines-head" tabindex="-1">Lines that may say the same</h2>
+          @if (d.merges.length > 0) {
+            <p class="note" data-test="merge-first">
+              Merge these first, as lines are compared within one job or project.
+            </p>
+          }
+          <div class="comparing" tabindex="-1" #comparing>
+            @if (followed(); as id) {
+              <app-run-status [runId]="id" (polled)="whileComparing()" (ended)="comparingEnded()" />
+            }
+            @if (offers()) {
+              <app-model-note [tasks]="['find_doubles']" />
+              <button
+                type="button"
+                data-test="find"
+                [disabled]="busy() || !note()?.ready()"
+                (click)="find()"
+              >
+                {{ d.run === null ? 'Compare my lines' : 'Compare the rest' }}
+              </button>
+              @if (findError()) {
+                <p role="alert" class="error">{{ findError() }}</p>
+              }
+            }
+          </div>
+          @if (d.merges.length === 0) {
+            @if (d.lines.length > 0) {
+              <p class="note">Keeping one line of a pair stops using the other.</p>
+            }
+            @for (pair of d.lines; track key(pair); let i = $index) {
+              <div class="pair" data-test="pair" [attr.data-key]="key(pair)">
+                <h3 [id]="'pair-' + i" tabindex="-1">Two lines in {{ place(pair.first) }}</h3>
+                <div class="sides">
+                  @for (side of sides(pair); track side.fact.factId) {
+                    <div data-test="line">
+                      <p class="mark">{{ side.label }}, {{ use(side.fact) }}</p>
+                      <p>{{ text(side.fact).main }}</p>
+                      @for (detail of text(side.fact).details; track $index) {
+                        <p class="note">{{ detail }}</p>
+                      }
+                    </div>
+                  }
+                </div>
+                @if (failure()?.at === key(pair)) {
+                  <p role="alert" class="error" data-test="failure" tabindex="-1">
+                    {{ failure()!.text }}
+                  </p>
+                }
+                <div class="actions">
+                  @for (choice of choices; track choice.keep) {
+                    <button
+                      type="button"
+                      [attr.data-test]="'keep-' + choice.keep"
+                      [attr.aria-describedby]="'pair-' + i"
+                      [disabled]="busy()"
+                      (click)="decide($event, pair, choice.keep)"
+                    >
+                      {{ choice.label }}
+                    </button>
+                  }
+                </div>
+              </div>
+            }
+          }
+        </section>
+      }
+      @if (d.merges.length === 0 && d.lines.length === 0 && d.toCompare === 0) {
+        <p data-test="none" tabindex="-1">Nothing is in your record twice.</p>
+        <p>
+          <a routerLink="/facts/gaps">Fill the gaps</a> or go back to
+          <a routerLink="/facts">your record</a>.
+        </p>
+      }
+    }
+  `,
+  styles: `
+    :host {
+      display: block;
+      max-width: 60rem;
+      overflow-wrap: anywhere;
+    }
+    .group,
+    .pair {
+      padding-top: var(--space-3);
+      margin-top: var(--space-3);
+      border-top: 1px solid var(--line);
+    }
+    // the live region stays in the page while it says nothing
+    [data-test='done']:empty {
+      margin: 0;
+    }
+    ul {
+      padding: 0;
+      list-style: none;
+    }
+    li {
+      margin-bottom: var(--space-2);
+    }
+    li span {
+      display: block;
+    }
+    .mark {
+      color: var(--quiet);
+      font-weight: 650;
+    }
+    .sides {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-3);
+      margin-bottom: var(--space-3);
+    }
+    .sides > div {
+      padding-left: var(--space-3);
+      border-left: 4px solid var(--line);
+    }
+    .sides p {
+      margin: 0 0 var(--space-1);
+    }
+    .comparing:empty {
+      display: none;
+    }
+    @media (max-width: 48rem) {
+      .sides {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+  `,
+})
+export class DoublesPage {
+  private readonly api = inject(FactsApi);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  private readonly comparing = viewChild<ElementRef<HTMLElement>>('comparing');
+  protected readonly note = viewChild(ModelNote);
+  private left = false;
+
+  private record: FactsResponse = { containers: [], facts: [] };
+  protected readonly data = signal<DoublesResponse | null>(null);
+  protected readonly loadError = signal<string | null>(null);
+  protected readonly busy = signal(false);
+  // why the last click did not work, and at which group or pair it was made
+  protected readonly failure = signal<{ at: string | null; text: string } | null>(null);
+  protected readonly done = signal<string | null>(null);
+  protected readonly findError = signal<string | null>(null);
+  // the comparison whose state is shown
+  protected readonly followed = signal<string | null>(null);
+
+  // the reads of the list: only the newest one is shown
+  private reads = 0;
+  private latest = Promise.resolve();
+  private reading = false;
+
+  protected readonly mergeKey = computed(() =>
+    (this.data()?.merges ?? []).flatMap((group) => requestOf(group).basedOnRevisionIds).join(),
+  );
+  // offered once nothing is left to merge, while lines are not compared and none are being compared
+  protected readonly offers = computed(() => {
+    const data = this.data();
+    return (
+      data !== null &&
+      data.merges.length === 0 &&
+      data.toCompare > 0 &&
+      (data.run === null || !OPEN.includes(data.run.status))
+    );
+  });
+
+  protected readonly choices: { keep: Keep; label: string }[] = [
+    { keep: 'both', label: 'Keep both' },
+    { keep: 'first', label: 'Keep the first' },
+    { keep: 'second', label: 'Keep the second' },
+  ];
+  protected readonly key = pairKey;
+  protected readonly copies = copiesOf;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => (this.left = true));
+    void this.reload();
+  }
+
+  protected reload(): Promise<void> {
+    this.latest = this.read(++this.reads);
+    return this.latest;
+  }
+
+  // one that was overtaken ends when the newer one does, so what waits for it sees the newer list
+  private async read(turn: number): Promise<void> {
+    this.reading = true;
+    let answer: [FactsResponse, DoublesResponse] | null = null;
+    let problem: string | null = null;
+    try {
+      answer = await Promise.all([this.api.list(), this.api.doubles()]);
+    } catch (error) {
+      problem = errorText(error);
+    }
+    if (turn !== this.reads) {
+      return this.latest;
+    }
+    this.reading = false;
+    this.loadError.set(problem);
+    if (answer === null) {
+      return;
+    }
+    const [record, doubles] = answer;
+    this.record = record;
+    this.data.set(doubles);
+    const { run, toCompare } = doubles;
+    // a failed one says why, as long as there are lines that it left
+    if (run && (OPEN.includes(run.status) || (run.status === 'failed' && toCompare > 0))) {
+      this.followed.set(run.id);
+    }
+  }
+
+  protected name({ keep }: Group): string {
+    const { main } = factText(keep.payload);
+    if (keep.payload.kind === 'accomplishment') {
+      return `Line in ${this.place(keep)}: ${main}`;
+    }
+    const prefix = PREFIXES[keep.payload.kind];
+    return prefix === undefined ? main : `${prefix}: ${main}`;
+  }
+
+  protected place({ containerId }: DoubleFact): string {
+    return this.record.containers.find(({ id }) => id === containerId)?.name ?? 'your record';
+  }
+
+  protected text = ({ payload }: DoubleFact) => factText(payload);
+  protected sides = ({ first, second }: Pair) => [
+    { label: 'First', fact: first },
+    { label: 'Second', fact: second },
+  ];
+  protected use({ factId, inUse }: DoubleFact): string {
+    if (!inUse) {
+      return 'not in use yet';
+    }
+    const fact = this.record.facts.find(({ id }) => id === factId);
+    return fact?.newest.status === 'pending' ? 'in use, with a change that waits' : 'in use';
+  }
+
+  private keys(): string[] {
+    const data = this.data();
+    return [...(data?.merges.map(groupKey) ?? []), ...(data?.lines.map(pairKey) ?? [])];
+  }
+
+  protected isShown(at: string | null): boolean {
+    const data = this.data();
+    // pairs are not shown while something is left to merge
+    const keys = data?.merges.length ? data.merges.map(groupKey) : this.keys();
+    return at !== null && keys.includes(at);
+  }
+
+  private element(selector: string): HTMLElement | null {
+    return this.host.nativeElement.querySelector<HTMLElement>(selector);
+  }
+
+  // once the page shows it
+  private focusLater(target: () => HTMLElement | null | undefined): void {
+    if (!this.left) {
+      afterNextRender(() => target()?.focus(), { injector: this.injector });
+    }
+  }
+
+  // the heading of the next one that is still there, or else what follows
+  private focusAfter(keys: string[], at: string): void {
+    this.focusLater(
+      () =>
+        keys
+          .slice(keys.indexOf(at) + 1)
+          .map((key) => this.element(`[data-key="${key}"] h3`))
+          .find((heading) => heading !== null) ??
+        this.element('#lines-head') ??
+        this.element('[data-test="none"]'),
+    );
+  }
+
+  private begin(): void {
+    this.busy.set(true);
+    this.failure.set(null);
+    this.done.set(null);
+  }
+
+  private fail(at: string | null, text: string): void {
+    this.failure.set({ at, text });
+    this.focusLater(() => this.element('[data-test="failure"]'));
+  }
+
+  // the second click of a double click may land on the next one, which the user hasn't seen
+  protected merge(event: MouseEvent, group: Group): void {
+    if (event.detail <= 1) {
+      void this.act(groupKey(group), () => this.api.mergeDoubles(requestOf(group)));
+    }
+  }
+
+  protected decide(event: MouseEvent, { first, second }: Pair, keep: Keep): void {
+    if (event.detail > 1) {
+      return;
+    }
+    const shown = ({ factId, basedOnRevisionId }: DoubleFact) => ({ factId, basedOnRevisionId });
+    void this.act(pairKey({ first, second }), () =>
+      this.api.decideLines({ first: shown(first), second: shown(second), keep }),
+    );
+  }
+
+  private async act(at: string, change: () => Promise<unknown>): Promise<void> {
+    if (this.busy()) {
+      return;
+    }
+    const keys = this.keys();
+    this.begin();
+    try {
+      await change();
+      await this.reload();
+      this.focusAfter(keys, at);
+    } catch (error) {
+      // changed elsewhere: the list as it is now
+      if (error instanceof HttpErrorResponse && error.status === 409) {
+        await this.reload();
+      }
+      this.fail(at, errorText(error));
+    }
+    this.busy.set(false);
+  }
+
+  // Merges the groups that were shown at the click, one after another, up to the first that is refused
+  protected async mergeAll(): Promise<void> {
+    const groups = this.data()?.merges ?? [];
+    if (this.busy()) {
+      return;
+    }
+    this.begin();
+    let merged = 0;
+    let refusal: string | null = null;
+    try {
+      for (const group of groups) {
+        await this.api.mergeDoubles(requestOf(group));
+        merged += 1;
+      }
+    } catch (error) {
+      refusal = errorText(error);
+    }
+    await this.reload();
+    if (refusal === null) {
+      this.done.set(`Merged all ${merged}.`);
+      this.focusLater(() => this.element('#lines-head') ?? this.element('[data-test="none"]'));
+    } else {
+      this.fail(null, `Merged ${merged} of ${groups.length}. ${refusal}`);
+    }
+    this.busy.set(false);
+  }
+
+  protected async find(): Promise<void> {
+    if (this.busy()) {
+      return;
+    }
+    this.busy.set(true);
+    this.findError.set(null);
+    try {
+      const { runId } = await this.api.findDoubles();
+      // its own state is shown, also if it is over before the list is read
+      this.followed.set(runId);
+    } catch (error) {
+      // 409: started elsewhere, and the page follows that one
+      if (!(error instanceof HttpErrorResponse && error.status === 409)) {
+        this.findError.set(errorText(error));
+        this.busy.set(false);
+        return;
+      }
+    }
+    await this.reload();
+    this.busy.set(false);
+    // the button is gone
+    this.focusLater(() => this.comparing()?.nativeElement);
+  }
+
+  protected whileComparing(): void {
+    // a decision reads the list itself, and a slow read is not dropped for a newer one time after time
+    if (!this.busy() && !this.reading) {
+      void this.reload();
+    }
+  }
+
+  protected comparingEnded(): void {
+    // its buttons go with it
+    if (this.comparing()?.nativeElement.contains(document.activeElement)) {
+      this.focusLater(() => this.comparing()?.nativeElement);
+    }
+    void this.reload();
+  }
+}

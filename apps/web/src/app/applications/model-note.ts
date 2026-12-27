@@ -4,9 +4,14 @@ import { SettingsApi, type Model, type Provider, type TaskModel } from '../setti
 import { errorText } from '../shared/error-text';
 
 export type ModelTask =
-  'posting_analysis' | 'fit_assessment' | 'tailor_entry' | 'truth_check' | 'find_details';
+  | 'posting_analysis'
+  | 'fit_assessment'
+  | 'tailor_entry'
+  | 'truth_check'
+  | 'find_details'
+  | 'find_doubles';
 // the API runs these on a model on your network only, fallbacks included
-const LOCAL_ONLY: readonly ModelTask[] = ['find_details'];
+const LOCAL_ONLY: readonly ModelTask[] = ['find_details', 'find_doubles'];
 
 const WORDS: Record<ModelTask, { sent: string; local: string; unset: string }> = {
   posting_analysis: {
@@ -38,6 +43,12 @@ const WORDS: Record<ModelTask, { sent: string; local: string; unset: string }> =
     sent: '',
     local: 'A model on your network reads your lines. They go to no outside model.',
     unset: 'Reading your lines needs a model on your network, with no outside fallback.',
+  },
+  find_doubles: {
+    // never said: it is refused instead of sent
+    sent: '',
+    local: 'A model on your network compares your lines. They go to no outside model.',
+    unset: 'Comparing your lines needs a model on your network, with no outside fallback.',
   },
 };
 
