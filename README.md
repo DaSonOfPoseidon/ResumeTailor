@@ -123,10 +123,10 @@ Open the app at its address. It needs models before it can import a resume or re
    your old resume leaves out. After a further resume, start with **Doubles** there: it lists what is in your record
    twice, and **Merge** makes one of each. Then **Compare my lines** has the `find_doubles` model look, in each job or
    project, for lines from different files, or typed by you, that may describe the same work. For each pair you choose
-   **Keep both**, **Keep the first** or **Keep the second**; keeping one stops using the other. **Fill the gaps** there
-   goes through the facts that lack results, skills, dates and the like, one at a time: tick what your words already say,
-   type what only you know, and **Save and approve**. **Read my lines for details** on that page has the `find_details`
-   model find results and skills that your lines name.
+   **Keep both**, **Keep the first** or **Keep the second**; keeping one stops using the other, so it asks once more.
+   **Fill the gaps** there goes through the facts that lack results, skills, dates and the like, one at a time: tick what
+   your words already say, type what only you know, and **Save and approve**. **Read my lines for details** on that page
+   has the `find_details` model find results and skills that your lines name.
 4. **Add a posting** on the Applications page. Answer its questions about what your record doesn't show, then **Tailor a
    resume**, approve each line, and **Finalize** to download the PDF.
 

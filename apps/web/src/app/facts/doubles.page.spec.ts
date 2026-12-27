@@ -142,6 +142,17 @@ async function open({ given = {}, facts, broken, locality = 'local' }: Options =
     button(name, index).click();
     await settle();
   };
+  // "Keep the first" and "Keep the second" retire a line, so they take a second click
+  const keepOne = async (name: string, at = 0) => {
+    const choice = all(`[data-test="${name}"]`)[at]!;
+    choice.querySelector<HTMLButtonElement>('button')!.click();
+    await settle();
+    http.expectNone('/api/facts/doubles/lines');
+    choice.querySelector<HTMLButtonElement>('[data-test="confirm"]')!.click();
+    await settle();
+  };
+  const decide = (name: string, at = 0) =>
+    name === 'keep-both' ? click(name, at) : keepOne(name, at);
   const merge = () => http.expectOne({ method: 'POST', url: '/api/facts/doubles/merge' });
   const merged = async () => {
     merge().flush({ proposedRevisionId: null }, { status: 201, statusText: 'Created' });
@@ -163,6 +174,7 @@ async function open({ given = {}, facts, broken, locality = 'local' }: Options =
     text,
     button,
     click,
+    decide,
     merge,
     merged,
     refused,
@@ -352,6 +364,35 @@ describe('DoublesPage', () => {
     );
   });
 
+  it.each([
+    ['keep-first', 'Stop using the second line?'],
+    ['keep-second', 'Stop using the first line?'],
+  ])('asks before %s retires a line', async (name, question) => {
+    const page = await open({ given: { lines: [pair('x', 'y')] } });
+    await page.click('retire', name === 'keep-first' ? 0 : 1);
+    expect(page.text(`[data-test="${name}"] [role="alert"]`)).toBe(
+      `${question} This cannot be undone.`,
+    );
+    await page.click('keep');
+    page.http.expectNone('/api/facts/doubles/lines');
+    expect(page.text(`[data-test="${name}"] [role="alert"]`)).toBe('');
+  });
+
+  it('asks again when a line changed after the first click', async () => {
+    const running = { toCompare: 1, run: { id: 'r', status: 'running' as const } };
+    const page = await open({ given: { ...running, lines: [pair('x', 'y')] } });
+    await page.answerRun('r', 'running');
+    await page.answer({ ...running, lines: [pair('x', 'y')] });
+    await page.click('retire');
+    expect(page.button('confirm')).toBeDefined();
+    await page.settle(1_500);
+    await page.answerRun('r', 'running');
+    const changed = pair('x', 'y');
+    changed.second = { ...changed.second, basedOnRevisionId: 'rev-y2', payload: line('Other') };
+    await page.answer({ ...running, lines: [changed] });
+    expect(page.button('confirm')).toBeUndefined();
+  });
+
   // what the server still lists after each decision about the pair of x and y
   it.each([
     ['keep-both', 'both', [1, 2]],
@@ -360,7 +401,7 @@ describe('DoublesPage', () => {
   ])('sends what %s says, and goes on to the next pair', async (name, keep, left) => {
     const pairs = [pair('x', 'y'), pair('x', 'v'), pair('z', 'w')];
     const page = await open({ given: { lines: pairs } });
-    await page.click(name);
+    await page.decide(name);
     const request = page.http.expectOne({ method: 'POST', url: '/api/facts/doubles/lines' });
     expect(request.request.body).toEqual({
       first: { factId: 'x', basedOnRevisionId: 'rev-x' },
@@ -368,6 +409,7 @@ describe('DoublesPage', () => {
       keep,
     });
     expect(page.button('keep-both', 2).disabled).toBe(true);
+    expect(page.all<HTMLButtonElement>('[data-test="keep-first"] button')[0]!.disabled).toBe(true);
     request.flush(null, { status: 204, statusText: 'No Content' });
     await page.settle();
     await page.answer({ lines: left.map((at) => pairs[at]!) });
@@ -379,7 +421,7 @@ describe('DoublesPage', () => {
     const pairs = [pair('x', 'y'), pair('v', 'u'), pair('z', 'w')];
     const page = await open({ given: { lines: pairs } });
     const decide = async (at: number, left: typeof pairs) => {
-      await page.click('keep-first', at);
+      await page.decide('keep-first', at);
       page.http.expectOne('/api/facts/doubles/lines').flush(null);
       await page.settle();
       await page.answer({ lines: left });
@@ -394,7 +436,7 @@ describe('DoublesPage', () => {
 
   it('reads the list again and says why when a decision is refused', async () => {
     const page = await open({ given: { lines: [pair('x', 'y')] } });
-    await page.click('keep-first');
+    await page.decide('keep-first');
     page.http
       .expectOne('/api/facts/doubles/lines')
       .flush({ message: 'These lines changed since you opened them. Look again.' }, page.refused);

@@ -43,6 +43,9 @@ const PREFIXES: Partial<Record<FactKind, string>> = {
 
 const groupKey = ({ keep }: Group) => keep.factId;
 const pairKey = ({ first, second }: Pair) => `${first.factId} ${second.factId}`;
+// another for a changed line, so that the question under a pair is about the lines that it shows
+const versionOf = ({ first, second }: Pair) =>
+  `${first.basedOnRevisionId} ${second.basedOnRevisionId}`;
 const requestOf = ({ keep, others }: Group) => ({
   keepFactId: keep.factId,
   otherFactIds: others.map(({ factId }) => factId),
@@ -167,7 +170,7 @@ function copiesOf({ keep, others }: Group): { label: string; states: string[] }[
             @if (d.lines.length > 0) {
               <p class="note">Keeping one line of a pair stops using the other.</p>
             }
-            @for (pair of d.lines; track key(pair); let i = $index) {
+            @for (pair of d.lines; track version(pair); let i = $index) {
               <div class="pair" data-test="pair" [attr.data-key]="key(pair)">
                 <h3 [id]="'pair-' + i" tabindex="-1">Two lines in {{ place(pair.first) }}</h3>
                 <div class="sides">
@@ -187,16 +190,25 @@ function copiesOf({ keep, others }: Group): { label: string; states: string[] }[
                   </p>
                 }
                 <div class="actions">
+                  <button
+                    type="button"
+                    data-test="keep-both"
+                    [attr.aria-describedby]="'pair-' + i"
+                    [disabled]="busy()"
+                    (click)="keepBoth($event, pair)"
+                  >
+                    Keep both
+                  </button>
                   @for (choice of choices; track choice.keep) {
-                    <button
-                      type="button"
+                    <app-confirm-button
                       [attr.data-test]="'keep-' + choice.keep"
-                      [attr.aria-describedby]="'pair-' + i"
+                      [label]="choice.label"
+                      [question]="choice.question"
+                      keepLabel="Not now"
+                      [describedBy]="'pair-' + i"
                       [disabled]="busy()"
-                      (click)="decide($event, pair, choice.keep)"
-                    >
-                      {{ choice.label }}
-                    </button>
+                      (confirmed)="decide(pair, choice.keep)"
+                    />
                   }
                 </div>
               </div>
@@ -304,12 +316,13 @@ export class DoublesPage {
     );
   });
 
-  protected readonly choices: { keep: Keep; label: string }[] = [
-    { keep: 'both', label: 'Keep both' },
-    { keep: 'first', label: 'Keep the first' },
-    { keep: 'second', label: 'Keep the second' },
+  // the choices that stop using a line, which can't be undone
+  protected readonly choices: { keep: Keep; label: string; question: string }[] = [
+    { keep: 'first', label: 'Keep the first', question: 'Stop using the second line?' },
+    { keep: 'second', label: 'Keep the second', question: 'Stop using the first line?' },
   ];
   protected readonly key = pairKey;
+  protected readonly version = versionOf;
   protected readonly copies = copiesOf;
 
   constructor() {
@@ -430,10 +443,13 @@ export class DoublesPage {
     }
   }
 
-  protected decide(event: MouseEvent, { first, second }: Pair, keep: Keep): void {
-    if (event.detail > 1) {
-      return;
+  protected keepBoth(event: MouseEvent, pair: Pair): void {
+    if (event.detail <= 1) {
+      this.decide(pair, 'both');
     }
+  }
+
+  protected decide({ first, second }: Pair, keep: Keep): void {
     const shown = ({ factId, basedOnRevisionId }: DoubleFact) => ({ factId, basedOnRevisionId });
     void this.act(pairKey({ first, second }), () =>
       this.api.decideLines({ first: shown(first), second: shown(second), keep }),
