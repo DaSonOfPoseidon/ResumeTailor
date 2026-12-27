@@ -40,7 +40,7 @@ import {
   tickedDrafts,
   typedFields,
 } from './gap-answers';
-import { KIND_NAMES } from './new-fact';
+import { KIND_NAMES, placeName } from './new-fact';
 import { ResultFields } from './result-fields';
 import { blankResult, type ResultValues } from './result-values';
 
@@ -407,8 +407,7 @@ export class GapsPage {
 
   protected text = ({ payload }: GapItem) => factText(payload);
   protected place({ containerId, payload }: GapItem): string {
-    const container = this.record.containers.find(({ id }) => id === containerId);
-    return container?.name ?? KIND_NAMES[payload.kind];
+    return placeName(this.record, containerId) ?? KIND_NAMES[payload.kind];
   }
   protected wording = (metric: Parameters<typeof wordingsOf>[0]) => wordingsOf(metric)[0];
   protected hasFound = ({ skills }: Answers) => skills.some(({ found }) => found);

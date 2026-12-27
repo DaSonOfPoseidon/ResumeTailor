@@ -31,7 +31,7 @@ describe('factText', () => {
     [{ start: '2026-12', end: null }, 'Graduation Dec 2026'],
     [{ start: null, end: '2027' }, 'Graduation 2027'],
     [{ start: '2022-08', end: '2026-12' }, 'Aug 2022 to Dec 2026'],
-    [{ start: null, end: 'present' }, 'start not stated to present'],
+    [{ start: null, end: 'present' }, 'to present, start not stated'],
     [{ start: null, end: null }, 'dates not stated'],
   ])('reads the single date of an education as its graduation: %o', (period, text) => {
     const school: FactPayload = {

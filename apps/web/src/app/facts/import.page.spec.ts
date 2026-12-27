@@ -13,6 +13,7 @@ async function open(url = '/import', runs: { id: string; status: string }[] = []
       provideRouter([
         { path: 'import', component: ImportPage },
         { path: 'facts', children: [] },
+        { path: 'facts/doubles', children: [] },
       ]),
     ],
   });
@@ -41,7 +42,21 @@ async function open(url = '/import', runs: { id: string; status: string }[] = []
     http.expectNone('/api/uploads');
     await answerOpen();
   };
-  return { harness, http, root, settle, choose };
+  // what is asked once a run has succeeded
+  const answerDone = async (
+    runId: string,
+    result: object | null = null,
+    doubles: object = { merges: [], lines: [], toCompare: 0 },
+  ) => {
+    http.expectOne(`/api/import/${runId}`).flush({ result });
+    http.expectOne('/api/facts/doubles').flush({ run: null, ...doubles });
+    await settle();
+  };
+  const finish = async (runId = 'run-1') => {
+    http.expectOne(`/api/runs/${runId}`).flush({ id: runId, status: 'succeeded', steps: [] });
+    await settle();
+  };
+  return { harness, http, root, settle, choose, answerDone, finish };
 }
 
 const uploaded = {
@@ -54,7 +69,7 @@ describe('ImportPage', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
   it('starts nothing before the contact details are confirmed, then sends what was corrected', async () => {
-    const { http, root, settle, choose } = await open();
+    const { http, root, settle, choose, finish, answerDone } = await open();
     await choose();
     const upload = http.expectOne('/api/uploads');
     expect((upload.request.body as FormData).get('file')).toBeInstanceOf(File);
@@ -95,8 +110,8 @@ describe('ImportPage', () => {
     start.flush({ runId: 'run-1' });
     await settle();
     expect(TestBed.inject(Router).url).toBe('/import?run=run-1');
-    http.expectOne('/api/runs/run-1').flush({ id: 'run-1', status: 'succeeded', steps: [] });
-    await settle();
+    await finish();
+    await answerDone('run-1');
     expect(root.querySelector('[data-test="review"]')!.getAttribute('href')).toBe('/facts');
     expect(root.querySelector('a[href="/facts/gaps"]')!.textContent).toBe('Fill the gaps');
   });
@@ -139,6 +154,76 @@ describe('ImportPage', () => {
     await settle();
     expect(root.querySelector('[role="alert"]')!.textContent).toContain('no readable text');
     expect(root.querySelector<HTMLInputElement>('input[type="file"]')!.disabled).toBe(false);
+  });
+
+  const added = (added: number, alreadyThere: number, toApprove: number) => ({
+    added,
+    alreadyThere,
+    toApprove,
+  });
+
+  it.each([
+    [
+      added(21, 12, 2),
+      'Added 21 new facts. 12 were already there; 2 of them got new details to approve.',
+    ],
+    [added(1, 1, 1), 'Added 1 new fact. 1 was already there; it got new details to approve.'],
+    [added(0, 1, 0), 'No new facts were added. 1 was already there.'],
+    [added(2, 0, 0), 'Added 2 new facts.'],
+    [added(0, 0, 0), 'No new facts were added.'],
+    [
+      added(0, 3, 1),
+      'No new facts were added. 3 were already there; 1 of them got new details to approve.',
+    ],
+  ])('says what the import added: %o', async (result, sentence) => {
+    const { root, finish, answerDone } = await open('/import?run=run-1');
+    await finish();
+    await answerDone('run-1', result);
+    expect(root.querySelector('[data-test="added"]')!.textContent!.trim()).toBe(sentence);
+    expect(root.querySelector('a[href="/facts/doubles"]')).toBeNull();
+  });
+
+  it.each([
+    ['to merge', { merges: [{}], lines: [], toCompare: 0 }],
+    ['to decide', { merges: [], lines: [{}], toCompare: 0 }],
+    ['to compare', { merges: [], lines: [], toCompare: 1 }],
+  ])('links to the doubles where there is something %s', async (_, doubles) => {
+    const { root, finish, answerDone } = await open('/import?run=run-1');
+    await finish();
+    await answerDone('run-1', null, doubles);
+    expect(root.querySelector('a[href="/facts/doubles"]')!.textContent).toBe('Doubles');
+    // an import from before the counts were kept says nothing of them
+    expect(root.querySelector('[data-test="added"]')).toBeNull();
+  });
+
+  it('says nothing of what it can’t load', async () => {
+    const { http, root, settle, finish } = await open('/import?run=run-1');
+    await finish();
+    http.expectOne('/api/import/run-1').flush(null, { status: 404, statusText: 'No' });
+    http.expectOne('/api/facts/doubles').flush(null, { status: 500, statusText: 'No' });
+    await settle();
+    expect(root.querySelector('[data-test="added"]')).toBeNull();
+    expect(root.querySelector('a[href="/facts/doubles"]')).toBeNull();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('shows nothing of one import under another', async () => {
+    const { harness, http, root, settle, finish, answerDone } = await open('/import?run=run-1');
+    await finish();
+    const late = http.expectOne('/api/import/run-1');
+    const lateDoubles = http.expectOne('/api/facts/doubles');
+    await harness.navigateByUrl('/import?run=run-2');
+    await settle();
+    late.flush({ result: added(5, 0, 0) });
+    lateDoubles.flush({ run: null, merges: [{}], lines: [], toCompare: 0 });
+    await settle();
+    await finish('run-2');
+    expect(root.querySelector('[data-test="added"]')).toBeNull();
+    expect(root.querySelector('a[href="/facts/doubles"]')).toBeNull();
+    await answerDone('run-2', added(1, 0, 0));
+    expect(root.querySelector('[data-test="added"]')!.textContent!.trim()).toBe(
+      'Added 1 new fact.',
+    );
   });
 
   it('goes on following a run after a reload', async () => {

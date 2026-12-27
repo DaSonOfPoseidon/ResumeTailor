@@ -24,7 +24,7 @@ import { errorText } from '../shared/error-text';
 import { AddFact } from './add-fact';
 import { FactEditor } from './fact-editor';
 import { factText, STATUS_TEXT, uncoveredNote } from './fact-text';
-import { FactsApi } from './facts-api';
+import { FactsApi, hasDoubles } from './facts-api';
 import { isLive } from './new-fact';
 
 // What stands in the margin beside a version of a fact
@@ -117,6 +117,11 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
         @if (lacking() !== 0) {
           <a routerLink="/facts/gaps" class="button" data-test="gaps">
             {{ lacking() ? 'Fill the gaps (' + lacking() + ')' : 'Fill the gaps' }}
+          </a>
+        }
+        @if (doubled(); as doubles) {
+          <a routerLink="/facts/doubles" class="button" data-test="doubles">
+            {{ doubles.count ? 'Doubles (' + doubles.count + ')' : 'Doubles' }}
           </a>
         }
         <button
@@ -313,6 +318,9 @@ export class FactsPage {
   protected readonly showAll = signal(false);
   // how many facts lack something, or null if that couldn't be counted
   protected readonly lacking = signal<number | null>(0);
+  // the link to the doubles, or null without anything there; the count is how many to merge and to decide,
+  // null if that couldn't be counted
+  protected readonly doubled = signal<{ count: number | null } | null>(null);
   private counts = 0;
   // what the open form started from: a reload of the list doesn't change it
   protected readonly editing = signal<{
@@ -520,15 +528,16 @@ export class FactsPage {
     try {
       this.data.set(await this.api.list());
       this.history.set(null);
-      // beside the record: the page doesn't wait for it
-      void this.count();
+      // beside the record: the page doesn't wait for them
+      const turn = ++this.counts;
+      void this.countGaps(turn);
+      void this.countDoubles(turn);
     } catch (error) {
       this.error.set(errorText(error));
     }
   }
 
-  private async count(): Promise<void> {
-    const turn = ++this.counts;
+  private async countGaps(turn: number): Promise<void> {
     let lacking: number | null;
     try {
       lacking = (await this.api.gaps()).items.length;
@@ -539,6 +548,21 @@ export class FactsPage {
     // an older answer can come after a newer one
     if (turn === this.counts) {
       this.lacking.set(lacking);
+    }
+  }
+
+  private async countDoubles(turn: number): Promise<void> {
+    let doubled: { count: number | null } | null;
+    try {
+      const doubles = await this.api.doubles();
+      doubled = hasDoubles(doubles)
+        ? { count: doubles.merges.length + doubles.lines.length }
+        : null;
+    } catch {
+      doubled = { count: null };
+    }
+    if (turn === this.counts) {
+      this.doubled.set(doubled);
     }
   }
 }

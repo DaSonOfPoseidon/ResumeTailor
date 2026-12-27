@@ -20,6 +20,9 @@ export function periodText(period: Period | null): string {
     return 'dates not stated';
   }
   const { start, end } = period;
+  if (start === null && end === 'present') {
+    return 'to present, start not stated';
+  }
   const to = end === null ? 'end not stated' : end === 'present' ? 'present' : dateText(end);
   return `${start === null ? 'start not stated' : dateText(start)} to ${to}`;
 }

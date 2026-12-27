@@ -116,6 +116,7 @@ async function render(record: FactsResponse = RECORD) {
     await settle(fixture);
     // the record asks how many facts lack something
     http.expectOne('/api/facts/gaps').flush({ run: null, items: [] });
+    http.expectOne('/api/facts/doubles').flush({ run: null, merges: [], lines: [], toCompare: 0 });
     await settle(fixture);
   };
   await answer(record);
