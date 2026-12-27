@@ -131,13 +131,14 @@ beforeEach(async () => {
   await pg.pool.query('DELETE FROM ai_call_cache');
 });
 
-const send = (path: string) =>
+// a post that passes the CSRF check, without an identity
+const anonymous = (path: string) =>
   request(srv)
     .post(`/api/${path}`)
-    .set('cf-access-jwt-assertion', token)
     .set('Cookie', `XSRF-TOKEN=${XSRF}`)
     .set('X-XSRF-TOKEN', XSRF)
     .set('Origin', APP_ORIGIN);
+const send = (path: string) => anonymous(path).set('cf-access-jwt-assertion', token);
 const get = (path: string) =>
   request(srv).get(`/api/${path}`).set('cf-access-jwt-assertion', token);
 
@@ -176,9 +177,9 @@ describe('the guard', () => {
 
   it('needs a verified identity', async () => {
     await request(srv).get('/api/facts/gaps').expect(403);
-    await request(srv).post('/api/facts/gaps/find').expect(403);
-    await request(srv).post(`/api/facts/${id}/fill`).expect(403);
-    await request(srv).post(`/api/facts/${id}/gaps/dismiss`).expect(403);
+    await anonymous('facts/gaps/find').expect(403);
+    await anonymous(`facts/${id}/fill`).expect(403);
+    await anonymous(`facts/${id}/gaps/dismiss`).expect(403);
   });
 
   it.each(['facts/gaps/find', `facts/${id}/fill`, `facts/${id}/gaps/dismiss`])(
