@@ -3,6 +3,7 @@ export * from './documents.js';
 export * from './drafts.js';
 export * from './env.js';
 export * from './facts.js';
+export * from './gaps.js';
 export * from './llm.js';
 export * from './postings.js';
 export * from './scoring.js';
