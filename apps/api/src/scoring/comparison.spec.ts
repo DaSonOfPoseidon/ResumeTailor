@@ -81,6 +81,17 @@ describe('fitInput', () => {
     expect(shown([attended])).toStrictEqual([{ schemaVersion: 1, ...studied, ...state }]);
   });
 
+  // a year alone that is this year may be over or not, so code says neither
+  it.each([
+    ['its single date', null, '2026', null],
+    ['its single date, stored as a start,', '2026', null, null],
+    ['an end', '2022', '2026', '2022'],
+  ])('says neither of a degree with %s this year', (_, start, end, from) => {
+    expect(shown([degree(start, end)])).toStrictEqual([
+      { ...plain, period: { start: from, end: '2026' } },
+    ]);
+  });
+
   it('leaves an education without dates as it is', () => {
     expect(shown([degree(null, null)])).toEqual([{ ...plain, period: { start: null, end: null } }]);
   });

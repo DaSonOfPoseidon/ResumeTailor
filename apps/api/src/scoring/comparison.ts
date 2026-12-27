@@ -22,7 +22,8 @@ export type ShownEducation = Omit<Education, 'period'> &
 // What a model is shown of a fact, in every prompt that asks it what a degree shows. A model doesn't know
 // today's date, so it isn't left to judge the period of an education: it is told whether a degree is finished,
 // and only for one that isn't, when that is expected. A study that names no degree is not called one, and keeps
-// the date it ended.
+// the date it ended. A year alone that is this year may be over or not, so then code says neither, and gives the
+// date as the end.
 export function shownToModel(payload: FactPayload, today: number): FactPayload | ShownEducation {
   if (payload.kind !== 'education') {
     return payload;
@@ -31,6 +32,10 @@ export function shownToModel(payload: FactPayload, today: number): FactPayload |
   const end = graduationOf(payload.period) ?? payload.period.end;
   if (end === null) {
     return payload;
+  }
+  if (end === String(Math.floor(today / 12))) {
+    const start = graduationOf(payload.period) ? null : payload.period.start;
+    return { ...payload, period: { start, end } };
   }
   const school: Omit<Education, 'period'> & Partial<Pick<Education, 'period'>> = { ...payload };
   delete school.period;
