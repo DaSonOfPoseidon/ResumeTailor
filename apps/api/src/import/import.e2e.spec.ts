@@ -914,7 +914,7 @@ describe('an import into a record that holds some of it', () => {
 
     const second = await imported(again);
 
-    expect(second.result).toEqual({ added: 3, alreadyThere: 7, toApprove: 2 });
+    expect(second.result).toEqual({ added: 3, alreadyThere: 7, toApprove: 3 });
     const added = (await factsOf(second.runId)).facts.filter(({ newest }) => newest.number === 1);
     expect(added.map(({ kind }) => kind).sort()).toEqual([
       'accomplishment',
@@ -939,8 +939,14 @@ describe('an import into a record that holds some of it', () => {
     });
     const [tool] = await ofKind('project');
     expect(tool!.newest.number).toBe(1);
-    // a line that was there gets no other revision
-    expect((await ofKind('accomplishment')).map(({ newest }) => newest.number)).toEqual([1, 1, 1]);
+    // the skill that only this file names for a line waits too, and the line's parts stay as they were
+    const [matched, ...others] = await ofKind('accomplishment');
+    expect(matched!.newest.payload).toEqual({
+      ...matched!.current!.payload,
+      skills: ['TypeScript', 'SQL'],
+    });
+    expect(matched!.newest.status).toBe('pending');
+    expect(others.map(({ newest }) => newest.number)).toEqual([1, 1]);
   });
 
   it('proposes nothing where a revision waits, and adds nothing again that was rejected', async () => {
@@ -966,7 +972,7 @@ describe('an import into a record that holds some of it', () => {
     const twice = [again.jobs![0]!, { ...again.jobs![0]!, location: 'Remote' }];
     const second = await imported({ ...again, jobs: twice });
 
-    expect(second.result).toMatchObject({ toApprove: 2 });
+    expect(second.result).toMatchObject({ toApprove: 3 });
     const [job] = await ofKind('employment');
     expect(job!.newest).toMatchObject({ number: 2, payload: { location: 'Springfield' } });
   });
@@ -1011,6 +1017,29 @@ describe('an import into a record that holds some of it', () => {
 
     expect(result).toEqual({ added: 0, alreadyThere: 2, toApprove: 0 });
     expect(await ofKind('accomplishment')).toHaveLength(1);
+  });
+
+  it('knows an unnamed project by a line of it', async () => {
+    const nothing = { jobs: [], education: [], skills: [] };
+    const none = { start: '', end: '' };
+    const unnamed = (...texts: string[]) => ({
+      ...nothing,
+      projects: [{ name: '', period: none, accomplishments: texts.map((text) => line(text)) }],
+    });
+    await imported(unnamed('Wrote a sample tool'));
+    const [first] = await ofKind('accomplishment');
+
+    const { result } = await imported(unnamed('Wrote a sample tool.', 'Tested it'));
+
+    expect(result).toEqual({ added: 1, alreadyThere: 1, toApprove: 0 });
+    expect((await ofKind('accomplishment')).map(({ containerId }) => containerId)).toEqual([
+      first!.containerId,
+      first!.containerId,
+    ]);
+    // one with no line in common is another project
+    await imported(unnamed('Built a second tool'));
+    const places = (await ofKind('accomplishment')).map(({ containerId }) => containerId);
+    expect(new Set(places).size).toBe(2);
   });
 
   it('adds a job that was held again, and one without a name of its own', async () => {

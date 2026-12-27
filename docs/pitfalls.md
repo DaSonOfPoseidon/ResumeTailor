@@ -339,3 +339,11 @@ new class.
   only what the user typed is carried over, and a form that holds the whole record can't be saved over the new one.
   Test it with what is incomplete or no longer shown, and check the message that says what stays.
   Found by the gate on filling the gaps (`apps/web/src/app/facts/gaps.page.ts`).
+- **Read from one place, carried over from another.** Two schools counted as the same by a field written after the
+  comma of the credential, but what filled one from the other copied only the separate field: the field was lost, or
+  was added beside the credential that held it. Where a comparison reads a value from somewhere, whatever carries it
+  over reads it there too, through the same function. Found by the gate on merging doubles (`apps/api/src/facts/same.ts`).
+- **The older version folded first.** A merge added what a double's versions state, the approved one before the
+  waiting one, and nothing is overwritten, so the value that the user had corrected won, and the double was retired.
+  Where several versions of one record count, say which speaks for it, and test a correction. Found by the gate on
+  merging doubles (`apps/api/src/doubles/doubles.service.ts`).

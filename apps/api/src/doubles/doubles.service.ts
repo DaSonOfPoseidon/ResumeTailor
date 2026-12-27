@@ -236,8 +236,9 @@ export class DoublesService implements OnModuleInit {
     canonical: Canonical,
   ): Promise<string | null> {
     const base: FactPayload = shownOf(keep).payload;
+    // of each double its newest version only: what an older one says may be what the user corrected
     const merged = others
-      .flatMap(({ payloads }) => payloads)
+      .map((other) => shownOf(other).payload)
       .reduce((payload, other) => filled(payload, other, canonical) ?? payload, base);
     if (merged === base) {
       return null;

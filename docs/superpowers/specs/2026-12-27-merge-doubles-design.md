@@ -27,11 +27,11 @@ are equal as far as both give them, and a date that one side doesn't give fits a
 | eligibility | the same topic and statement |
 
 A credential is compared without a final " - BS" that abbreviates it (two or more capitals, the first of them that of the
-credential), and in two parts: what stands before a comma, and the field (what stands after it, and the fact's own
-field). The parts are the same when they are equal or one begins with the other as whole words, and a field that one side
-doesn't give fits any. Where one credential is longer and the other side gives a field, what is longer has to be that
-field: "Bachelor of Science in Nursing" is not a "Bachelor of Science" in "Physics". A school with a credential on one
-side only is not the same.
+credential) and without what follows a comma. The two have to be equal: one that only begins with the other ("Bachelor of
+Science in Physics" beside "Bachelor of Science") is not the same. The field of a school is what follows the comma and
+the fact's own field together, and a field that one side doesn't give fits any. A merge or an import reads the field the
+same way: it adds one only where the kept fact states none in either place. A school with a credential on one side only is
+not the same.
 
 Only active facts count, never retired ones. **Every doubt is "not the same"**: a double that stays is a nuisance, a wrong
 merge hides a fact. So a thing that matches several facts that don't match each other (a job without dates, and the same
@@ -43,6 +43,9 @@ In the transaction that saves the facts:
 
 - A match isn't added. Its lines go into the job or project of the match. A line that is there already, under any
   copy of it that the record holds, isn't added.
+- A line that is there already gets the results, skills and dates that only the import states, but no parts: they are a
+  reading of the same words.
+- A project that the resume doesn't name is known by a line that it shares with an unnamed project of the record.
 - Where the import states something that the fact lacks (a date, a location, a field, an issuer), a pending revision
   with only that added is proposed. Nothing that is stated is overwritten. Nothing is proposed when the fact's newest
   revision is pending or rejected, so also not between two entries of one import.
@@ -58,7 +61,7 @@ matches exactly the same facts. Rejected facts are left out. The one that is kep
 `POST /api/facts/doubles/merge` takes the kept fact, the others and their newest revisions, and answers 409 when the group
 is no longer what was shown. In one transaction:
 
-1. What the others state and the kept fact lacks is proposed as one pending revision of the kept fact, on top of its
+1. What the newest version of each other one states and the kept fact lacks is proposed as one pending revision of the kept fact, on top of its
    pending one if it has one. A merge approves nothing.
 2. Where a double is the heading of another job, project or school, every fact of that container moves into the kept one,
    and the emptied container is deleted. A double is left out of its group when that container has another heading
@@ -86,8 +89,8 @@ So no draft and no version breaks, and nothing in a finished version is written 
 
 Workflow `find_doubles`, run by the user's click (`POST /api/facts/doubles/find`), on a local model only, with no outside
 fallback. For each job or project that holds lines from more than one source (an imported file, or the user), the lines
-of each later source are compared with those of the earlier ones, at most 30 (of 12,000 characters) against 10 in one
-call. Code checks every
+of each later source are compared with those of the earlier ones, at most 30 against 10 in one
+call, and fewer where they are long: any call fits the context that the README gives a local model. Code checks every
 label of the reply. What it said is stored per pair of **revisions**, so a changed line is compared again. It goes on like
 the reading of lines for details: one call after the other, each saved as it comes, for at most an hour, the unanswered
 ones last.

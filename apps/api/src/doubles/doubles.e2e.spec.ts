@@ -397,6 +397,17 @@ describe('POST /api/facts/doubles/merge', () => {
     });
   });
 
+  it('takes what a double’s waiting correction says, and not what it corrected', async () => {
+    const kept = await held();
+    const other = await held(job({ location: 'Springfield' }));
+    await facts.proposeRevision(other.factId, job({ location: 'Shelbyville' }), manual);
+    const [group] = (await doubles()).merges;
+
+    await merge(group!);
+
+    expect((await factOf(kept.factId)).newest.payload).toEqual(job({ location: 'Shelbyville' }));
+  });
+
   it('merges a skill, which has no job to move', async () => {
     const kept = await approved(null, skillOf('Go'));
     const other = await approved(null, skillOf('Golang', 'since 2019'));

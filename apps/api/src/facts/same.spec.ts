@@ -125,7 +125,7 @@ describe('samePayload', () => {
     ['Bachelor of Science - BS', 'Bachelor of Science'],
     ['Bachelor of Science – B.S.', 'Bachelor of Science'],
     ['Bachelor of Science, Physics', 'Bachelor of Science'],
-    ['Bachelor of Science', 'Bachelor of Science in Physics'],
+    ['Bachelor of Science - BS, Physics', 'Bachelor of Science'],
     ['Master of Business Administration - MBA', 'Master of Business Administration'],
   ])('takes "%s" for the credential "%s"', (one, other) => {
     expect(same(school({ credential: one }), school({ credential: other }))).toBe(true);
@@ -134,24 +134,25 @@ describe('samePayload', () => {
   it.each([
     ['Bachelor of Science', 'Master of Science'],
     ['Bachelor of Science', 'Bachelor of Sciences'],
+    ['Bachelor of Science', 'Bachelor of Science in Physics'],
     ['Diploma', 'Postgraduate Diploma'],
+    ['Bachelor of Science - Nursing', 'Bachelor of Science'],
+    ['Associate of Science - IT', 'Associate of Science'],
     ['Bachelor of Science, Physics', 'Bachelor of Science, History'],
   ])('keeps the credential "%s" apart from "%s"', (one, other) => {
     expect(same(school({ credential: one }), school({ credential: other }))).toBe(false);
   });
 
-  it('compares the field of a school, wherever it is written', () => {
+  it('compares the field of a school, written by itself or after a comma', () => {
     const physics = school({ field: 'Physics' });
     expect(same(physics, school({ field: 'History' }))).toBe(false);
+    expect(same(physics, school({ field: 'Applied Physics' }))).toBe(false);
     expect(same(physics, school({ credential: 'Bachelor of Science, History' }))).toBe(false);
-    expect(same(physics, school({ credential: 'Bachelor of Science in Physics' }))).toBe(true);
-    expect(same(physics, school({ credential: 'Bachelor of Science in Nursing' }))).toBe(false);
-    expect(same(physics, school({ credential: 'BS, Physics', field: 'Physics' }))).toBe(false);
-    // what abbreviates the credential is no field of it
+    expect(same(physics, school({ credential: 'Bachelor of Science, Physics' }))).toBe(true);
     expect(same(physics, school({ credential: 'Bachelor of Science - BS' }))).toBe(true);
-    expect(same(physics, school({ credential: 'Bachelor of Science - BS, Physics' }))).toBe(true);
-    // ... and what doesn't abbreviate it stays
-    expect(same(physics, school({ credential: 'Bachelor of Science - IT' }))).toBe(false);
+    // what one says beside what the other says
+    const honours = school({ credential: 'Bachelor of Science, Honours', field: 'Physics' });
+    expect(same(physics, honours)).toBe(false);
   });
 
   it('needs the institution and the credential of a school', () => {
@@ -236,6 +237,18 @@ describe('filled', () => {
       ),
     ).toBeNull();
     expect(fill(school(), school({ field: 'Physics' }))).toEqual(school({ field: 'Physics' }));
+  });
+
+  it('adds a field that is written after a comma, and none where one is stated already', () => {
+    const inside = school({ credential: 'Bachelor of Science, Physics' });
+    expect(fill(school(), inside)).toEqual(school({ field: 'Physics' }));
+    expect(fill(inside, school({ field: 'Physics' }))).toBeNull();
+    expect(fill(school({ field: 'Physics' }), inside)).toBeNull();
+    expect(
+      fill(school(), school({ credential: 'Bachelor of Science, Honours', field: 'Physics' })),
+    ).toEqual(school({ field: 'Honours, Physics' }));
+    // ... but what abbreviates the credential is no field
+    expect(fill(school(), school({ credential: 'Bachelor of Science - BS' }))).toBeNull();
   });
 
   it('adds the link and dates of a project, the issuer of a certification and a skill’s detail', () => {

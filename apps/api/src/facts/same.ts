@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
+  EducationFields,
   FactPayload,
   type FactKind,
   type FactResponse,
@@ -109,37 +110,31 @@ function unabbreviated(name: string): string {
     : name;
 }
 
-// the credential before a comma, and the field: what follows the comma, and the fact's own field
-function credentialParts({ credential, field }: Of<'education'>) {
-  const [head, ...rest] = tidy(credential ?? '').split(',');
-  const fields = [rest.join(' '), field ?? ''].map(nameKey).filter((part) => part !== '');
-  return { base: nameKey(unabbreviated(head!.trim())), field: [...new Set(fields)].join(' ') };
+// The field of a school, which a resume writes by itself or after a comma of the credential: each thing that is
+// said of it, once. What compares two schools and what fills one from another both read it here.
+function fieldsOf({ credential, field }: Of<'education'>): string[] {
+  const [, ...after] = (credential ?? '').split(',');
+  const parts = [after.join(',').trim(), field ?? ''].filter((part) => nameKey(part) !== '');
+  return parts.filter(
+    (part, at) => parts.findIndex((other) => nameKey(other) === nameKey(part)) === at,
+  );
 }
 
-// equal, or one begins with the other as whole words
-const begins = (long: string, short: string) => long === short || long.startsWith(`${short} `);
+// the credential before a comma, without what abbreviates it
+const credentialName = ({ credential }: Of<'education'>) =>
+  nameKey(unabbreviated(tidy((credential ?? '').split(',')[0]!)));
 
+// The same credential, and fields that don't differ. One that only begins with the other is another one.
 function sameCredential(a: Of<'education'>, b: Of<'education'>): boolean {
   if ((a.credential === null) !== (b.credential === null)) {
     return false;
   }
-  const [one, other] = [credentialParts(a), credentialParts(b)];
-  if (a.credential !== null && (one.base === '' || other.base === '')) {
-    return false;
-  }
-  const [short, long] = one.base.length <= other.base.length ? [one, other] : [other, one];
-  // what the longer name says beyond the shorter one is its field, where the shorter side gives one
-  const more = long.base
-    .slice(short.base.length)
-    .trim()
-    .replace(/^(?:in|of) /, '');
+  const name = credentialName(a);
+  const [one, other] = [a, b].map((school) => fieldsOf(school).map(nameKey).join(' '));
   return (
-    begins(long.base, short.base) &&
-    (more === '' || short.field === '' || more === short.field) &&
-    (one.field === '' ||
-      other.field === '' ||
-      begins(one.field, other.field) ||
-      begins(other.field, one.field))
+    (a.credential === null || name !== '') &&
+    name === credentialName(b) &&
+    (one === '' || other === '' || one === other)
   );
 }
 
@@ -242,7 +237,12 @@ function added(kept: FactPayload, other: FactPayload, canonical: Canonical): Fac
       const more = other as Of<'education'>;
       return {
         ...kept,
-        field: kept.field ?? more.field,
+        // none beside one that the credential holds already
+        field:
+          fieldsOf(kept).length > 0
+            ? kept.field
+            : (EducationFields.shape.field.safeParse(fieldsOf(more).join(', ') || null).data ??
+              null),
         period: joined(kept.period, schoolDates(more.period)),
       };
     }

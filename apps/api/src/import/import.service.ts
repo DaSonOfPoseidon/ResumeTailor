@@ -277,8 +277,15 @@ export class ImportService implements OnModuleInit {
   ): Promise<ImportCounts> {
     await this.facts.lockRecord(tx);
     const canonical = termIndex(await tx.select().from(skill));
+    const { containers, facts } = await this.facts.record(tx);
+    // the projects that no resume named
+    const untitled = new Set(
+      containers
+        .filter(({ kind, name }) => kind === 'project' && name === UNTITLED_PROJECT)
+        .map(({ id }) => id),
+    );
     // the record, and then also what this import added: two of its entries can say the same
-    const record: Held[] = liveFacts(await this.facts.record(tx)).map((fact) => ({
+    const record: Held[] = liveFacts({ containers, facts }).map((fact) => ({
       ...fact,
       approvedNewest: fact.newest.status === 'approved' ? fact.newest.id : null,
     }));
@@ -304,16 +311,30 @@ export class ImportService implements OnModuleInit {
       if (!found) {
         return matches;
       }
-      counts.alreadyThere += 1;
-      const more =
-        found.approvedNewest === null ? null : filled(found.payloads[0]!, payload, canonical);
-      if (more) {
-        await this.facts.proposeRevision(found.factId, more, source, found.approvedNewest!, tx);
-        found.approvedNewest = null;
-        counts.toApprove += 1;
-      }
+      await alreadyHeld(found, payload);
       return matches;
     };
+    // counts a fact that was there, and proposes what only this import states of it
+    const alreadyHeld = async (fact: Held, payload: FactPayload) => {
+      counts.alreadyThere += 1;
+      const more =
+        fact.approvedNewest === null ? null : filled(fact.payloads[0]!, payload, canonical);
+      if (more) {
+        await this.facts.proposeRevision(fact.factId, more, source, fact.approvedNewest!, tx);
+        fact.approvedNewest = null;
+        counts.toApprove += 1;
+      }
+    };
+    // the lines of these places that say one of these texts
+    const linesOf = (places: Set<string>, texts: Set<string>) =>
+      record.filter(
+        (fact) =>
+          fact.containerId !== null &&
+          places.has(fact.containerId) &&
+          fact.payloads.some(
+            (one) => one.kind === 'accomplishment' && texts.has(lineKey(one.text)),
+          ),
+      );
     const addUnlessHeld = async (containerId: string | null, payload: FactPayload) => {
       if ((await held(payload)).length === 0) {
         await add(containerId, payload);
@@ -338,15 +359,16 @@ export class ImportService implements OnModuleInit {
       lines: Accomplishment[],
     ) => {
       for (const payload of lines.map(accomplishmentFact)) {
-        const key = lineKey(payload.text);
-        const there = record.some(
-          (fact) =>
-            fact.containerId !== null &&
-            all.has(fact.containerId) &&
-            fact.payloads.some((one) => one.kind === 'accomplishment' && lineKey(one.text) === key),
-        );
+        const [there] = linesOf(all, new Set([lineKey(payload.text)]));
         if (there) {
-          counts.alreadyThere += 1;
+          // the parts are a reading of the words, which the record has; what else is read of them may be new
+          await alreadyHeld(there, {
+            ...payload,
+            action: null,
+            object: null,
+            method: null,
+            context: null,
+          });
         } else {
           await add(id, payload);
         }
@@ -369,11 +391,15 @@ export class ImportService implements OnModuleInit {
       if (name === '' && accomplishments.length === 0) {
         continue;
       }
-      // without a name there is nothing that heads it, and nothing to know it by
+      // without a name there is nothing that heads it, and only its lines to know it by
       let place;
       if (name === '') {
-        const { id } = await this.facts.createContainer('project', UNTITLED_PROJECT, tx);
-        place = { id, all: new Set([id]) };
+        const texts = new Set(accomplishments.map(({ text }) => lineKey(text)));
+        const known = linesOf(untitled, texts).map(({ containerId }) => containerId!);
+        const id =
+          known[0] ?? (await this.facts.createContainer('project', UNTITLED_PROJECT, tx)).id;
+        untitled.add(id);
+        place = { id, all: new Set([id, ...known]) };
       } else {
         place = await containerFor('project', name, {
           kind: 'project',
