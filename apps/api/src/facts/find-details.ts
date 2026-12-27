@@ -8,7 +8,7 @@ import {
   wordingsOf,
 } from '@resumetailor/shared';
 import { findWhole, lowered } from '../common/words.js';
-import { amountOf, resultOf } from '../import/stated-result.js';
+import { amountOf, resultOf, uncut } from '../import/stated-result.js';
 import type { FoundDetails } from '../llm/tasks/find-details.js';
 import { flat } from '../llm/tasks/fields.js';
 import { type SkillEntry, termIndex } from '../scoring/terms.js';
@@ -36,35 +36,46 @@ function* places(line: string, stated: string) {
   }
 }
 
-// what makes a bare number another amount when it follows: a share, a multiple or a scale
+// What makes a bare number another amount: a unit, a share, a multiple or a scale that follows it, or a
+// currency that stands apart before it
 const SCALE =
-  /^ (?:%|(?:x|percent|percentage|pct|hundreds?|thousands?|millions?|billions?|trillions?|k|m|mn|bn)(?![\p{L}\p{N}]))/iu;
+  /^ (?:%|(?:x|percent|percentage|pct|hundreds?|thousands?|millions?|billions?|trillions?|k|m|mn|bn|hrs?|mins|secs?|mos|yrs?|wks?|[kmg]?bps|usd|eur|gbp)(?![\p{L}\p{N}]))/iu;
+const CURRENCY_BEFORE = /(?:[$€£]|(?<![\p{L}\p{N}])(?:usd|eur|gbp)) $/iu;
 
-// Whether the number stands there without the unit or the scale that follows it
-function cut(number: string, rest: string): boolean {
-  const [, word] = /^ (\p{L}+)/u.exec(rest) ?? [];
-  return SCALE.test(rest) || (word !== undefined && amountOf(`${number} ${word}`) !== null);
+// Whether the number stands there without what belongs to it
+function cut(number: string, before: string, after: string): boolean {
+  const [, word] = /^ (\p{L}+)/u.exec(after) ?? [];
+  return (
+    CURRENCY_BEFORE.test(before.slice(-5)) ||
+    SCALE.test(after) ||
+    (word !== undefined && amountOf(`${number} ${word}`) !== null)
+  );
 }
 
 // The places where the line holds the stated number whole, each with its reading
 function amountsIn(line: string, stated: string) {
   return [...places(line, stated)].flatMap(({ at, end, text }) => {
     const amount = amountOf(text);
-    return amount && !cut(text, line.slice(end)) ? [{ at, end, ...amount }] : [];
+    return amount && !cut(text, line.slice(0, at), line.slice(end)) ? [{ at, end, ...amount }] : [];
   });
 }
 
-// the words as the line writes them, or none where it doesn't hold them or they are too long for their field
+// the words as the line writes them, or none where it doesn't hold them, they are too long for their field, or
+// they hold one of a pair of marks without the other
 function copied(line: string, stated: string, max: number): string {
   const [found] = places(line, stated);
-  return found && found.text.length <= max ? found.text : '';
+  return found && found.text.length <= max && uncut(found.text) ? found.text : '';
 }
 
-// the one or two words right before the number, not across a mark that parts a phrase
+// A word of a lead-in: letters and digits, with a currency sign before them, marks that join them, and "+", "#"
+// or "%" after them
+const PLAIN =
+  /^(?:&|[$€£]?[\p{L}\p{M}\p{N}]+(?:(?:['’./&_-]|(?<=\d)[,:](?=\d))[\p{L}\p{M}\p{N}]+)*[+#%]*)$/u;
+
+// The one or two words right before the number, as far back as they are plain: any other mark may part a phrase
 function leadOf(before: string): string {
-  // a comma or a colon within a number parts nothing
-  const phrase = before.split(/[,;:](?!\d)|\(/).at(-1)!;
-  const lead = phrase.trim().split(' ').slice(-2).join(' ');
+  const words = before.trim().split(' ').slice(-2);
+  const lead = words.slice(words.findLastIndex((word) => !PLAIN.test(word)) + 1).join(' ');
   return lead.length > 60 ? '' : lead;
 }
 

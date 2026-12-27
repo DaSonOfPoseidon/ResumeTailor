@@ -154,14 +154,32 @@ describe('drafts of results that only stand in the line', () => {
   });
 
   it.each([
+    ['users)', 'Then hosted meetups (for 40 users) daily'],
+    ['“users”', 'Then ran meetups for 40 “users”'],
+  ])('leaves counted words with a mark of a pair for the user: %s', (what, text) => {
+    expect(drafts(text, count('40', what))).toMatchObject([{ what: '' }]);
+  });
+
+  it.each([
     ['Then kept 30 racks busy', 'Then kept'],
     ['Kept 30 racks busy', 'Kept'],
     ['30 racks kept running', ''],
     ['Set up labs, with 30 racks busy', 'with'],
     ['Set up labs; 30 racks busy', ''],
     ['Set up labs: 30 racks busy', ''],
-    ['Hosted meetups (for 30 racks busy)', 'for'],
+    // a mark on a word ends the lead-in, so that it holds no half of a pair and no end of a sentence
+    ['Hosted meetups (for 30 racks busy)', ''],
     ['Hosted meetups (30 racks busy)', ''],
+    ['Kept racks (the new ones) 30 racks busy', ''],
+    ['Ran the “Alpha” 30 racks busy', ''],
+    ['Ran the ‘old 30 racks busy', ''],
+    ['Cleared the hall. Kept 30 racks busy', 'Kept'],
+    ['Grew sales! 30 racks busy', ''],
+    ['Grew sales – 30 racks busy', ''],
+    ['Grew sales,then 30 racks busy', ''],
+    ['Wrote Node.js for 30 racks busy', 'Node.js for'],
+    ['Grew the team’s 30 racks busy', 'the team’s'],
+    ['Built C++ tools on 30 racks busy', 'tools on'],
     ['Moved 1,200 of 30 racks busy', '1,200 of'],
     [`Did ${'x'.repeat(61)} 30 racks busy`, ''],
   ])('takes as lead-in the words right before the number: %s', (text, lead) => {
@@ -261,6 +279,21 @@ describe('results that are dropped', () => {
       'a number without its scale before a hyphen',
       ['Then cut a $5 million-dollar cost', change('cost', '$5')],
       ['Then cut a $5 dollar-only cost', change('cost', '$5')],
+    ],
+    [
+      'a number without its unit in short',
+      ['Then cut runtime by 45 hrs', change('runtime', '45')],
+      ['Then cut runtime by 45 files', change('runtime', '45')],
+    ],
+    [
+      'a number without the currency before it',
+      ['Then cut costs by USD 500', change('costs', '500')],
+      ['Then cut costs by all 500', change('costs', '500')],
+    ],
+    [
+      'a number without the sign apart from it',
+      ['Then cut costs by $ 500', change('costs', '500')],
+      ['Then cut costs by # 500', change('costs', '500')],
     ],
     [
       'a number without its scale',
