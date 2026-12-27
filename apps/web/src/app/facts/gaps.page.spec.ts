@@ -483,7 +483,11 @@ describe('GapsPage', () => {
     await page.answerRecord();
   });
 
-  const conflict = async (page: Awaited<ReturnType<typeof open>>, newer: Accomplishment) => {
+  const conflict = async (
+    page: Awaited<ReturnType<typeof open>>,
+    newer: Accomplishment,
+    gaps: GapItem['gaps'] = ['results', 'skills'],
+  ) => {
     page
       .fill()
       .flush(
@@ -493,7 +497,7 @@ describe('GapsPage', () => {
     await page.settle();
     await page.answerRecord([factOf('a', newer)]);
     await page.answerGaps({
-      items: [item('a', { basedOnRevisionId: 'rev-new', payload: newer })],
+      items: [item('a', { basedOnRevisionId: 'rev-new', payload: newer, gaps })],
     });
     await page.answerModels();
   };
@@ -550,6 +554,132 @@ describe('GapsPage', () => {
     ]);
   });
 
+  const heldBuild: Metric = {
+    ...change,
+    id: '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a04',
+    subject: 'the time of builds',
+    by: 18,
+  };
+  const heldLoad: Metric = {
+    ...change,
+    id: '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a05',
+    subject: 'the time to load',
+  };
+
+  it('ticks nothing that the change may hold in other words', async () => {
+    const page = await open({ items: [item('a', { suggestion })] });
+    await page.tick('Please check: 18%');
+    await page.click('save');
+    // held back, as the draft is incomplete
+    page.http.expectNone('/api/facts/a/fill');
+    await page.type('subject', 'build time');
+    await page.choose('direction', 'increase');
+    await page.click('save');
+    await conflict(page, accomplishment({ metrics: [heldBuild, heldLoad] }));
+    expect(page.boxes().slice(0, 2)).toEqual([
+      ['reduced page load time by 30%', false],
+      ['Please check: 18%', false],
+    ]);
+  });
+
+  it('still offers a draft, unticked, beside an amount that the change holds', async () => {
+    const page = await open({ items: [item('a', { suggestion })] });
+    await page.click('save');
+    await conflict(page, accomplishment({ metrics: [heldBuild] }));
+    expect(page.boxes().slice(0, 2)).toEqual([
+      ['reduced page load time by 30%', true],
+      ['Please check: 18%', false],
+    ]);
+  });
+
+  it('keeps what was typed into a draft that was unticked, of a line that was changed', async () => {
+    const page = await open({ items: [item('a', { suggestion })] });
+    await page.tick('Please check: 18%');
+    await page.type('subject', 'compile time');
+    await page.tick('Please check: 18%');
+    await page.click('save');
+    await conflict(page, accomplishment({ text: 'Cut compile time by 18%' }));
+    await page.tick('Please check: 18%');
+    expect(page.field('subject').value).toBe('compile time');
+  });
+
+  it('keeps the skills that were typed, also when the change added skills', async () => {
+    const page = await open({
+      items: [item('a', { suggestion })],
+      facts: [factOf('a', accomplishment()), skillClaim('s', 'Kubernetes')],
+    });
+    await page.tick('Kubernetes');
+    await page.type('other', 'Grafana');
+    await page.click('save');
+    const newer = accomplishment({ skills: ['Redis'] });
+    await conflict(page, newer, ['results']);
+    expect(page.problem()).toContain('what you typed is kept');
+    expect([page.field('other').value, page.box('Kubernetes').checked]).toEqual(['Grafana', true]);
+    await page.click('save');
+    const sent = page.fill();
+    expect((sent.request.body as { payload: Accomplishment }).payload.skills).toEqual([
+      'Redis',
+      'Kubernetes',
+      'Grafana',
+    ]);
+    sent.flush({ revisionId: 'r2' });
+    await page.settle();
+    await page.answerRecord();
+  });
+
+  it('says which typed values are left out, as the change filled them', async () => {
+    const payload: FactPayload = {
+      kind: 'employment',
+      schemaVersion: 1,
+      employer: null,
+      title: null,
+      location: null,
+      period: { start: '2020', end: null },
+    };
+    const page = await open({ items: [item('a', { payload, gaps: ['employer', 'title'] })] });
+    await page.type('employer', 'Example Works');
+    await page.type('title', 'Designer');
+    await page.click('save');
+    const newer: FactPayload = { ...payload, employer: 'Sample Labs' };
+    page
+      .fill()
+      .flush(
+        { message: 'This fact was changed since you opened it' },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await page.settle();
+    await page.answerRecord([factOf('a', newer)]);
+    await page.answerGaps({
+      items: [item('a', { basedOnRevisionId: 'rev-new', payload: newer, gaps: ['title'] })],
+    });
+    expect(page.problem()).toContain('What you typed under “Employer” is left out');
+    await page.click('save');
+    const sent = page.fill();
+    expect((sent.request.body as { payload: FactPayload }).payload).toEqual({
+      ...newer,
+      title: 'Designer',
+    });
+    sent.flush({ revisionId: 'r2' });
+    await page.settle();
+    await page.answerRecord();
+  });
+
+  it('keeps the skills that the fact has as they are', async () => {
+    const payload = accomplishment({ skills: ['Go', 'go'] });
+    const page = await open({ items: [item('a', { payload, gaps: ['skills'] })] });
+    await page.type('other', 'GO, Rust, rust');
+    await page.click('save');
+    const sent = page.fill();
+    expect((sent.request.body as { payload: Accomplishment }).payload.skills).toEqual([
+      'Go',
+      'go',
+      'Rust',
+    ]);
+    sent.flush({ revisionId: 'r2' });
+    await page.settle();
+    await page.answerRecord();
+  });
+
   it('saves a whole fact from before a change over it no more, and keeps it to be read', async () => {
     const page = await open({ items: [item('a', { suggestion }), item('b')] });
     await page.click('edit');
@@ -568,6 +698,7 @@ describe('GapsPage', () => {
     // nothing is sent: the form holds the fact as it was
     await submit();
     await page.click('discard');
+    expect(page.problem()).toContain('It is shown as it is now, and what you typed is kept.');
     await page.click('edit');
     expect(page.field('context').value).toBe('the checkout team');
     await submit();
@@ -611,6 +742,8 @@ describe('GapsPage', () => {
       true,
     );
     await page.click('discard');
+    expect(page.problem()).toContain('it was retired: go on with Skip');
+    expect(page.button('add-result').disabled).toBe(true);
     await page.click('skip');
     expect(page.heading()).toBe('Item 2 of 2: Example Works');
   });

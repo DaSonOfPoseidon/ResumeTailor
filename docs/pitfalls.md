@@ -337,4 +337,5 @@ new class.
   kept an editor holding the whole old record, and ticks read from the old text, so the next save undid or contradicted
   the change made elsewhere. List everything that was built from the old version, and say for each what happens to it:
   only what the user typed is carried over, and a form that holds the whole record can't be saved over the new one.
+  Test it with what is incomplete or no longer shown, and check the message that says what stays.
   Found by the gate on filling the gaps (`apps/web/src/app/facts/gaps.page.ts`).

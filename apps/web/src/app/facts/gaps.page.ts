@@ -31,6 +31,7 @@ import {
   answersFor,
   draftProblem,
   isChosen,
+  leftOut,
   limitProblems,
   lineChanged,
   linkProblem,
@@ -183,11 +184,16 @@ type Editing = { payload: FactPayload; extra: ResultValues[] };
                       <legend>Only you know</legend>
                       @if (it.gaps.includes('results')) {
                         <p>Is there a number that shows how much, how many or how fast?</p>
-                        <button type="button" data-test="add-result" (click)="edit(true)">
+                        <button
+                          type="button"
+                          data-test="add-result"
+                          [disabled]="busy() || gone()"
+                          (click)="edit(true)"
+                        >
                           Add a result
                         </button>
                       }
-                      @if (it.gaps.includes('skills')) {
+                      @if (a.asksSkills) {
                         <div class="skills">
                           @for (skill of a.skills; track skill.name; let i = $index) {
                             @if (!skill.found) {
@@ -324,6 +330,8 @@ export class GapsPage {
   protected readonly index = signal(0);
   protected readonly item = computed((): GapItem | null => this.items()?.[this.index()] ?? null);
   protected readonly answers = signal<Answers | null>(null);
+  // what is said about a refused save once the editor is closed
+  private afterEditor: string | null = null;
   // once the user did something with the item, what a reading finds no longer changes it
   private touched = false;
   protected readonly editing = signal<Editing | null>(null);
@@ -352,8 +360,8 @@ export class GapsPage {
   });
 
   protected readonly fields = computed(() => {
-    const item = this.item();
-    return item ? typedFields(item) : [];
+    const [item, answers] = [this.item(), this.answers()];
+    return item && answers ? typedFields(item, answers) : [];
   });
   protected readonly asksDates = computed(() =>
     this.fields().some(({ key }) => key === 'start' || key === 'end'),
@@ -454,7 +462,7 @@ export class GapsPage {
   protected setDraft(index: number, values: Partial<ResultValues>): void {
     this.change(({ drafts }) => ({
       drafts: drafts.map((d, i) =>
-        i === index ? { ...d, values: { ...d.values, ...values } } : d,
+        i === index ? { ...d, edited: true, values: { ...d.values, ...values } } : d,
       ),
     }));
   }
@@ -494,8 +502,8 @@ export class GapsPage {
 
   protected closeEditor(): void {
     this.editing.set(null);
+    this.error.set(this.stale() ? this.afterEditor : null);
     this.stale.set(false);
-    this.error.set(null);
     this.focusLater(() => this.heading());
   }
 
@@ -551,7 +559,8 @@ export class GapsPage {
     this.busy.set(false);
   }
 
-  // After a refusal for a change elsewhere: the fact as it is now, under what was ticked and typed
+  // After a refusal for a change elsewhere: the fact as it is now, under what was ticked and typed. It returns
+  // what to say where the save was made.
   private async reloadItem(item: GapItem, refusal: string): Promise<string> {
     try {
       const [record, gaps] = await Promise.all([this.api.list(), this.api.gaps()]);
@@ -559,24 +568,38 @@ export class GapsPage {
       const found = gaps.items.find((other) => other.factId === item.factId);
       if (!found) {
         this.gone.set(true);
-        const way = this.stale() ? 'discard this form, then go on' : 'go on';
-        return `${refusal}. It lacks nothing more that is asked for, or it was retired: ${way} with Skip.`;
+        const why = `${refusal}. It lacks nothing more that is asked for, or it was retired`;
+        this.afterEditor = `${why}: go on with Skip.`;
+        return this.stale() ? `${why}: discard this form, then go on with Skip.` : this.afterEditor;
       }
       this.touched = true;
       this.items.update((all) =>
         all!.map((other) => (other.factId === item.factId ? found : other)),
       );
-      this.answers.update((answers) => answers && rebased(answers, item, found));
-      if (this.stale()) {
-        return `${refusal}. It is shown above as it is now. This form holds it as it was, so it can’t be saved: copy what you need, then discard this form.`;
-      }
-      const read = lineChanged(item, found)
-        ? ' The line itself was changed, so what was read from the old one is no longer ticked.'
-        : '';
-      return `${refusal}. It is shown as it is now, and what you typed is kept.${read}`;
+      this.afterEditor = this.rebase(item, found, refusal);
+      return this.stale()
+        ? `${refusal}. It is shown above as it is now. This form holds it as it was, so it can’t be saved: copy what you need, then discard this form.`
+        : this.afterEditor;
     } catch (error) {
-      return `${refusal}. ${errorText(error)}`;
+      this.afterEditor = `${refusal}. ${errorText(error)}`;
+      return this.afterEditor;
     }
+  }
+
+  // Puts the answers on the newer version, and says what of them stays
+  private rebase(was: GapItem, is: GapItem, refusal: string): string {
+    const before = this.answers()!;
+    const after = rebased(before, was, is);
+    this.answers.set(after);
+    const dropped = leftOut(before, after, was, is).map((label) => `“${label}”`);
+    const typed =
+      dropped.length === 0
+        ? ' and what you typed is kept.'
+        : `. What you typed under ${dropped.join(' and ')} is left out, as it isn’t asked for any more.`;
+    const read = lineChanged(was, is)
+      ? ' The line itself was changed, so nothing that was read from the old one is ticked any more.'
+      : '';
+    return `${refusal}. It is shown as it is now${dropped.length === 0 ? ',' : ''}${typed}${read}`;
   }
 
   private follow(run: GapsResponse['run']): void {
