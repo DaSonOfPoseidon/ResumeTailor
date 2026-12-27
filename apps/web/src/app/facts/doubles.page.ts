@@ -23,7 +23,7 @@ import { ModelNote } from '../applications/model-note';
 import { ConfirmButton } from '../shared/confirm-button';
 import { errorText } from '../shared/error-text';
 import { RunStatus } from '../shared/run-status';
-import { factText } from './fact-text';
+import { factText, placeName } from './fact-text';
 import { FactsApi } from './facts-api';
 
 type Group = DoublesResponse['merges'][number];
@@ -88,8 +88,8 @@ function copiesOf({ keep, others }: Group): { label: string; states: string[] }[
         <section aria-labelledby="merges-head">
           <h2 id="merges-head">In your record twice</h2>
           <p class="note">
-            Achievements of both move under one. Nothing is deleted, and new details wait for your
-            approval.
+            Achievements of both move under one. What the kept one leaves blank, and any further
+            skills of a line, are added for your approval. What it states stays as it is.
           </p>
           @if (d.merges.length > 1) {
             <!-- a new button for other groups: the second click is about what the first one showed -->
@@ -373,7 +373,7 @@ export class DoublesPage {
   }
 
   protected place({ containerId }: DoubleFact): string {
-    return this.record.containers.find(({ id }) => id === containerId)?.name ?? 'your record';
+    return placeName(this.record, containerId) ?? 'your record';
   }
 
   protected text = ({ payload }: DoubleFact) => factText(payload);

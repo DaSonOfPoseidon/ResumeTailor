@@ -165,18 +165,15 @@ describe('ImportPage', () => {
   it.each([
     [
       added(21, 12, 2),
-      'Added 21 new facts. 12 were already in your record; 2 of them got new details to approve.',
+      'Added 21 new facts. 12 were already there; 2 of them got new details to approve.',
     ],
-    [
-      added(1, 1, 1),
-      'Added 1 new fact. 1 was already in your record; it got new details to approve.',
-    ],
-    [added(0, 1, 0), 'No new facts were added. 1 was already in your record.'],
+    [added(1, 1, 1), 'Added 1 new fact. 1 was already there; it got new details to approve.'],
+    [added(0, 1, 0), 'No new facts were added. 1 was already there.'],
     [added(2, 0, 0), 'Added 2 new facts.'],
     [added(0, 0, 0), 'No new facts were added.'],
     [
       added(0, 3, 1),
-      'No new facts were added. 3 were already in your record; 1 of them got new details to approve.',
+      'No new facts were added. 3 were already there; 1 of them got new details to approve.',
     ],
   ])('says what the import added: %o', async (result, sentence) => {
     const { root, finish, answerDone } = await open('/import?run=run-1');

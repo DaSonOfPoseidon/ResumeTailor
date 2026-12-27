@@ -215,8 +215,9 @@ describe('DoublesPage', () => {
       ['Double', 'AngularJS'],
     ]);
     expect(text('h2')).toContain('In your record twice');
-    expect(text('section .note')).toContain(
-      'Achievements of both move under one. Nothing is deleted, and new details wait for your approval.',
+    expect(text('section .note')!.replace(/\s+/g, ' ')).toContain(
+      'Achievements of both move under one. What the kept one leaves blank, and any further skills of a ' +
+        'line, are added for your approval. What it states stays as it is.',
     );
   });
 
@@ -347,6 +348,19 @@ describe('DoublesPage', () => {
     expect(page.all('[data-test="line"]')[1]!.textContent).toContain('Line y');
     expect(page.root.textContent!.match(/stops using the other/g)).toHaveLength(1);
     expect(page.all('input')).toEqual([]);
+  });
+
+  it('names a pair’s job by its title too, to tell two at one employer apart', async () => {
+    const head = {
+      id: 'h',
+      kind: 'employment',
+      containerId: 'job',
+      status: 'active',
+      current: { payload: job(null) },
+      newest: { payload: job(null) },
+    } as FactResponse;
+    const page = await open({ given: { lines: [pair('x', 'y')] }, facts: [head] });
+    expect(page.text('[data-test="pair"] h3')).toBe('Two lines in Dispatcher at Northwind');
   });
 
   it('says when a change of a line that is in use still waits', async () => {

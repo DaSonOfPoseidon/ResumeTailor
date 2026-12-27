@@ -1,6 +1,8 @@
 import {
+  type FactKind,
   type FactPayload,
   type FactRevisionResponse,
+  type FactsResponse,
   graduationOf,
   type Metric,
   type Period,
@@ -20,6 +22,9 @@ export function periodText(period: Period | null): string {
     return 'dates not stated';
   }
   const { start, end } = period;
+  if (start === null && end === 'present') {
+    return 'to present, start not stated';
+  }
   const to = end === null ? 'end not stated' : end === 'present' ? 'present' : dateText(end);
   return `${start === null ? 'start not stated' : dateText(start)} to ${to}`;
 }
@@ -104,6 +109,27 @@ export function factText(payload: FactPayload): FactText {
       // the link is shown as text, never as something to click
       return { main: payload.name, details: [periodText(payload.period), ...present(payload.url)] };
   }
+}
+
+// the kinds whose fact heads its job, project or school
+const HEADS: readonly FactKind[] = ['employment', 'project', 'education'];
+
+// What a job, project or school is called: what its own fact says, which tells two jobs at one employer apart,
+// or else the container's name
+export function placeName(
+  { containers, facts }: FactsResponse,
+  containerId: string | null,
+): string | undefined {
+  const container = containers.find(({ id }) => id === containerId);
+  if (container === undefined) {
+    return undefined;
+  }
+  const head = facts.find(
+    (fact) =>
+      fact.status === 'active' && fact.containerId === containerId && HEADS.includes(fact.kind),
+  );
+  const title = head ? factText((head.current ?? head.newest).payload).main : '';
+  return title || container.name;
 }
 
 export const STATUS_TEXT: Record<FactRevisionResponse['status'], string> = {

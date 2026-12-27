@@ -34,7 +34,8 @@ function countsText({ added, alreadyThere, toApprove }: ImportCounts): string {
   if (alreadyThere === 0) {
     return first;
   }
-  const there = `${alreadyThere} ${alreadyThere === 1 ? 'was' : 'were'} already in your record`;
+  // "there", not "in your record": a repeat within the file and a line that was dropped count too
+  const there = `${alreadyThere} ${alreadyThere === 1 ? 'was' : 'were'} already there`;
   if (toApprove === 0) {
     return `${first} ${there}.`;
   }

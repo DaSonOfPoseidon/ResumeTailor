@@ -243,6 +243,22 @@ describe('GapsPage', () => {
     expect(document.activeElement?.tagName).toBe('H2');
   });
 
+  it('names the job by its title too', async () => {
+    const head = factOf('h', {
+      kind: 'employment',
+      schemaVersion: 1,
+      employer: 'Example Works',
+      title: 'Designer',
+      location: null,
+      period: { start: '2021', end: 'present' },
+    });
+    const { heading } = await open({
+      items: [item('a')],
+      facts: [head, factOf('a', accomplishment())],
+    });
+    expect(heading()).toBe('Item 1 of 1: Designer at Example Works');
+  });
+
   it('says when nothing is missing', async () => {
     const { text, root } = await open({ items: [] });
     expect(text('[data-test="none"]')).toBe('Nothing is missing that the app asks for.');

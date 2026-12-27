@@ -24,7 +24,7 @@ import { ConfirmButton } from '../shared/confirm-button';
 import { errorText } from '../shared/error-text';
 import { RunStatus } from '../shared/run-status';
 import { DATE_HINT, FactEditor } from './fact-editor';
-import { factText } from './fact-text';
+import { factText, placeName } from './fact-text';
 import { FactsApi } from './facts-api';
 import {
   type Answers,
@@ -407,8 +407,7 @@ export class GapsPage {
 
   protected text = ({ payload }: GapItem) => factText(payload);
   protected place({ containerId, payload }: GapItem): string {
-    const container = this.record.containers.find(({ id }) => id === containerId);
-    return container?.name ?? KIND_NAMES[payload.kind];
+    return placeName(this.record, containerId) ?? KIND_NAMES[payload.kind];
   }
   protected wording = (metric: Parameters<typeof wordingsOf>[0]) => wordingsOf(metric)[0];
   protected hasFound = ({ skills }: Answers) => skills.some(({ found }) => found);
