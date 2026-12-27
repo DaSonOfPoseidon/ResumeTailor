@@ -77,7 +77,7 @@ describe('docker-compose.yml', () => {
 
   it('limits the memory of web and of the model server, without swap', () => {
     expect([web.mem_limit, web.memswap_limit]).toEqual(['1536m', '1536m']);
-    expect([ollama.mem_limit, ollama.memswap_limit]).toEqual(['8g', '8g']);
+    expect([ollama.mem_limit, ollama.memswap_limit]).toEqual(['10g', '10g']);
   });
 
   it('keeps the model server to the app: no published port, and no cloud models', () => {

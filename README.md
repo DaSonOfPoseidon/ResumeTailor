@@ -94,10 +94,10 @@ cloud models are switched off. `web` doesn't wait for it, so skip this part if y
 4. **Choose the models for the tasks** in Settings: `qwen3.5:9b` for `import_resume`, `fit_assessment` and
    `tailor_entry`, and `gemma4:e4b` for `posting_analysis` and `truth_check`.
 
-**It needs** up to 8 GB of memory while a model is loaded (the container's limit; one model at a time, and Ollama frees
-it after 5 idle minutes) and about 18 GB of disk: 5 GB for the image and 13 GB for the two models. The 8 GB was tried
-with contexts up to 12,288 tokens. A larger context takes more memory: if the container is killed, raise `mem_limit` and
-`memswap_limit` of `ollama`.
+**It needs** about 8 GB of memory while a model is loaded (one model at a time, and Ollama frees it after 5 idle minutes;
+the container's limit is 10 GB) and about 18 GB of disk: 5 GB for the image and 13 GB for the two models. An import with a
+context of 16,384 tokens used 7.6 GB. A larger context takes more memory: if the container is killed, raise `mem_limit`
+and `memswap_limit` of `ollama`.
 
 ## First use
 

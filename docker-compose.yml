@@ -33,8 +33,9 @@ services:
       OLLAMA_NO_CLOUD: '1'
     volumes:
       - ollama:/root/.ollama
-    mem_limit: 8g
-    memswap_limit: 8g
+    # a model with a context of 16,384 tokens used 7.6 GB: at 8g it kept hitting the limit
+    mem_limit: 10g
+    memswap_limit: 10g
     healthcheck:
       test: ['CMD', 'ollama', 'list']
       interval: 30s

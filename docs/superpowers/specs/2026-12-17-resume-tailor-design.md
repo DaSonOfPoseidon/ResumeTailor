@@ -671,7 +671,7 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
 ### Deployment (unchanged design)
 
 - **Services:** `web`, `postgres:16-alpine` and `ollama`, all `restart: unless-stopped`. `ollama` publishes no
-  port, has cloud models switched off and is limited to 8g without swap; `web` does not wait for it.
+  port, has cloud models switched off and is limited to 10g without swap; `web` does not wait for it.
 - **`web` image:** a multi-stage build. The runtime includes `typst`, `poppler-utils`, LibreOffice headless
   (Writer only) and the bundled fonts. It has no backup tools and no backup key.
 - **Migrations:** run as a one-off `docker compose run --rm web npm run db:migrate`, with `rt_migrate`
