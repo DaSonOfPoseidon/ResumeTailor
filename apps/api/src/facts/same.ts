@@ -124,6 +124,15 @@ function fieldsOf({ credential, field }: Of<'education'>): string[] {
   );
 }
 
+// The parts of b that a doesn't name. A list reads the same with a comma before its "and" and without: then the
+// words of the whole are the same, and b names nothing more.
+function partsBeyond(a: Of<'education'>, b: Of<'education'>): string[] {
+  const [has, more] = [a, b].map((school) => fieldsOf(school).map(nameKey)) as [string[], string[]];
+  return has.join(' ') === more.join(' ')
+    ? []
+    : fieldsOf(b).filter((part) => !has.includes(nameKey(part)));
+}
+
 // the credential before a comma, without what abbreviates it
 const credentialName = ({ credential }: Of<'education'>) =>
   nameKey(unabbreviated(tidy((credential ?? '').split(',')[0]!)));
@@ -135,16 +144,10 @@ function sameCredential(a: Of<'education'>, b: Of<'education'>): boolean {
     return false;
   }
   const name = credentialName(a);
-  const [one, other] = [a, b].map((school) => fieldsOf(school).map(nameKey)) as [
-    string[],
-    string[],
-  ];
-  const within = (parts: string[], others: string[]) =>
-    parts.every((part) => others.includes(part));
   return (
     (a.credential === null || name !== '') &&
     name === credentialName(b) &&
-    (within(one, other) || within(other, one))
+    (partsBeyond(a, b).length === 0 || partsBeyond(b, a).length === 0)
   );
 }
 
@@ -228,7 +231,7 @@ export function matchesOf<T extends LiveFact>(
   return agree ? matching : [];
 }
 
-// what the kept fact states, and what only the other one states
+// what the kept fact states, and what it leaves empty and the other one states
 function added(kept: FactPayload, other: FactPayload, canonical: Canonical): FactPayload {
   switch (kept.kind) {
     case 'employment': {
@@ -245,14 +248,10 @@ function added(kept: FactPayload, other: FactPayload, canonical: Canonical): Fac
     }
     case 'education': {
       const more = other as Of<'education'>;
-      const stated = fieldsOf(kept).map(nameKey);
-      const lacking = fieldsOf(more).filter((part) => !stated.includes(nameKey(part)));
+      const lacking = partsBeyond(kept, more).join(', ') || null;
       return {
         ...kept,
-        field:
-          kept.field ??
-          EducationFields.shape.field.safeParse(lacking.join(', ') || null).data ??
-          null,
+        field: kept.field ?? EducationFields.shape.field.safeParse(lacking).data ?? null,
         period: joined(kept.period, schoolDates(more.period)),
       };
     }
@@ -293,8 +292,9 @@ function added(kept: FactPayload, other: FactPayload, canonical: Canonical): Fac
   }
 }
 
-// The kept fact with what only the other one states. Nothing that is stated is overwritten. Null where nothing is
-// added, or where the two would not make a valid fact.
+// The kept fact with what it leaves empty and the other one states. Nothing that is stated is overwritten or added
+// to: a school's field that is filled in stays, whatever more the other says of it. Null where nothing is added, or
+// where the two would not make a valid fact.
 export function filled(
   kept: FactPayload,
   other: FactPayload,

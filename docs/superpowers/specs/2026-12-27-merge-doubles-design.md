@@ -34,7 +34,9 @@ same.
 The field of a school is a list of parts: what follows the commas of the credential, and the parts of the fact's own
 field. Two fields are the same when every part of one side stands in the other, so a side that gives none fits any, and
 two that each have a part which the other lacks differ. A merge or an import reads the parts the same way: where the kept
-fact's own field is empty, the parts that it lacks are proposed for it, and where the field is taken, nothing is.
+fact's own field is empty, the parts that it lacks are proposed for it, and where the field is taken, nothing is: a merge
+then retires the fuller copy, and its further part with it, which the user sees beside the kept one before the click. A
+list that reads the same with a comma before its "and" and without is one list.
 
 Only active facts count, never retired ones, with one exception for an import: a line that the user dropped as a double
 (below). **Every doubt is "not the same"**: a double that stays is a nuisance, a wrong
@@ -69,7 +71,7 @@ matches exactly the same facts. Rejected facts are left out. The one that is kep
 `POST /api/facts/doubles/merge` takes the kept fact, the others and their newest revisions, and answers 409 when the group
 is no longer what was shown. In one transaction:
 
-1. What the newest version of each other one states and the kept fact lacks is proposed as one pending revision of the kept fact, on top of its
+1. What the newest version of each other one states and the kept fact leaves empty is proposed as one pending revision of the kept fact, on top of its
    pending one if it has one. A merge approves nothing.
 2. Where a double is the heading of another job, project or school, every fact of that container moves into the kept one,
    and the emptied container is deleted. A double is left out of its group when that container has another heading

@@ -42,7 +42,7 @@ export const MergeDoublesRequest = z.object({
   basedOnRevisionIds: z.array(z.uuid()),
 });
 export type MergeDoublesRequest = z.infer<typeof MergeDoublesRequest>;
-// the pending revision of the kept fact with what only the others stated, if there was such
+// the pending revision of the kept fact that fills what it left empty from the others, if they stated any of it
 export type MergeDoublesResponse = { proposedRevisionId: string | null };
 
 const shownLine = z.object({ factId: z.uuid(), basedOnRevisionId: z.uuid() });
