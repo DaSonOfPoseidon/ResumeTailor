@@ -1,25 +1,25 @@
-import { randomUUID } from 'node:crypto';
 import {
   AccomplishmentFields,
   amountText,
   type FactPayload,
   type FactSuggestion,
-  Metric,
-  VERBS,
+  type Metric,
+  type ResultDraft,
   wordingsOf,
 } from '@resumetailor/shared';
 import { findWhole, lowered } from '../common/words.js';
-import { amountOf, END, resultOf, uncut } from '../import/stated-result.js';
+import { amountOf, resultOf } from '../import/stated-result.js';
 import type { FoundDetails } from '../llm/tasks/find-details.js';
 import { flat } from '../llm/tasks/fields.js';
 import { type SkillEntry, termIndex } from '../scoring/terms.js';
 
-// Turns what a model read out of an achievement's line into what is suggested for it. Code only: a result or a
-// skill that doesn't stand in the line is dropped.
+// Turns what a model read out of an achievement's line into what is suggested for it. Code only: an amount or a
+// skill that doesn't stand in the line is dropped. A result that code can't place becomes a draft: what the model
+// read. Its amounts and words stand in the line; whether they belong together, and which way it went, is for the
+// user to say in the form, and it can't be saved before. That is a decision, not an oversight.
 
 type Accomplishment = Extract<FactPayload, { kind: 'accomplishment' }>;
 type Result = FoundDetails['results'][number];
-type Suggested = FactSuggestion['results'][number];
 
 // Where the line holds `stated` as it is and by itself: after a blank or "(", and before a blank, the end, or
 // marks that end a phrase. Case aside.
@@ -36,45 +36,60 @@ function* places(line: string, stated: string) {
   }
 }
 
-// "<verb> <subject> ... by <amount>" or "<subject> ... from <amount> to <amount>": the pieces in the line's order, and
-// after the last amount only what an import allows there, so that nothing of it is cut off
-function placed(line: string, subject: string, phrase: string) {
-  for (const found of places(line, phrase)) {
-    const [before] = places(line.slice(0, found.at), subject);
-    if (before && END.test(line.slice(found.end))) {
-      return { subject: before.text, phrase: found.text };
-    }
-  }
-  return null;
+// what makes a bare number another amount when it follows: a share, a multiple or a scale
+const SCALE =
+  /^ (?:%|(?:x|percent|percentage|pct|hundreds?|thousands?|millions?|billions?|trillions?|k|m|mn|bn)(?![\p{L}\p{N}]))/iu;
+
+// Whether the number stands there without the unit or the scale that follows it
+function cut(number: string, rest: string): boolean {
+  const [, word] = /^ (\p{L}+)/u.exec(rest) ?? [];
+  return SCALE.test(rest) || (word !== undefined && amountOf(`${number} ${word}`) !== null);
 }
 
-// The line has to say which way it went, with a verb of the list right before the subject: what another verb
-// says of it is not known here
-function changeOf({ direction, subject, amount }: Result, line: string) {
-  for (const verb of direction === '' ? [] : VERBS[direction]) {
-    const found = placed(line, `${verb} ${subject}`, `by ${flat(amount)}`);
-    const read = found && amountOf(found.phrase.slice('by '.length));
-    if (read && !read.atLeast) {
-      const what = found.subject.slice(verb.length + 1);
-      return { type: 'change', direction, subject: what, by: read.value, unit: read.unit };
-    }
-  }
-  return null;
+// The places where the line holds the stated number whole, each with its reading
+function amountsIn(line: string, stated: string) {
+  return [...places(line, stated)].flatMap(({ at, end, text }) => {
+    const amount = amountOf(text);
+    return amount && !cut(text, line.slice(end)) ? [{ at, end, ...amount }] : [];
+  });
 }
 
-function rangeOf({ subject, ...stated }: Result, line: string) {
-  const [from, to] = [flat(stated.from), flat(stated.to)];
-  const found = placed(line, subject, `from ${from} to ${to}`);
-  if (!found) {
-    return null;
-  }
-  const start = 'from '.length;
-  const first = amountOf(found.phrase.slice(start, start + from.length));
-  const last = amountOf(found.phrase.slice(-to.length));
+// the words as the line writes them, or none where it doesn't hold them or they are too long for their field
+function copied(line: string, stated: string, max: number): string {
+  const [found] = places(line, stated);
+  return found && found.text.length <= max ? found.text : '';
+}
+
+// the one or two words right before the number, not across a mark that parts a phrase
+function leadOf(before: string): string {
+  // a comma or a colon within a number parts nothing
+  const phrase = before.split(/[,;:](?!\d)|\(/).at(-1)!;
+  const lead = phrase.trim().split(' ').slice(-2).join(' ');
+  return lead.length > 60 ? '' : lead;
+}
+
+function changeOf({ subject, amount }: Result, line: string): ResultDraft | null {
+  const [by] = amountsIn(line, amount);
+  // only a count may be "or more"
+  return by && !by.atLeast
+    ? {
+        type: 'change',
+        direction: null,
+        subject: copied(line, subject, 200),
+        by: by.value,
+        unit: by.unit,
+      }
+    : null;
+}
+
+function rangeOf({ subject, from, to }: Result, line: string): ResultDraft | null {
+  const [first] = amountsIn(line, from);
+  const [last] = amountsIn(line, to);
+  // it has one unit, and no "or more"
   return first && last && !first.atLeast && !last.atLeast && first.unit === last.unit
     ? {
         type: 'from_to',
-        subject: found.subject,
+        subject: copied(line, subject, 200),
         from: first.value,
         to: last.value,
         unit: first.unit,
@@ -82,70 +97,66 @@ function rangeOf({ subject, ...stated }: Result, line: string) {
     : null;
 }
 
-// "<lead-in> <amount> <what>", where the lead-in is all of the line before the number, and what follows is
-// what an import allows there: both as in an import
-function countOf({ amount, what }: Result, line: string) {
-  const number = flat(amount);
-  const counted = flat(what);
-  if (counted === '') {
-    return null;
-  }
-  const [found] = places(line, `${number} ${counted}`);
-  const read = found && amountOf(found.text.slice(0, number.length));
-  // a count has no unit of time or size
-  return read && !read.word && END.test(line.slice(found.end))
+function countOf({ amount, what }: Result, line: string): ResultDraft | null {
+  const found = amountsIn(line, amount);
+  const counted = copied(line, what, 200);
+  // of a number that stands twice, the one that the counted words follow
+  const next = ` ${lowered(counted)}`;
+  const number = found.find(({ end }) => lowered(line.slice(end)).startsWith(next)) ?? found[0];
+  return number
     ? {
         type: 'count',
-        lead: line.slice(0, found.at).trim(),
-        value: read.value,
-        atLeast: read.atLeast,
-        unit: read.unit,
-        what: found.text.slice(number.length + 1),
+        lead: leadOf(line.slice(0, number.at)),
+        value: number.value,
+        atLeast: number.atLeast,
+        unit: number.unit,
+        what: counted,
       }
     : null;
 }
 
-const LOOSE = { change: changeOf, from_to: rangeOf, count: countOf };
-
-// The numbers all stand in the line, but code can't confirm that it says this of them
-function looseResultOf(stated: Result, line: string): Metric | null {
-  const parts = LOOSE[stated.type](stated, line);
-  const { data } = Metric.safeParse(parts && { id: randomUUID(), period: null, ...parts });
-  return data && wordingsOf(data).every(uncut) ? data : null;
-}
+const DRAFTS = { change: changeOf, from_to: rangeOf, count: countOf };
 
 // The amounts of a result as they are written: a fact that has them needs no second result with them
-function amountsOf(metric: Metric): string {
+function amountsOf(result: Metric | ResultDraft): string {
   const values =
-    metric.type === 'count'
-      ? [metric.value]
-      : metric.type === 'change'
-        ? [metric.by]
-        : [metric.from, metric.to];
-  return values.map((value) => amountText(value, metric.unit).toLowerCase()).join(' ');
+    result.type === 'count'
+      ? [result.value]
+      : result.type === 'change'
+        ? [result.by]
+        : [result.from, result.to];
+  return values.map((value) => amountText(value, result.unit).toLowerCase()).join(' ');
 }
 
-function resultsOf(stated: Result[], { use, text, metrics }: Accomplishment): Suggested[] {
+function resultsOf(stated: Result[], { use, text, metrics }: Accomplishment) {
   // a quoted line is used word for word, so a result would say nothing
   if (use === 'quote_only') {
-    return [];
+    return { results: [], drafts: [] };
   }
   const line = flat(text);
   const held = new Set(metrics.map(amountsOf));
-  const found = new Map<string, Suggested>();
+  const results = new Map<string, Metric>();
+  const unplaced: Result[] = [];
   for (const result of stated) {
-    const exact = resultOf(result, line);
-    const metric = exact ?? looseResultOf(result, line);
-    if (!metric || held.has(amountsOf(metric))) {
-      continue;
-    }
-    // the wording without a time span: two readings of one result differ in nothing else
-    const key = wordingsOf(metric)[0]!;
-    if (exact || !found.has(key)) {
-      found.set(key, { metric, sure: exact !== null });
+    const metric = resultOf(result, line);
+    if (!metric) {
+      unplaced.push(result);
+    } else if (!held.has(amountsOf(metric))) {
+      // the wording without a time span: two readings of one result differ in nothing else
+      results.set(wordingsOf(metric)[0]!, metric);
     }
   }
-  return [...found.values()];
+  for (const metric of results.values()) {
+    held.add(amountsOf(metric));
+  }
+  const drafts = new Map<string, ResultDraft>();
+  for (const result of unplaced) {
+    const draft = DRAFTS[result.type](result, line);
+    if (draft && !held.has(amountsOf(draft))) {
+      drafts.set(JSON.stringify(draft), draft);
+    }
+  }
+  return { results: [...results.values()], drafts: [...drafts.values()] };
 }
 
 export type Known = {
@@ -188,7 +199,7 @@ export function detailsOf(
   known: Known,
 ): FactSuggestion {
   return {
-    results: resultsOf(reply.results, payload),
+    ...resultsOf(reply.results, payload),
     skills: skillsOf(reply.skills, payload, known),
   };
 }

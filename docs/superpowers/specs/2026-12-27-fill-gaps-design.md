@@ -10,7 +10,8 @@ Approved by the user on 2026-12-27. Built in two pull requests: the API first, t
 
 **Rules.**
 - Nothing is stored in a fact without the user's click. A suggestion is not a fact and is evidence of nothing.
-- A value that a model suggests must stand in the fact's own line, or it is dropped. A result that code can place exactly is ticked. One that stands in the line in a few plain shapes, but whose wording code can't confirm, is shown unticked with "Please check". Any other is not suggested, and the user adds it by hand.
+- A value that a model suggests must stand in the fact's own line, or it is dropped. A result that code can place exactly is ticked.
+- Any other result is a **draft**: what the model read, to fill the result form with, shown unticked with "Please check". Its amounts stand in the line, each with its unit, and so do its words; a word that doesn't is left empty. Whether they belong together, and which way it went, is for the user to say in the form, so a draft has no direction and can't be saved before. A qualifier such as "up to" is not carried into a change or a range: the user reads the line. That is a decision, not an oversight: code that tried to confirm such a reading kept 2 of 23 real ones.
 - What isn't written is asked for and never suggested as a value. Skills from elsewhere in the record are offered as unticked boxes.
 - Saving makes a new approved revision; the history stays. "Nothing to add" keeps the app from asking about those gaps of that fact again. "Skip" changes nothing.
 - An achievement is not asked for dates: it has those of its job or project.

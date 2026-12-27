@@ -41,11 +41,11 @@ const dictionary = [
   { canonical: 'C++', synonyms: [] },
 ];
 
-// each suggested result as its first wording and whether it is ticked
-const shown = ({ results }: FactSuggestion) =>
-  results.map(({ metric, sure }) => [wordingsOf(metric)[0], sure]);
-const results = (text: string, ...found: Result[]) =>
-  shown(detailsOf({ results: found, skills: [] }, line(text), { dictionary: [], record: [] }));
+const read = (text: string, ...found: Result[]) =>
+  detailsOf({ results: found, skills: [] }, line(text), { dictionary: [], record: [] });
+// each ticked result as its first wording
+const ticked = ({ results }: FactSuggestion) => results.map((metric) => wordingsOf(metric)[0]);
+const drafts = (text: string, ...found: Result[]) => read(text, ...found).drafts;
 const skills = (
   text: string,
   found: string[],
@@ -69,181 +69,287 @@ describe('results that code can place', () => {
       'Managed a fleet of 120+ network switches',
     ],
     ['Saved $12,000 a year by using a script', count('$12,000', 'a year'), 'Saved $12,000 a year'],
-  ])('are ticked: %s', (text, result, wording) => {
-    expect(results(text, result)).toEqual([[wording, true]]);
+  ])('are results: %s', (text, result, wording) => {
+    const found = read(text, result);
+
+    expect(ticked(found)).toEqual([wording]);
+    expect(found.drafts).toEqual([]);
+  });
+
+  it('lists a result once, and no draft with its amounts', () => {
+    const text = 'Reduced page load time by 30%';
+    // not placed: a word that the line doesn't have in this field
+    const unplaced = change('page load time', '30%', { what: 'more' });
+    const placed = change('page load time', '30%');
+    expect(drafts(text, unplaced)).toHaveLength(1);
+
+    const found = read(text, unplaced, placed, placed);
+
+    expect(ticked(found)).toEqual(['reduced page load time by 30%']);
+    expect(found.drafts).toEqual([]);
   });
 });
 
-describe('results that only stand in the line', () => {
-  it.each([
-    [
-      'Successfully reduced page load time by 30%',
-      change('page load time', '30%'),
-      'reduced page load time by 30%',
-    ],
-    ['Grew sales while then reducing costs by 10%', change('costs', '10%'), 'reduced costs by 10%'],
-    [
-      'Then cut page load time on mobile by 30%',
-      change('page load time', '30%'),
-      'reduced page load time by 30%',
-    ],
-    [
-      'Brought build time from 40 min to 5 min',
-      range('build time', '40 min', '5 min'),
-      'reduced build time from 40 min to 5 min',
-    ],
-    [
-      'Managed 120+ switches across 14 sites using SNMP',
-      count('14', 'sites'),
-      'Managed 120+ switches across 14 sites',
-    ],
-    [
-      'Kept 2 labs and 30 racks within the budget',
-      count('30', 'racks'),
-      'Kept 2 labs and 30 racks',
-    ],
-  ])('are left unticked: %s', (text, result, wording) => {
-    expect(results(text, result)).toContainEqual([wording, false]);
+describe('drafts of results that only stand in the line', () => {
+  it('has no direction for a change, whatever the reply and the line say', () => {
+    const found = read('Helped a team cut costs by 30%', change('costs', '30%'));
+
+    expect(found.results).toEqual([]);
+    expect(found.drafts).toEqual([
+      { type: 'change', direction: null, subject: 'costs', by: 30, unit: '%' },
+    ]);
+  });
+
+  it('holds both values of a range', () => {
+    expect(
+      drafts('Brought build time from 40 min to 5 min', range('build time', '40 min', '5 min')),
+    ).toEqual([{ type: 'from_to', subject: 'build time', from: 40, to: 5, unit: 'min' }]);
+  });
+
+  it('holds a count with the words before it', () => {
+    expect(
+      drafts('Then raised $12,000+ in grants last year', count('$12,000+', 'in grants')),
+    ).toEqual([
+      {
+        type: 'count',
+        lead: 'Then raised',
+        value: 12000,
+        atLeast: true,
+        unit: '$',
+        what: 'in grants',
+      },
+    ]);
   });
 
   it('copies every piece from the line, whatever the case of the reply', () => {
-    const found = detailsOf(
-      { results: [change('Page Load Time', '30 Minutes')], skills: [] },
-      line('Then cut Page load time by 30 minutes'),
-      { dictionary: [], record: [] },
+    expect(
+      drafts('Then cut Page load time by 30 Minutes', change('page LOAD time', '30 minutes')),
+    ).toEqual([
+      { type: 'change', direction: null, subject: 'Page load time', by: 30, unit: 'Minutes' },
+    ]);
+  });
+
+  it.each([
+    ['that isn’t there', 'page load time'],
+    ['that is a part of a word', 'cost'],
+    ['that the reply left empty', ''],
+  ])('leaves a subject %s for the user', (_, subject) => {
+    expect(drafts('Then cut costs by 30%', change(subject, '30%'))).toMatchObject([
+      { subject: '' },
+    ]);
+  });
+
+  it('leaves what was counted for the user when it isn’t there', () => {
+    expect(drafts('Ran 40 users', count('40', 'user'))).toMatchObject([{ what: '' }]);
+  });
+
+  it('leaves words that are too long for their field for the user', () => {
+    const long = 'x'.repeat(201);
+    const text = `Then cut ${long} by 30% for 40 ${long}`;
+
+    expect(drafts(text, change(long, '30%'), count('40', long))).toMatchObject([
+      { subject: '' },
+      { what: '' },
+    ]);
+  });
+
+  it.each([
+    ['Then kept 30 racks busy', 'Then kept'],
+    ['Kept 30 racks busy', 'Kept'],
+    ['30 racks kept running', ''],
+    ['Set up labs, with 30 racks busy', 'with'],
+    ['Set up labs; 30 racks busy', ''],
+    ['Set up labs: 30 racks busy', ''],
+    ['Hosted meetups (for 30 racks busy)', 'for'],
+    ['Hosted meetups (30 racks busy)', ''],
+    ['Moved 1,200 of 30 racks busy', '1,200 of'],
+    [`Did ${'x'.repeat(61)} 30 racks busy`, ''],
+  ])('takes as lead-in the words right before the number: %s', (text, lead) => {
+    expect(drafts(text, count('30', 'racks'))).toMatchObject([{ lead }]);
+  });
+
+  it('takes the lead-in at the number that the counted words follow', () => {
+    const text = 'Trained 12 staff and ran 12 sites';
+
+    expect(drafts(text, count('12', 'sites'))).toMatchObject([{ lead: 'and ran' }]);
+  });
+
+  it('lists a draft once', () => {
+    const text = 'Then cut costs and risk by 30%';
+    const found = drafts(
+      text,
+      change('costs', '30%'),
+      change('Costs', '30%'),
+      change('risk', '30%'),
     );
 
-    expect(found.results[0]!.metric).toMatchObject({
-      subject: 'Page load time',
-      by: 30,
-      unit: 'minutes',
-      period: null,
-    });
+    expect(found).toMatchObject([{ subject: 'costs' }, { subject: 'risk' }]);
   });
 });
 
+type Reading = [text: string, result: Result];
+
+// Each pair differs only in what its rule is about, so that no other rule drops the first
 describe('results that are dropped', () => {
-  it.each([
-    ['a number that isn’t there', 'Reduced costs by a lot', change('costs', '30%')],
-    ['a number in words', 'Trained four technicians', count('four', 'technicians')],
-    ['a part of a longer number', 'Then cut costs by 1,200', change('costs', '1')],
-    ['the end of a longer number', 'Then cut costs by 1,200', change('costs', '200')],
-    ['a number without its sign', 'Then cut costs by $12,000', change('costs', '12,000')],
-    ['a number without its "%"', 'Then cut costs by 30%', change('costs', '30')],
-    ['a number without its "+"', 'Ran 120+ switches', count('120', 'switches')],
-    ['a number without its unit', 'Then cut runtime by 45 minutes', change('runtime', '45')],
-    ['a number without its scale', 'Then cut costs by $5 million', change('costs', '$5')],
+  it.each<[string, Reading, Reading]>([
+    [
+      'a number that isn’t there',
+      ['Then cut costs by a lot', change('costs', '30%')],
+      ['Then cut costs by 30%', change('costs', '30%')],
+    ],
+    [
+      'a number in words',
+      ['Trained four technicians well', count('four', 'technicians')],
+      ['Trained 4 technicians well', count('4', 'technicians')],
+    ],
+    [
+      'no number',
+      ['Then cut costs by 30%', change('costs', '')],
+      ['Then cut costs by 30%', change('costs', '30%')],
+    ],
+    [
+      'the start of a longer number',
+      ['Then cut costs by 1,200', change('costs', '1')],
+      ['Then cut costs by 1,200', change('costs', '1,200')],
+    ],
+    [
+      'the end of a longer number',
+      ['Then cut costs by 1,200', change('costs', '200')],
+      ['Then cut costs by 1,200', change('costs', '1,200')],
+    ],
+    [
+      '"30%" in "130%"',
+      ['Then cut costs by 130%', change('costs', '30%')],
+      ['Then cut costs by 130%', change('costs', '130%')],
+    ],
+    [
+      'a number with a mark before it',
+      ['Then cut costs by ~30%', change('costs', '30%')],
+      ['Then cut costs by 30%', change('costs', '30%')],
+    ],
+    [
+      'a number without its sign',
+      ['Then cut costs by $12,000', change('costs', '12,000')],
+      ['Then cut costs by $12,000', change('costs', '$12,000')],
+    ],
+    [
+      'a number without its "%"',
+      ['Then cut costs by 30%', change('costs', '30')],
+      ['Then cut costs by 30%', change('costs', '30%')],
+    ],
+    [
+      'a number without its "+"',
+      ['Ran 120+ switches daily', count('120', 'switches')],
+      ['Ran 120+ switches daily', count('120+', 'switches')],
+    ],
+    [
+      'a number without its unit of time',
+      ['Then cut runtime by 45 minutes', change('runtime', '45')],
+      ['Then cut runtime by 45 minutes', change('runtime', '45 minutes')],
+    ],
+    [
+      'a number without its "%" written apart',
+      ['Then cut churn by 30 % overall', change('churn', '30')],
+      ['Then cut churn by 30 overall', change('churn', '30')],
+    ],
+    [
+      'a number without its "x" written apart',
+      ['Then raised speed by 3 x overall', change('speed', '3')],
+      ['Then raised speed by 3 overall', change('speed', '3')],
+    ],
+    [
+      'a number without its scale before a hyphen',
+      ['Then cut a $5 million-dollar cost', change('cost', '$5')],
+      ['Then cut a $5 dollar-only cost', change('cost', '$5')],
+    ],
+    [
+      'a number without its scale',
+      ['Then cut costs by $5 million', change('costs', '$5')],
+      ['Then cut costs by $5 monthly', change('costs', '$5')],
+    ],
     [
       'a number without its points',
-      'Then cut churn by 30 percentage points',
-      change('churn', '30'),
-    ],
-    ['one end of a range', 'Then cut costs by 20% to 30%', change('costs', '30%')],
-    ['a qualified number', 'Then cut costs by up to 30%', change('costs', '30%')],
-    ['a nearly reached number', 'Then cut costs by nearly 30%', change('costs', '30%')],
-    ['a subject that isn’t there', 'Then cut costs by 30%', change('page load time', '30%')],
-    ['a part of a word as subject', 'Then cut costs by 30%', change('cost', '30%')],
-    ['a subject after the number', 'Made a 30% cut by 30% in costs', change('costs', '30%')],
-    ['no direction', 'Then changed costs by 30%', change('costs', '30%', { direction: '' })],
-    ['an empty subject', 'Then cut costs by 30%', change('', '30%')],
-    [
-      'two units',
-      'Then cut runtime from 2 hours to 30 minutes',
-      range('runtime', '2 hours', '30 minutes'),
+      ['Then cut churn by 30 percentage points', change('churn', '30')],
+      ['Then cut churn by 30 points', change('churn', '30')],
     ],
     [
-      'a unit cut off a range',
-      'Then cut runtime from 2 hours to 30 minutes',
-      range('runtime', '2', '30'),
+      'a change of "or more"',
+      ['Then cut costs by 30%+', change('costs', '30%+')],
+      ['Then cut costs by 30%+', count('30%+', 'costs')],
     ],
     [
-      'a range that isn’t there',
-      'Then cut runtime from 40 at first to 5',
-      range('runtime', '40', '5'),
-    ],
-    ['a count of something else', 'Managed 120+ switches at 14 sites', count('14', 'switches')],
-    ['a count with nothing before it', '14 sites kept running', count('14', 'sites')],
-    ['a count of a part of a word', 'Ran 40 users', count('40', 'user')],
-    ['a count in a unit of time', 'Then saved 10 hours a week', count('10 hours', 'a week')],
-    ['a count cut before its time', 'Then saved 10 hours a week', count('10', 'hours')],
-    ['a count cut before "or more"', 'Served 40 users or more', count('40', 'users')],
-    [
-      'a direction that the line’s verb denies',
-      'Then we reduced page load time by 30%',
-      change('page load time', '30%', { direction: 'increase' }),
+      'a range that ends in "or more"',
+      ['Then grew teams from 10 to 40+', range('teams', '10', '40+')],
+      ['Then grew teams from 10 to 40', range('teams', '10', '40')],
     ],
     [
-      'a direction that only an unlisted verb could show',
-      'Decreased costs by 10%',
-      change('costs', '10%', { direction: 'increase' }),
-    ],
-    ['a change after a verb that isn’t listed', 'Slashed costs by 10%', change('costs', '10%')],
-    [
-      'a subject that another verb stands before',
-      'Reduced risk and boosted costs by 10%',
-      change('costs', '10%'),
+      'a range of two units',
+      ['Then cut runtime from 2 hours to 30 minutes', range('runtime', '2 hours', '30 minutes')],
+      [
+        'Then cut runtime from 45 minutes to 30 minutes',
+        range('runtime', '45 minutes', '30 minutes'),
+      ],
     ],
     [
-      'a direction that the first verb denies',
-      'Reduced page load time by 30%',
-      change('page load time', '30%', { direction: 'increase' }),
+      'a range whose first value is cut off its unit',
+      ['Then cut runtime from 2 hours to 30', range('runtime', '2', '30')],
+      ['Then cut runtime from 2 to 30', range('runtime', '2', '30')],
     ],
-    ['half a bracket', 'Hosted meetups (for 40 users)', count('40', 'users')],
-    ['an empty count', 'Ran 40 users', count('40', '')],
     [
-      'a lead-in too long to keep',
-      `${'very '.repeat(13)}long work with 40 users`,
-      count('40', 'users'),
+      'a range with one value that isn’t there',
+      ['Then cut runtime from 40 to 5', range('runtime', '40', '6')],
+      ['Then cut runtime from 40 to 5', range('runtime', '40', '5')],
     ],
-  ])('drops %s', (_, text, result) => {
-    expect(results(text, result)).toEqual([]);
+  ])('drops %s', (_, dropped, kept) => {
+    expect(read(...dropped)).toMatchObject({ results: [], drafts: [] });
+    expect(drafts(...kept)).toHaveLength(1);
   });
 
-  it('drops one that the fact already holds, by its amounts', () => {
-    const held: Accomplishment['metrics'] = [
-      {
-        type: 'change',
-        id: '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a01',
-        direction: 'decrease',
-        subject: 'load time',
-        by: 30,
-        unit: '%',
-        period: null,
-      },
-    ];
-    const found = detailsOf(
-      {
-        results: [change('page load time', '30%'), count('12', 'teams')],
-        skills: [],
-      },
-      line('Reduced page load time by 30% for 12 teams', { metrics: held }),
-      { dictionary: [], record: [] },
-    );
+  const held: Accomplishment['metrics'] = [
+    {
+      type: 'change',
+      id: '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a01',
+      direction: 'decrease',
+      subject: 'load time',
+      by: 30,
+      unit: '%',
+      period: null,
+    },
+  ];
+  const found = [change('page load time', '30%'), count('12', 'teams')];
+  const beside = (text: string, metrics: Accomplishment['metrics']) =>
+    detailsOf({ results: found, skills: [] }, line(text, { metrics }), {
+      dictionary: [],
+      record: [],
+    });
 
-    expect(shown(found)).toEqual([['Reduced page load time by 30% for 12 teams', false]]);
+  it('drops a draft that the fact already holds, by its amounts', () => {
+    const text = 'Then cut page load time by 30% for 12 teams';
+
+    expect(beside(text, held).drafts).toMatchObject([{ type: 'count', value: 12 }]);
+    expect(beside(text, []).drafts).toHaveLength(2);
   });
 
-  it('lists a result once, and ticked where one reading places it', () => {
-    const text = 'Reduced page load time by 30%';
-    expect(
-      results(
-        text,
-        // not placed: a word that the line doesn't have in this field
-        change('page load time', '30%', { what: 'more' }),
-        change('page load time', '30%'),
-        change('page load time', '30%'),
-      ),
-    ).toEqual([['reduced page load time by 30%', true]]);
+  it('drops a result that the fact already holds, by its amounts', () => {
+    const text = 'Reduced page load time by 30% for 12 teams';
+
+    expect(beside(text, held).results).toEqual([]);
+    expect(beside(text, []).results).toHaveLength(1);
   });
 
-  it('suggests no result for a quoted line', () => {
-    const found = detailsOf(
-      { results: [change('page load time', '30%')], skills: [] },
-      line('Reduced page load time by 30%', { use: 'quote_only' }),
-      { dictionary: [], record: [] },
-    );
+  it('suggests no result and no draft for a quoted line', () => {
+    const text = 'Reduced page load time by 30% for 12 teams';
+    const reply = { results: found, skills: [] };
+    const known = { dictionary: [], record: [] };
 
-    expect(found.results).toEqual([]);
+    expect(detailsOf(reply, line(text), known)).toMatchObject({
+      results: [expect.anything()],
+      drafts: [expect.anything()],
+    });
+    expect(detailsOf(reply, line(text, { use: 'quote_only' }), known)).toMatchObject({
+      results: [],
+      drafts: [],
+    });
   });
 });
 
@@ -262,15 +368,33 @@ describe('skills', () => {
     expect(skills('Scripts in Python', ['python'])).toEqual([{ name: 'Python', sure: true }]);
   });
 
-  it.each([
-    ['that the line doesn’t name', 'Wrote scripts', ['Python'], []],
-    ['that are a part of a word', 'Used JavaScript', ['Java'], []],
-    ['that are cut at their marks', 'Wrote C++ code', ['C'], []],
-    ['that are empty or no name', 'Wrote -- code', ['', ' ', '--'], []],
-    ['that are too long', `Used ${'x'.repeat(101)}`, ['x'.repeat(101)], []],
-    ['that the fact has', 'Ran Kubernetes', ['Kubernetes'], ['k8s']],
-  ])('drops those %s', (_, text, found, fact) => {
-    expect(skills(text, found, { fact })).toEqual([]);
+  type Named = [text: string, found: string[], fact?: string[]];
+
+  // each pair differs only in what its rule is about
+  it.each<[string, Named, Named]>([
+    [
+      'that the line doesn’t name',
+      ['Wrote scripts', ['Python']],
+      ['Wrote Python scripts', ['Python']],
+    ],
+    ['that are a part of a word', ['Used JavaScript', ['Java']], ['Used Java Script', ['Java']]],
+    ['that are cut at their marks', ['Wrote C++ code', ['C']], ['Wrote C code', ['C']]],
+    ['that are empty or no name', ['Wrote -- code', ['', ' ', '--']], ['Wrote -x code', ['-x']]],
+    [
+      'that are too long',
+      [`Used ${'x'.repeat(101)}`, ['x'.repeat(101)]],
+      [`Used ${'x'.repeat(100)}`, ['x'.repeat(100)]],
+    ],
+    [
+      'that the fact has',
+      ['Ran Kubernetes', ['Kubernetes'], ['k8s']],
+      ['Ran Kubernetes', ['Kubernetes'], ['Python']],
+    ],
+  ])('drops those %s', (_, dropped, kept) => {
+    const named = ([text, found, fact]: Named) => skills(text, found, { fact });
+
+    expect(named(dropped)).toEqual([]);
+    expect(named(kept)).toHaveLength(1);
   });
 
   it('lists a skill once, whatever name it goes by', () => {

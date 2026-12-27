@@ -79,6 +79,8 @@ let external: MockLanguageModelV4;
 // the line that a call asked about
 const lineOf = (options: unknown) => /<line>\\n(.*?)\\n<\/line>/.exec(JSON.stringify(options))![1]!;
 const nothing = { results: [], skills: [] };
+// what is stored for a reply that names nothing
+const blank = { results: [], drafts: [], skills: [] };
 // a local model that answers by the line it is asked about
 const reader = (answer: (line: string) => unknown = () => nothing) =>
   new MockLanguageModelV4({
@@ -367,18 +369,15 @@ describe('POST /api/facts/gaps/find', () => {
 
     expect(asked()).toEqual([python, 'Quoted words', 'Waits']);
     expect((await itemOf(script.factId))!.suggestion).toEqual({
-      results: [
-        {
-          metric: expect.objectContaining({ subject: 'report time', by: 30, unit: '%' }),
-          sure: false,
-        },
-      ],
+      results: [],
+      // the reply's "decrease" isn't kept: the user says which way it went
+      drafts: [{ type: 'change', direction: null, subject: 'report time', by: 30, unit: '%' }],
       skills: [
         // and not "Excel", which the line doesn't name
         { name: 'Python', sure: true },
       ],
     });
-    expect((await itemOf(quoted.factId))!.suggestion).toEqual(nothing);
+    expect((await itemOf(quoted.factId))!.suggestion).toEqual(blank);
     // what a suggestion holds is no fact: nothing of the record has changed
     const inUse = await facts.approvedFacts();
     expect(inUse.find(({ factId }) => factId === script.factId)!.payload).toEqual(did(python));
@@ -392,14 +391,14 @@ describe('POST /api/facts/gaps/find', () => {
     await seedModel(pg.db, TASK);
     const { factId } = await approved(null, did('First words'));
     await read();
-    expect((await itemOf(factId))!.suggestion).toEqual(nothing);
+    expect((await itemOf(factId))!.suggestion).toEqual(blank);
 
     await facts.proposeRevision(factId, did('Second words'), manual);
     expect((await itemOf(factId))!.suggestion).toBeNull();
     await read();
 
     expect(asked()).toEqual(['First words', 'Second words']);
-    expect((await itemOf(factId))!.suggestion).toEqual(nothing);
+    expect((await itemOf(factId))!.suggestion).toEqual(blank);
   });
 
   it('keeps a line with a reply of no use open, and goes on', async () => {
@@ -415,6 +414,7 @@ describe('POST /api/facts/gaps/find', () => {
     expect((await itemOf(bad.factId))!.suggestion).toBeNull();
     expect((await itemOf(good.factId))!.suggestion).toEqual({
       results: [],
+      drafts: [],
       skills: [{ name: 'Good', sure: false }],
     });
     // the next reading asks about it again, and says that this one line got no answer
@@ -424,7 +424,7 @@ describe('POST /api/facts/gaps/find', () => {
     local = reader();
     await read();
     expect(asked()).toEqual(['Bad line']);
-    expect((await itemOf(bad.factId))!.suggestion).toEqual(nothing);
+    expect((await itemOf(bad.factId))!.suggestion).toEqual(blank);
   });
 
   it('says so when no line could be read, and reads them at the next try', async () => {
@@ -514,12 +514,12 @@ describe('POST /api/facts/gaps/find', () => {
     await send(`runs/${runId}/cancel`).expect(204);
 
     expect((await settled(runId)).status).toBe('cancelled');
-    expect((await itemOf(first.factId))!.suggestion).toEqual(nothing);
+    expect((await itemOf(first.factId))!.suggestion).toEqual(blank);
     // the next reading takes what is left
     local = reader();
     await read();
     expect(asked()).toEqual(['Second', 'Third']);
-    expect((await itemOf(second.factId))!.suggestion).toEqual(nothing);
+    expect((await itemOf(second.factId))!.suggestion).toEqual(blank);
   });
 
   async function fails(message: RegExp) {

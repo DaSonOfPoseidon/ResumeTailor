@@ -60,10 +60,43 @@ export function gapsOf(payload: FactPayload): Gap[] {
   }
 }
 
-// What a model read out of an achievement's own line, after code checked it. `sure` says that code could place
-// it, or knows it; anything else is for the user to check. It is no fact, and nothing rests on it.
+// A result as a model read it, to fill a form with: code can't place it. Its amounts and words stand in the line,
+// and a word that doesn't is empty. Whether they belong together, and which way it went, is for the user to say,
+// so it is no Metric, and can't be saved as one before the user has.
+export const ResultDraft = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('change'),
+    // the user chooses it: code can't confirm what a reply says of it
+    direction: z.null(),
+    subject: z.string().max(200),
+    by: z.number(),
+    unit: z.string().nullable(),
+  }),
+  z.object({
+    type: z.literal('from_to'),
+    subject: z.string().max(200),
+    from: z.number(),
+    to: z.number(),
+    unit: z.string().nullable(),
+  }),
+  z.object({
+    type: z.literal('count'),
+    lead: z.string().max(60),
+    value: z.number(),
+    atLeast: z.boolean(),
+    unit: z.string().nullable(),
+    what: z.string().max(200),
+  }),
+]);
+export type ResultDraft = z.infer<typeof ResultDraft>;
+
+// What a model read out of an achievement's own line, after code checked it. It is no fact, and nothing rests
+// on it.
 export const FactSuggestion = z.object({
-  results: z.array(z.object({ metric: Metric, sure: z.boolean() })),
+  // the results that code could place
+  results: z.array(Metric),
+  drafts: z.array(ResultDraft),
+  // `sure` says that the dictionary or the record knows the skill
   skills: z.array(z.object({ name: line(100), sure: z.boolean() })),
 });
 export type FactSuggestion = z.infer<typeof FactSuggestion>;

@@ -1,4 +1,4 @@
-import type { FactPayload, Metric } from './facts.js';
+import { type FactPayload, Metric } from './facts.js';
 import { DismissGapsRequest, FactSuggestion, FillFactRequest, gapsOf } from './gaps.js';
 
 const id = '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a01';
@@ -130,14 +130,30 @@ describe('the requests', () => {
     );
   });
 
-  it('keeps a suggestion of results and skills', () => {
+  const draft = { type: 'change', direction: null, subject: '', by: 30, unit: '%' };
+  const counted = { type: 'count', lead: '', value: 4, atLeast: false, unit: null, what: '' };
+  const ranged = { type: 'from_to', subject: 'build time', from: 40, to: 5, unit: 'min' };
+
+  it('keeps a suggestion of results, drafts and skills', () => {
     const suggestion = {
-      results: [{ metric: change, sure: false }],
+      results: [change],
+      drafts: [draft, ranged, counted],
       skills: [{ name: 'TypeScript', sure: true }],
     };
     expect(FactSuggestion.parse(suggestion)).toEqual(suggestion);
     expect(
-      FactSuggestion.safeParse({ results: [], skills: [{ name: '', sure: true }] }).success,
+      FactSuggestion.safeParse({ results: [], drafts: [], skills: [{ name: '', sure: true }] })
+        .success,
     ).toBe(false);
+  });
+
+  it('gives a draft no direction, and takes none for a result', () => {
+    const chosen = { ...draft, direction: 'increase' };
+    expect(FactSuggestion.safeParse({ results: [], drafts: [chosen], skills: [] }).success).toBe(
+      false,
+    );
+    for (const one of [draft, counted]) {
+      expect(Metric.safeParse({ id, period: null, ...one }).success).toBe(false);
+    }
   });
 });
