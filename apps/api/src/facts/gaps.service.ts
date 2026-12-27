@@ -28,6 +28,8 @@ const WORKFLOW = 'find_details';
 const OPEN = ['queued', 'running', 'awaiting_user'] as const;
 // the kinds whose fact heads its job, project or school
 const HEADS = new Set<FactKind>(['employment', 'project', 'education']);
+// An attempt asks about no further line after this long, so that it doesn't hold up the other work of the app
+const READING_BUDGET_MS = 60 * 60_000;
 
 type Accomplishment = Extract<FactPayload, { kind: 'accomplishment' }>;
 // an item with the id of the revision that is shown of it
@@ -52,6 +54,12 @@ const skillsIn = (payload: FactPayload) =>
 // What the record lacks, and the reading of the lines that suggests some of it
 @Injectable()
 export class GapsService implements OnModuleInit {
+  // the time, which a test sets
+  clock = () => Date.now();
+  // Lines that were asked about and got no answer. A later attempt reads them last, so that they can't keep the
+  // others from being read.
+  private readonly unanswered = new Set<string>();
+
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly facts: FactService,
@@ -142,8 +150,10 @@ export class GapsService implements OnModuleInit {
     }));
   }
 
-  // One step, one call for each line, each saved as it comes: a retry or a restart goes on with what is left
+  // One step, one call for each line, each saved as it comes: a retry, a restart or the next reading goes on
+  // with what is left
   private async readLines(ctx: StepContext): Promise<void> {
+    const began = this.clock();
     const asked = new Set<string>();
     // whether the model answered for any line of this attempt
     let answered = false;
@@ -151,19 +161,32 @@ export class GapsService implements OnModuleInit {
       ctx.signal.throwIfAborted();
       // read again before each call: facts are changed and retired while this runs
       const items = await this.snapshot((tx) => this.incomplete(tx));
-      const next = items.find(
+      const open = items.filter(
         ({ revisionId, item: { payload, gaps, suggestion } }) =>
           payload.kind === 'accomplishment' &&
           suggestion === null &&
           !asked.has(revisionId) &&
           gaps.some((gap) => gap === 'results' || gap === 'skills'),
       );
+      const next = open.find(({ revisionId }) => !this.unanswered.has(revisionId)) ?? open[0];
       if (!next) {
         break;
       }
+      // the run succeeds, and what is unread stays without a suggestion
+      if (this.clock() - began >= READING_BUDGET_MS) {
+        return;
+      }
       asked.add(next.revisionId);
       const payload = next.item.payload as Accomplishment;
-      const reply = await this.ask(payload.text, ctx);
+      let reply: FoundDetails | null = null;
+      try {
+        reply = await this.ask(payload.text, ctx);
+      } finally {
+        // a call that was cancelled says nothing about its line
+        if (!reply && !ctx.signal.aborted) {
+          this.unanswered.add(next.revisionId);
+        }
+      }
       // nothing is stored for it, so the next reading asks again
       if (!reply) {
         continue;

@@ -17,5 +17,6 @@ Approved by the user on 2026-12-27. Built in two pull requests: the API first, t
 - Saving makes a new approved revision; the history stays. "Nothing to add" keeps the app from asking about those gaps of that fact again. "Skip" changes nothing.
 - An achievement is not asked for dates: it has those of its job or project.
 - The reading runs only on a model on the user's network (locality `local`), fallbacks included. Anything else is refused with a clear message.
+- A reading stops after an hour, so it doesn't hold up the other work of the app; Read again goes on where it stopped.
 
 **Not included:** proposals from other documents or the web, how/for-whom parts, asking dismissed gaps again (Edit on the record still changes everything).

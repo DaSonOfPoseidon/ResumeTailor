@@ -14,6 +14,7 @@ import { taskModel } from '../db/schema/models.js';
 import { LlmService } from '../llm/llm.module.js';
 import { runTask } from '../llm/run-task.js';
 import { FactService } from './facts.service.js';
+import { GapsService } from './gaps.service.js';
 
 const XSRF = 'A'.repeat(43);
 const TASK = 'find_details';
@@ -468,6 +469,65 @@ describe('POST /api/facts/gaps/find', () => {
     await read();
 
     expect(asked()).toEqual(['First', 'Second', 'Second']);
+  });
+
+  it('stops after an hour and succeeds, and the next reading goes on there', async () => {
+    await seedModel(pg.db, TASK);
+    const service = app.get(GapsService);
+    const clock = service.clock;
+    let now = 0;
+    service.clock = () => now;
+    // one millisecond short of the hour after the first line, and the hour after the second
+    const takes: Record<string, number> = { First: 60 * 60_000 - 1, Second: 1 };
+    local = reader((line) => {
+      now += takes[line] ?? 0;
+      return nothing;
+    });
+    await approved(null, did('First'));
+    await approved(null, did('Second'));
+    const third = await approved(null, did('Third'));
+
+    try {
+      await read();
+
+      expect(asked()).toEqual(['First', 'Second']);
+      expect((await itemOf(third.factId))!.suggestion).toBeNull();
+      local = reader();
+      // the hour is that of each attempt
+      await read();
+      expect(asked()).toEqual(['Third']);
+    } finally {
+      service.clock = clock;
+    }
+  });
+
+  it('reads a line that got no answer after the others at the next try', async () => {
+    await seedModel(pg.db, TASK, { revision: { malformedRetries: 0 } });
+    // a call that fails for good, and one whose reply is of no use
+    let refuses = true;
+    local = reader((line) => {
+      if (line === 'Refused' && refuses) {
+        throw new APICallError({
+          message: 'the line is too much',
+          url: 'http://localhost:11434',
+          requestBodyValues: {},
+          statusCode: 400,
+          isRetryable: false,
+        });
+      }
+      return line === 'Garbled' ? 'not JSON' : nothing;
+    });
+    await approved(null, did('Garbled'));
+    await approved(null, did('Refused'));
+    const last = await approved(null, did('Last'));
+
+    expect((await settled(await find())).status).toBe('failed');
+    expect(asked()).toEqual(['Garbled', 'Refused']);
+
+    expect((await settled(await find())).status).toBe('failed');
+    expect(asked()).toEqual(['Garbled', 'Refused', 'Last', 'Garbled', 'Refused']);
+    expect((await itemOf(last.factId))!.suggestion).toEqual(blank);
+    refuses = false;
   });
 
   it('is started once, however often it is asked for, and can be cancelled', async () => {
