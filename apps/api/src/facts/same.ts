@@ -37,25 +37,27 @@ const counting = ({ current, newest }: FactResponse): FactRevisionResponse[] => 
   ...(newest.status === 'pending' && newest.id !== current?.id ? [newest] : []),
 ];
 
+export function asLive(fact: FactResponse): RecordedFact {
+  const versions = counting(fact);
+  return {
+    factId: fact.id,
+    kind: fact.kind,
+    containerId: fact.containerId,
+    payloads: (versions.length > 0 ? versions : [fact.newest]).map(({ payload }) => payload),
+    inUse: fact.current !== null,
+    rejected: versions.length === 0,
+    current: fact.current,
+    newest: fact.newest,
+  };
+}
+
 // The active facts of a record, the one to keep of two doubles first: in use, then waiting, then rejected, and the
 // older of two alike
 export function liveFacts({ facts }: FactsResponse): RecordedFact[] {
   const rank = ({ inUse, rejected }: LiveFact) => (inUse ? 0 : rejected ? 2 : 1);
   return facts
     .filter(({ status }) => status === 'active')
-    .map((fact): RecordedFact => {
-      const versions = counting(fact);
-      return {
-        factId: fact.id,
-        kind: fact.kind,
-        containerId: fact.containerId,
-        payloads: (versions.length > 0 ? versions : [fact.newest]).map(({ payload }) => payload),
-        inUse: fact.current !== null,
-        rejected: versions.length === 0,
-        current: fact.current,
-        newest: fact.newest,
-      };
-    })
+    .map(asLive)
     .sort((a, b) => rank(a) - rank(b));
 }
 
@@ -110,11 +112,13 @@ function unabbreviated(name: string): string {
     : name;
 }
 
-// The field of a school, which a resume writes by itself or after a comma of the credential: each thing that is
+// The field of a school, which a resume writes by itself or after a comma of the credential: each part that is
 // said of it, once. What compares two schools and what fills one from another both read it here.
 function fieldsOf({ credential, field }: Of<'education'>): string[] {
   const [, ...after] = (credential ?? '').split(',');
-  const parts = [after.join(',').trim(), field ?? ''].filter((part) => nameKey(part) !== '');
+  const parts = [...after, ...(field ?? '').split(',')]
+    .map((part) => part.trim())
+    .filter((part) => nameKey(part) !== '');
   return parts.filter(
     (part, at) => parts.findIndex((other) => nameKey(other) === nameKey(part)) === at,
   );
@@ -124,17 +128,23 @@ function fieldsOf({ credential, field }: Of<'education'>): string[] {
 const credentialName = ({ credential }: Of<'education'>) =>
   nameKey(unabbreviated(tidy((credential ?? '').split(',')[0]!)));
 
-// The same credential, and fields that don't differ. One that only begins with the other is another one.
+// The same credential, and every part of one field stands in the other. A credential that only begins with the other
+// is another one.
 function sameCredential(a: Of<'education'>, b: Of<'education'>): boolean {
   if ((a.credential === null) !== (b.credential === null)) {
     return false;
   }
   const name = credentialName(a);
-  const [one, other] = [a, b].map((school) => fieldsOf(school).map(nameKey).join(' '));
+  const [one, other] = [a, b].map((school) => fieldsOf(school).map(nameKey)) as [
+    string[],
+    string[],
+  ];
+  const within = (parts: string[], others: string[]) =>
+    parts.every((part) => others.includes(part));
   return (
     (a.credential === null || name !== '') &&
     name === credentialName(b) &&
-    (one === '' || other === '' || one === other)
+    (within(one, other) || within(other, one))
   );
 }
 
@@ -235,14 +245,14 @@ function added(kept: FactPayload, other: FactPayload, canonical: Canonical): Fac
     }
     case 'education': {
       const more = other as Of<'education'>;
+      const stated = fieldsOf(kept).map(nameKey);
+      const lacking = fieldsOf(more).filter((part) => !stated.includes(nameKey(part)));
       return {
         ...kept,
-        // none beside one that the credential holds already
         field:
-          fieldsOf(kept).length > 0
-            ? kept.field
-            : (EducationFields.shape.field.safeParse(fieldsOf(more).join(', ') || null).data ??
-              null),
+          kept.field ??
+          EducationFields.shape.field.safeParse(lacking.join(', ') || null).data ??
+          null,
         period: joined(kept.period, schoolDates(more.period)),
       };
     }

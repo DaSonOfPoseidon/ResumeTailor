@@ -151,9 +151,10 @@ export const lineComparison = pgTable(
   (table) => [primaryKey({ columns: [table.firstRevisionId, table.secondRevisionId] })],
 );
 
-// Two lines that the user keeps both of, so they are not shown as a pair again
-export const keptLines = pgTable(
-  'kept_lines',
+// What the user said of two achievement lines: that both stay, so they are not shown as a pair again, or which of
+// them was dropped as the double, so no import brings it back
+export const lineDecision = pgTable(
+  'line_decision',
   {
     firstFactId: uuid('first_fact_id')
       .notNull()
@@ -161,6 +162,8 @@ export const keptLines = pgTable(
     secondFactId: uuid('second_fact_id')
       .notNull()
       .references(() => fact.id),
+    // null where both stay
+    droppedFactId: uuid('dropped_fact_id').references(() => fact.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [primaryKey({ columns: [table.firstFactId, table.secondFactId] })],

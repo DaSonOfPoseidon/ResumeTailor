@@ -12,7 +12,7 @@ import {
 } from '@resumetailor/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
-import { factRevision, keptLines, lineComparison, skill } from '../db/schema/facts.js';
+import { factRevision, lineComparison, lineDecision, skill } from '../db/schema/facts.js';
 import { workflowRun } from '../db/schema/workflow.js';
 import { DraftService } from '../drafts/draft.service.js';
 import { FactService } from '../facts/facts.service.js';
@@ -193,14 +193,14 @@ export class DoublesService implements OnModuleInit {
       if (!listed) {
         throw new ConflictException('These lines changed since you opened them. Look again.');
       }
-      if (keep === 'both') {
-        const [firstFactId, secondFactId] = [first.factId, second.factId].sort();
-        await tx
-          .insert(keptLines)
-          .values({ firstFactId: firstFactId!, secondFactId: secondFactId! })
-          .onConflictDoNothing();
-      } else {
-        await this.facts.retire(keep === 'first' ? second.factId : first.factId, tx);
+      const droppedFactId = { both: null, first: second.factId, second: first.factId }[keep];
+      const [firstFactId, secondFactId] = [first.factId, second.factId].sort();
+      await tx
+        .insert(lineDecision)
+        .values({ firstFactId: firstFactId!, secondFactId: secondFactId!, droppedFactId })
+        .onConflictDoNothing();
+      if (droppedFactId !== null) {
+        await this.facts.retire(droppedFactId, tx);
       }
     });
   }
@@ -302,8 +302,10 @@ export class DoublesService implements OnModuleInit {
     });
 
     const compared = await tx.select().from(lineComparison);
-    const kept = new Set(
-      (await tx.select().from(keptLines)).map((row) => pairKey(row.firstFactId, row.secondFactId)),
+    const decided = new Set(
+      (await tx.select().from(lineDecision)).map((row) =>
+        pairKey(row.firstFactId, row.secondFactId),
+      ),
     );
     const byRevision = new Map(lines.map((line) => [line.revisionId, line]));
     const pairs = compared
@@ -315,7 +317,7 @@ export class DoublesService implements OnModuleInit {
           !one ||
           !other ||
           one.containerId !== other.containerId ||
-          kept.has(pairKey(one.factId, other.factId))
+          decided.has(pairKey(one.factId, other.factId))
         ) {
           return [];
         }
@@ -331,7 +333,7 @@ export class DoublesService implements OnModuleInit {
     const calls = callsFor(
       lines,
       (a, b) =>
-        done.has(pairKey(a.revisionId, b.revisionId)) || kept.has(pairKey(a.factId, b.factId)),
+        done.has(pairKey(a.revisionId, b.revisionId)) || decided.has(pairKey(a.factId, b.factId)),
     );
     return { facts, canonical, lines, pairs, calls };
   }

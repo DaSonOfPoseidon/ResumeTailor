@@ -28,12 +28,16 @@ are equal as far as both give them, and a date that one side doesn't give fits a
 
 A credential is compared without a final " - BS" that abbreviates it (two or more capitals, the first of them that of the
 credential) and without what follows a comma. The two have to be equal: one that only begins with the other ("Bachelor of
-Science in Physics" beside "Bachelor of Science") is not the same. The field of a school is what follows the comma and
-the fact's own field together, and a field that one side doesn't give fits any. A merge or an import reads the field the
-same way: it adds one only where the kept fact states none in either place. A school with a credential on one side only is
-not the same.
+Science in Physics" beside "Bachelor of Science") is not the same. A school with a credential on one side only is not the
+same.
 
-Only active facts count, never retired ones. **Every doubt is "not the same"**: a double that stays is a nuisance, a wrong
+The field of a school is a list of parts: what follows the commas of the credential, and the parts of the fact's own
+field. Two fields are the same when every part of one side stands in the other, so a side that gives none fits any, and
+two that each have a part which the other lacks differ. A merge or an import reads the parts the same way: where the kept
+fact's own field is empty, the parts that it lacks are proposed for it, and where the field is taken, nothing is.
+
+Only active facts count, never retired ones, with one exception for an import: a line that the user dropped as a double
+(below). **Every doubt is "not the same"**: a double that stays is a nuisance, a wrong
 merge hides a fact. So a thing that matches several facts that don't match each other (a job without dates, and the same
 job held twice with other dates) is matched with none of them.
 
@@ -43,6 +47,8 @@ In the transaction that saves the facts:
 
 - A match isn't added. Its lines go into the job or project of the match. A line that is there already, under any
   copy of it that the record holds, isn't added.
+- A line that the user dropped with "Keep the first" or "Keep the second" counts as there, in the job or project where it
+  stood, so a file that states it again doesn't bring it back. A fact that was retired in another way doesn't count.
 - A later entry of the same file has to fit what the earlier entries that matched a fact state, so two stints beside
   an undated job don't both count as it.
 - A line that is there already gets the results, skills and dates that only the import states, but no parts: they are a
@@ -98,8 +104,8 @@ the reading of lines for details: one call after the other, each saved as it com
 ones last.
 
 A pair is shown while both lines are in use or waiting, stand in one job or project, and are the revisions that were
-compared. The user chooses **Keep both** (remembered for the two facts), **Keep the first** or **Keep the second** (the
-other is retired): `POST /api/facts/doubles/lines`. Nothing is preselected, and nothing happens by itself. Lines of two
+compared. The user chooses **Keep both**, **Keep the first** or **Keep the second** (the other is retired):
+`POST /api/facts/doubles/lines`. The choice is remembered for the two facts, with the one that was dropped. Nothing is preselected, and nothing happens by itself. Lines of two
 jobs are compared only after the jobs are merged.
 
 **Not included:** merging lines into one text, comparing lines of one source with each other, undoing a merge.

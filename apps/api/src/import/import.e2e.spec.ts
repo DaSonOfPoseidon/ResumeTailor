@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import {
+  type DoubleFact,
+  type DoublesResponse,
   type FactsResponse,
   type ImportResultResponse,
   type RunResponse,
@@ -18,7 +20,7 @@ import { docx, pdf, RESUME_LINES } from '../../test/support/documents.js';
 import { seedModel, textReply } from '../../test/support/llm.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { createDb } from '../db/client.js';
-import { fact, profile } from '../db/schema/facts.js';
+import { fact, lineComparison, profile } from '../db/schema/facts.js';
 import { storedFile } from '../db/schema/files.js';
 import { aiCall } from '../db/schema/llm.js';
 import { modelConfig, modelConfigRevision, taskModel } from '../db/schema/models.js';
@@ -1084,6 +1086,41 @@ describe('an import into a record that holds some of it', () => {
 
     expect(result).toEqual({ added: 2, alreadyThere: 0, toApprove: 0 });
     expect(await ofKind('employment')).toHaveLength(3);
+  });
+
+  it('adds no line again that was dropped as a double, but one that was retired otherwise', async () => {
+    // with the parts that it takes to approve a line
+    const done = (text: string) => ({ ...line(text), action: 'Cut', object: 'the build time' });
+    const job = {
+      ...RESUME.jobs[0]!,
+      accomplishments: [done('Cut the build time'), done('Made the builds faster')],
+    };
+    const resume = { jobs: [job], projects: [], education: [], skills: [] };
+    await imported(resume);
+    await approveAll();
+    const [one, other] = await ofKind('accomplishment');
+    // what a comparison said of the two
+    await pg.db
+      .insert(lineComparison)
+      .values({ firstRevisionId: one!.newest.id, secondRevisionId: other!.newest.id, same: true });
+    const [pair] = ((await get('facts/doubles').expect(200)).body as DoublesResponse).lines;
+    const shown = ({ factId, basedOnRevisionId }: DoubleFact) => ({ factId, basedOnRevisionId });
+    await send('facts/doubles/lines')
+      .send({ first: shown(pair!.first), second: shown(pair!.second), keep: 'first' })
+      .expect(204);
+    const textsNow = async () =>
+      (await ofKind('accomplishment')).map(
+        ({ newest }) => (newest.payload as { text: string }).text,
+      );
+    const [kept] = await textsNow();
+
+    expect((await imported(resume)).result).toMatchObject({ added: 0, toApprove: 0 });
+    expect(await textsNow()).toEqual([kept]);
+
+    // one that the user retired by itself is added again, and the dropped one still isn't
+    await app.get(FactService).retire(pair!.first.factId);
+    expect((await imported(resume)).result).toMatchObject({ added: 1 });
+    expect(await textsNow()).toEqual([kept]);
   });
 
   it('gives the result of an import only, to a verified identity', async () => {

@@ -150,9 +150,24 @@ describe('samePayload', () => {
     expect(same(physics, school({ credential: 'Bachelor of Science, History' }))).toBe(false);
     expect(same(physics, school({ credential: 'Bachelor of Science, Physics' }))).toBe(true);
     expect(same(physics, school({ credential: 'Bachelor of Science - BS' }))).toBe(true);
-    // what one says beside what the other says
+    // one says all that the other says, and more
     const honours = school({ credential: 'Bachelor of Science, Honours', field: 'Physics' });
-    expect(same(physics, honours)).toBe(false);
+    expect(same(physics, honours)).toBe(true);
+  });
+
+  it('takes two schools for one when every part of one field stands in the other', () => {
+    const credential = 'Bachelor of Science, Data Studies';
+    const fuller = school({ credential, field: 'Applied Statistics' });
+    const dated = school({
+      credential: 'Bachelor of Science - BS, Data Studies',
+      period: { start: '2012', end: '2016' },
+    });
+    expect(same(fuller, dated)).toBe(true);
+    // each has a part that the other lacks
+    expect(same(fuller, school({ credential, field: 'History' }))).toBe(false);
+    // the order of the parts is no difference
+    const listed = school({ field: 'Applied Statistics, Data Studies' });
+    expect(same(fuller, listed)).toBe(true);
   });
 
   it('needs the institution and the credential of a school', () => {
@@ -249,6 +264,30 @@ describe('filled', () => {
     ).toEqual(school({ field: 'Honours, Physics' }));
     // ... but what abbreviates the credential is no field
     expect(fill(school(), school({ credential: 'Bachelor of Science - BS' }))).toBeNull();
+  });
+
+  it('adds the part of a field that the kept school lacks, where its field is free', () => {
+    const credential = 'Bachelor of Science - BS, Data Studies';
+    const period = { start: '2012', end: '2016' };
+    const fuller = school({
+      credential: 'Bachelor of Science, Data Studies',
+      field: 'Applied Statistics',
+    });
+    const dated = school({ credential, period });
+    expect(fill(dated, fuller)).toEqual(
+      school({ credential, period, field: 'Applied Statistics' }),
+    );
+    // only the dates, where the field is taken
+    expect(fill(fuller, dated)).toEqual({ ...fuller, period });
+    const taken = school({ field: 'Data Studies' });
+    expect(fill(taken, fuller)).toBeNull();
+    // only what is lacking, of a list of parts
+    expect(
+      fill(
+        school({ credential: 'Bachelor of Science, Honours' }),
+        school({ field: 'Physics, Honours' }),
+      ),
+    ).toEqual(school({ credential: 'Bachelor of Science, Honours', field: 'Physics' }));
   });
 
   it('adds the link and dates of a project, the issuer of a certification and a skill’s detail', () => {

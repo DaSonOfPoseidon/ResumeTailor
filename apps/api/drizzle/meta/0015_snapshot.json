@@ -1,5 +1,5 @@
 {
-  "id": "5a820835-29bf-4f5f-b19a-8f97f8395c57",
+  "id": "93f3c64b-b194-44e5-b94c-b7c5538ab6a1",
   "prevId": "bd1a238c-4c53-4298-b739-a332431e0d25",
   "version": "7",
   "dialect": "postgresql",
@@ -742,73 +742,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.kept_lines": {
-      "name": "kept_lines",
-      "schema": "",
-      "columns": {
-        "first_fact_id": {
-          "name": "first_fact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "second_fact_id": {
-          "name": "second_fact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "kept_lines_first_fact_id_fact_id_fk": {
-          "name": "kept_lines_first_fact_id_fact_id_fk",
-          "tableFrom": "kept_lines",
-          "tableTo": "fact",
-          "columnsFrom": [
-            "first_fact_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "kept_lines_second_fact_id_fact_id_fk": {
-          "name": "kept_lines_second_fact_id_fact_id_fk",
-          "tableFrom": "kept_lines",
-          "tableTo": "fact",
-          "columnsFrom": [
-            "second_fact_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "kept_lines_first_fact_id_second_fact_id_pk": {
-          "name": "kept_lines_first_fact_id_second_fact_id_pk",
-          "columns": [
-            "first_fact_id",
-            "second_fact_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.line_comparison": {
       "name": "line_comparison",
       "schema": "",
@@ -874,6 +807,92 @@
           "columns": [
             "first_revision_id",
             "second_revision_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.line_decision": {
+      "name": "line_decision",
+      "schema": "",
+      "columns": {
+        "first_fact_id": {
+          "name": "first_fact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "second_fact_id": {
+          "name": "second_fact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dropped_fact_id": {
+          "name": "dropped_fact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "line_decision_first_fact_id_fact_id_fk": {
+          "name": "line_decision_first_fact_id_fact_id_fk",
+          "tableFrom": "line_decision",
+          "tableTo": "fact",
+          "columnsFrom": [
+            "first_fact_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "line_decision_second_fact_id_fact_id_fk": {
+          "name": "line_decision_second_fact_id_fact_id_fk",
+          "tableFrom": "line_decision",
+          "tableTo": "fact",
+          "columnsFrom": [
+            "second_fact_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "line_decision_dropped_fact_id_fact_id_fk": {
+          "name": "line_decision_dropped_fact_id_fact_id_fk",
+          "tableFrom": "line_decision",
+          "tableTo": "fact",
+          "columnsFrom": [
+            "dropped_fact_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "line_decision_first_fact_id_second_fact_id_pk": {
+          "name": "line_decision_first_fact_id_second_fact_id_pk",
+          "columns": [
+            "first_fact_id",
+            "second_fact_id"
           ]
         }
       },

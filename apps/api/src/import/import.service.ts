@@ -24,11 +24,11 @@ import {
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
-import { profile, skill } from '../db/schema/facts.js';
+import { lineDecision, profile, skill } from '../db/schema/facts.js';
 import { storedFile } from '../db/schema/files.js';
 import { jobStep, workflowRun } from '../db/schema/workflow.js';
 import { FactService } from '../facts/facts.service.js';
-import { filled, lineKey, type LiveFact, liveFacts, matchesOf } from '../facts/same.js';
+import { asLive, filled, lineKey, type LiveFact, liveFacts, matchesOf } from '../facts/same.js';
 import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
@@ -278,6 +278,10 @@ export class ImportService implements OnModuleInit {
     await this.facts.lockRecord(tx);
     const canonical = termIndex(await tx.select().from(skill));
     const { containers, facts } = await this.facts.record(tx);
+    // the lines that the user dropped as doubles
+    const dropped = new Set(
+      (await tx.select({ id: lineDecision.droppedFactId }).from(lineDecision)).map(({ id }) => id),
+    );
     // the projects that no resume named
     const untitled = new Set(
       containers
@@ -285,10 +289,16 @@ export class ImportService implements OnModuleInit {
         .map(({ id }) => id),
     );
     // the record, and then also what this import added: two of its entries can say the same
-    const record: Held[] = liveFacts({ containers, facts }).map((fact) => ({
-      ...fact,
-      approvedNewest: fact.newest.status === 'approved' ? fact.newest.id : null,
-    }));
+    const record: Held[] = [
+      ...liveFacts({ containers, facts }).map((fact) => ({
+        ...fact,
+        approvedNewest: fact.newest.status === 'approved' ? fact.newest.id : null,
+      })),
+      // a dropped line counts as there, so it doesn't come back, and nothing is proposed for it
+      ...facts
+        .filter(({ id }) => dropped.has(id))
+        .map((fact) => ({ ...asLive(fact), approvedNewest: null })),
+    ];
     const counts: ImportCounts = { added: 0, alreadyThere: 0, toApprove: 0 };
 
     const add = async (containerId: string | null, payload: FactPayload) => {
