@@ -351,3 +351,7 @@ new class.
   created, but not what it matched: two stints both counted as one undated job, and the second employment was lost. A
   loop that compares against state it also changes updates that state for every entry, matched or added. Test two that
   fit the same one and not each other. Found by Codex on merging doubles (`apps/api/src/import/import.service.ts`).
+- **A rule loosened, and the promise beside it left.** Two schools came to count as the same when one field only held
+  more parts than the other, while a field that is filled in is never changed, so the README's "what the new file adds
+  waits for your approval" no longer held. When more things count as the same, say for each extra thing what carries it
+  over, or that nothing does. Found by the gate on merging doubles (`apps/api/src/facts/same.ts`).
