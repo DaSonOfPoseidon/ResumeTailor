@@ -540,6 +540,21 @@ describe('a merge and an open draft', () => {
     expect(after.headingChecks).toEqual({});
   });
 
+  it('keeps the job left out of a draft that had left out the double', async () => {
+    // the older one, which the draft doesn't know, as it was not approved when the draft was made
+    const kept = await pending(await container('job'), job());
+    const other = await held();
+    let draft = await draftWith([]);
+    draft = await drafts.removeEntry(draft.id, other.factId, draft.revision);
+    await facts.decide(kept.revisionId, 'approved');
+
+    await mergeAll();
+
+    const after = await drafts.refreshHeadings(draft.id, (await read(draft)).revision);
+    expect(jobsOf(after)).toEqual([]);
+    expect(after.document.removedEntries).toContain(kept.factId);
+  });
+
   it('leaves a draft alone that holds neither', async () => {
     const draft = await draftWith([]);
     await approved(null, skillOf('Go'));

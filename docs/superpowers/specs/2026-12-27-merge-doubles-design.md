@@ -73,7 +73,7 @@ An import and a merge come one after another, and no fact is revised, decided or
 | What | After a merge |
 |---|---|
 | `fact.container_id` | Moved to the kept container. It is no part of a revision, and no trigger guards it |
-| A draft's entry of a job, project or school (its id is the heading fact's) | The units under a retired double move into the kept fact's entry. Where the draft has none (it was left out, or approved after the draft was made), the double's entry becomes it, with the kept fact's heading. Moved units lose their check and approval, as after an edit. More than 40 texts in one entry: the merge is refused with 409 |
+| A draft's entry of a job, project or school (its id is the heading fact's) | The units under a retired double move into the kept fact's entry. Where the draft has none (it was left out, or approved after the draft was made), the double's entry becomes it, with the kept fact's heading. What was left out under a double stays out under the kept fact, unless the draft shows that. Moved units lose their check and approval, as after an edit. More than 40 texts in one entry: the merge is refused with 409 |
 | A draft's text that cites a retired fact (a doubled skill, achievement or certification) | The existing handling: it is flagged as not in use, and the draft can't be finalized until it is edited, removed or tailored again |
 | A finished version | Stored whole, with the container ids and revisions it had. It stays as it was, and says that facts changed where a retired fact is part of it |
 | A stored assessment of a posting that cites a retired revision | The existing handling of changed evidence |

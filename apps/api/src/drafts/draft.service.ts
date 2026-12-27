@@ -184,6 +184,15 @@ export class DraftService {
           await this.wipe(tx, draftId, unit.id);
         }
       }
+      // what the user left out under a double stays out under the kept one, unless the draft shows it
+      const removed = document.removedEntries ?? [];
+      if (
+        removed.some((id) => retired.includes(id)) &&
+        !removed.includes(kept.factId) &&
+        !entriesIn(document).some(({ id }) => id === kept.factId)
+      ) {
+        document.removedEntries = [...removed, kept.factId];
+      }
       if (!isDeepStrictEqual(document, before)) {
         await tx
           .update(documentDraft)
