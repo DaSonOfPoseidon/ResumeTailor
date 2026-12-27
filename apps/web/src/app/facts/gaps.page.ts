@@ -32,6 +32,7 @@ import {
   draftProblem,
   isChosen,
   limitProblems,
+  lineChanged,
   linkProblem,
   payloadOf,
   rebased,
@@ -118,6 +119,7 @@ type Editing = { payload: FactPayload; extra: ResultValues[] };
                 [payload]="e.payload"
                 [extraResults]="e.extra"
                 [busy]="busy()"
+                [blocked]="stale()"
                 [error]="error()"
                 (save)="send($event)"
                 (cancelled)="closeEditor()"
@@ -331,6 +333,8 @@ export class GapsPage {
   protected readonly loadError = signal<string | null>(null);
   // the fact of this item has nothing left to fill: it was changed or retired elsewhere
   protected readonly gone = signal(false);
+  // the open editor holds the fact as it was before a change elsewhere, which saving it would undo
+  protected readonly stale = signal(false);
 
   // the reading that is followed
   protected readonly run = signal<string | null>(null);
@@ -412,6 +416,7 @@ export class GapsPage {
     this.editing.set(null);
     this.error.set(null);
     this.gone.set(false);
+    this.stale.set(false);
   }
 
   private next(): void {
@@ -489,6 +494,7 @@ export class GapsPage {
 
   protected closeEditor(): void {
     this.editing.set(null);
+    this.stale.set(false);
     this.error.set(null);
     this.focusLater(() => this.heading());
   }
@@ -539,25 +545,35 @@ export class GapsPage {
       this.next();
     } catch (error) {
       const conflict = error instanceof HttpErrorResponse && error.status === 409;
+      this.stale.set(conflict && this.editing() !== null);
       this.error.set(conflict ? await this.reloadItem(item, errorText(error)) : errorText(error));
     }
     this.busy.set(false);
   }
 
   // After a refusal for a change elsewhere: the fact as it is now, under what was ticked and typed
-  private async reloadItem({ factId }: GapItem, refusal: string): Promise<string> {
+  private async reloadItem(item: GapItem, refusal: string): Promise<string> {
     try {
       const [record, gaps] = await Promise.all([this.api.list(), this.api.gaps()]);
       this.record = record;
-      const found = gaps.items.find((other) => other.factId === factId);
+      const found = gaps.items.find((other) => other.factId === item.factId);
       if (!found) {
         this.gone.set(true);
-        return `${refusal}. It lacks nothing more that is asked for, or it was retired: go on with Skip.`;
+        const way = this.stale() ? 'discard this form, then go on' : 'go on';
+        return `${refusal}. It lacks nothing more that is asked for, or it was retired: ${way} with Skip.`;
       }
       this.touched = true;
-      this.items.update((all) => all!.map((other) => (other.factId === factId ? found : other)));
-      this.answers.update((answers) => answers && rebased(answers, found));
-      return `${refusal}. It is shown as it is now, and what you typed is kept.`;
+      this.items.update((all) =>
+        all!.map((other) => (other.factId === item.factId ? found : other)),
+      );
+      this.answers.update((answers) => answers && rebased(answers, item, found));
+      if (this.stale()) {
+        return `${refusal}. It is shown above as it is now. This form holds it as it was, so it can’t be saved: copy what you need, then discard this form.`;
+      }
+      const read = lineChanged(item, found)
+        ? ' The line itself was changed, so what was read from the old one is no longer ticked.'
+        : '';
+      return `${refusal}. It is shown as it is now, and what you typed is kept.${read}`;
     } catch (error) {
       return `${refusal}. ${errorText(error)}`;
     }

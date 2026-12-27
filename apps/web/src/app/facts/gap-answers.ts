@@ -102,17 +102,35 @@ export function answersFor(item: GapItem, record: FactResponse[]): Answers {
   };
 }
 
-// The answers over the fact as it is now, after a change elsewhere: what it holds by now isn't offered again
-export function rebased(answers: Answers, { payload }: GapItem): Answers {
+// what a reading read: a quoted line is used as it is, so nothing is read out of it
+const readFrom = (payload: FactPayload) =>
+  payload.kind === 'accomplishment' ? `${payload.use} ${payload.text}` : '';
+
+export const lineChanged = (before: GapItem, after: GapItem) =>
+  readFrom(before.payload) !== readFrom(after.payload);
+
+// The answers over the fact as it is now, after a change elsewhere. What it holds by now isn't offered again, and
+// nothing that was read from another line stays ticked.
+export function rebased(answers: Answers, before: GapItem, after: GapItem): Answers {
+  const { payload } = after;
   if (payload.kind !== 'accomplishment') {
     return answers;
   }
+  const changed = lineChanged(before, after);
   const worded = new Set(payload.metrics.flatMap(wordingsOf));
+  const held = (metric: Metric) => wordingsOf(metric).some((wording) => worded.has(wording));
   const skills = new Set(payload.skills.map(lower));
+  const drafts = answers.drafts.filter(({ values }) => !validOf([values]).some(held));
   return {
     ...answers,
-    results: answers.results.filter(({ metric }) => !wordingsOf(metric).some((w) => worded.has(w))),
-    skills: answers.skills.filter(({ name }) => !skills.has(lower(name))),
+    results: changed ? [] : answers.results.filter(({ metric }) => !held(metric)),
+    // a ticked one may hold what the user typed: it stays, to be ticked again
+    drafts: changed
+      ? drafts.filter(({ ticked }) => ticked).map((draft) => ({ ...draft, ticked: false }))
+      : drafts,
+    skills: answers.skills.filter(
+      ({ name, found }) => !(changed && found) && !skills.has(lower(name)),
+    ),
   };
 }
 

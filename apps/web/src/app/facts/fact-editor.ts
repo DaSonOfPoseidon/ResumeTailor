@@ -158,7 +158,9 @@ const linesOf = (text: string) =>
         <p role="alert" class="error">{{ message }}</p>
       }
       <div class="actions">
-        <button type="submit" class="primary" [disabled]="busy()">{{ saveLabel() }}</button>
+        <button type="submit" class="primary" [disabled]="busy() || blocked()">
+          {{ saveLabel() }}
+        </button>
         <button type="button" data-test="discard" [disabled]="busy()" (click)="cancelled.emit()">
           {{ discardLabel() }}
         </button>
@@ -184,6 +186,8 @@ const linesOf = (text: string) =>
 export class FactEditor {
   readonly payload = input.required<FactPayload>();
   readonly busy = input(false);
+  // the form can't be saved, and can still be read and discarded
+  readonly blocked = input(false);
   readonly saveLabel = input('Save change');
   readonly discardLabel = input('Discard change');
   // results that another form started, which follow those of the payload, filled in as far as they are
@@ -252,7 +256,7 @@ export class FactEditor {
 
   protected submit(event: Event): void {
     event.preventDefault();
-    if (this.busy()) {
+    if (this.busy() || this.blocked()) {
       return;
     }
     const before = this.payload();

@@ -74,7 +74,10 @@ async function edit(payload: FactPayload = accomplishment(), extra: ResultValues
   const wordings = () => texts('[data-test="wording"]');
   const uncovered = () => texts('[data-test="uncovered"]');
   const problem = () => texts('[role="alert"]')[0] ?? '';
+  const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-test="${name}"]`)!;
   return {
+    fixture,
+    button,
     root,
     saved,
     field,
@@ -241,6 +244,15 @@ describe('FactEditor, an accomplishment', () => {
         period: null,
       },
     ]);
+  });
+
+  it('saves nothing while it is blocked, and can still be discarded', async () => {
+    const { root, submit, saved, fixture, button } = await edit();
+    fixture.componentRef.setInput('blocked', true);
+    await submit();
+    expect(saved).toEqual([]);
+    expect(root.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+    expect(button('discard').disabled).toBe(false);
   });
 
   it('adds a result with nothing filled in, not even the direction, and removes one', async () => {

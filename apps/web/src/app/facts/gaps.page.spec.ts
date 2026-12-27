@@ -457,7 +457,7 @@ describe('GapsPage', () => {
     await page.settle();
     // the change holds one of the ticked results already
     const newer = accomplishment({
-      text: 'Cut load time by 30%',
+      object: 'load time',
       metrics: [{ ...change, id: '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a02' }],
     });
     await page.answerRecord([factOf('a', newer)]);
@@ -468,7 +468,7 @@ describe('GapsPage', () => {
     await page.answerModels();
     expect(page.problem()).toContain('This fact was changed since you opened it');
     expect(page.problem()).toContain('what you typed is kept');
-    expect(page.text('[data-test="fact-text"]')).toContain('Cut load time by 30%');
+    expect(page.text('[data-test="fact-text"]')).toContain('What it was: load time');
     expect([page.field('other').value, page.box('caching').checked]).toEqual(['Grafana', true]);
     expect(page.boxes().map(([label]) => label)).not.toContain('reduced page load time by 30%');
     await page.click('save');
@@ -477,6 +477,104 @@ describe('GapsPage', () => {
       basedOnRevisionId: 'rev-new',
       dismiss: [],
       payload: { ...newer, skills: ['Redis', 'caching', 'Grafana'] },
+    });
+    sent.flush({ revisionId: 'r2' });
+    await page.settle();
+    await page.answerRecord();
+  });
+
+  const conflict = async (page: Awaited<ReturnType<typeof open>>, newer: Accomplishment) => {
+    page
+      .fill()
+      .flush(
+        { message: 'This fact was changed since you opened it' },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await page.settle();
+    await page.answerRecord([factOf('a', newer)]);
+    await page.answerGaps({
+      items: [item('a', { basedOnRevisionId: 'rev-new', payload: newer })],
+    });
+    await page.answerModels();
+  };
+
+  it('saves nothing that was read from a line that was changed elsewhere', async () => {
+    const page = await open({ items: [item('a', { suggestion })] });
+    await page.tick('Please check: 18%');
+    await page.choose('direction', 'decrease');
+    await page.tick('caching');
+    await page.type('other', 'Grafana');
+    await page.click('save');
+    const newer = accomplishment({ text: 'Cut page load time with a cache' });
+    await conflict(page, newer);
+    expect(page.problem()).toContain('The line itself was changed');
+    expect(page.boxes()).toEqual([['Please check: 18%', false]]);
+    await page.click('save');
+    const sent = page.fill();
+    expect((sent.request.body as { payload: Accomplishment }).payload).toEqual({
+      ...newer,
+      skills: ['Grafana'],
+    });
+    sent.flush({ revisionId: 'r2' });
+    await page.settle();
+    await page.answerRecord();
+  });
+
+  it('keeps what was typed into a draft of a line that was changed elsewhere', async () => {
+    const page = await open({ items: [item('a', { suggestion })] });
+    await page.tick('Please check: 18%');
+    await page.type('subject', 'compile time');
+    await page.choose('direction', 'decrease');
+    await page.click('save');
+    await conflict(page, accomplishment({ text: 'Cut compile time by 18%' }));
+    await page.tick('Please check: 18%');
+    expect(page.field('subject').value).toBe('compile time');
+  });
+
+  it('offers no draft again that the fact holds by now', async () => {
+    const page = await open({ items: [item('a', { suggestion })] });
+    await page.tick('Please check: 18%');
+    await page.choose('direction', 'decrease');
+    await page.click('save');
+    const held: Metric = {
+      ...change,
+      id: '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a03',
+      subject: 'build time',
+      by: 18,
+    };
+    await conflict(page, accomplishment({ metrics: [held] }));
+    expect(page.boxes().map(([label]) => label)).toEqual([
+      'reduced page load time by 30%',
+      'Redis',
+      'caching',
+    ]);
+  });
+
+  it('saves a whole fact from before a change over it no more, and keeps it to be read', async () => {
+    const page = await open({ items: [item('a', { suggestion }), item('b')] });
+    await page.click('edit');
+    await page.type('object', 'load times');
+    const submit = async () => {
+      page.root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await page.settle();
+    };
+    await submit();
+    await conflict(page, accomplishment({ context: 'the checkout team' }));
+    expect(page.text('app-fact-editor [role="alert"]')).toContain('discard this form');
+    expect(page.field('object').value).toBe('load times');
+    expect(page.root.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(
+      true,
+    );
+    // nothing is sent: the form holds the fact as it was
+    await submit();
+    await page.click('discard');
+    await page.click('edit');
+    expect(page.field('context').value).toBe('the checkout team');
+    await submit();
+    const sent = page.fill();
+    expect(sent.request.body).toMatchObject({
+      basedOnRevisionId: 'rev-new',
+      payload: { context: 'the checkout team' },
     });
     sent.flush({ revisionId: 'r2' });
     await page.settle();
@@ -497,6 +595,24 @@ describe('GapsPage', () => {
     await page.click('skip');
     expect(page.heading()).toBe('Item 2 of 2: Example Works');
     expect(page.problem()).toBe('');
+  });
+
+  it('leads from the whole form of a fact that is gone back to Skip', async () => {
+    const page = await open({ items: [item('a'), item('b')] });
+    await page.click('edit');
+    page.root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await page.settle();
+    page.fill().flush({ message: 'This fact is retired' }, { status: 409, statusText: 'Conflict' });
+    await page.settle();
+    await page.answerRecord();
+    await page.answerGaps({ items: [item('b')] });
+    expect(page.problem()).toContain('discard this form, then go on with Skip');
+    expect(page.root.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(
+      true,
+    );
+    await page.click('discard');
+    await page.click('skip');
+    expect(page.heading()).toBe('Item 2 of 2: Example Works');
   });
 
   it('dismisses the gaps that are shown, after asking once', async () => {
@@ -593,6 +709,9 @@ describe('GapsPage', () => {
     await page.answerGaps();
     // the form stays open with what was typed
     expect(fields('by')).toEqual(['30', '18']);
+    expect(page.root.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(
+      true,
+    );
     expect(page.text('app-fact-editor [role="alert"]')).toContain('changed since you opened it');
   });
 
