@@ -1,10 +1,19 @@
 import { Component, computed, input, linkedSignal, output, signal } from '@angular/core';
-import { type FactPayload, Metric, uncoveredNumbers, wordingsOf } from '@resumetailor/shared';
+import { type FactPayload, uncoveredNumbers } from '@resumetailor/shared';
 import { uncoveredNote } from './fact-text';
+import { ResultFields } from './result-fields';
+import {
+  blankResult,
+  orNull,
+  problemOf,
+  type ResultValues,
+  validOf,
+  valuesOf,
+} from './result-values';
 
 type Field = { key: string; label: string; long?: boolean; hint?: string };
 
-const DATE_HINT = 'Year, or year and month: 2021 or 2021-03';
+export const DATE_HINT = 'Year, or year and month: 2021 or 2021-03';
 const FIELDS: Record<FactPayload['kind'], Field[]> = {
   employment: [
     { key: 'title', label: 'Title' },
@@ -43,114 +52,16 @@ const PARTS = [
   { key: 'context', label: 'For whom or where', example: 'the checkout team' },
 ] as const;
 
-type ResultKey =
-  | 'direction'
-  | 'subject'
-  | 'by'
-  | 'from'
-  | 'to'
-  | 'unit'
-  | 'lead'
-  | 'value'
-  | 'atLeast'
-  | 'what'
-  | 'period';
-// A result while it is edited: every field of every kind, as the user typed it. The id stays, and so does
-// what was typed for another kind.
-type ResultDraft = Record<ResultKey, string> & { id: string; type: Metric['type'] };
-
-type ResultField = { key: ResultKey; label: string; example?: string; wide?: boolean };
-
-const SUBJECT: ResultField = { key: 'subject', label: 'What was measured', wide: true };
-const UNIT: ResultField = { key: 'unit', label: 'Unit', example: '%, USD or ms' };
-const SPAN: ResultField = { key: 'period', label: 'Time span', example: 'in 6 months' };
-const RESULT_FIELDS: Record<Metric['type'], ResultField[]> = {
-  change: [
-    { key: 'direction', label: 'Direction' },
-    SUBJECT,
-    { key: 'by', label: 'By' },
-    UNIT,
-    SPAN,
-  ],
-  from_to: [SUBJECT, { key: 'from', label: 'From' }, { key: 'to', label: 'To' }, UNIT, SPAN],
-  count: [
-    { key: 'lead', label: 'Words before the number', example: 'serving' },
-    { key: 'value', label: 'Number' },
-    { key: 'atLeast', label: 'or more' },
-    UNIT,
-    { key: 'what', label: 'What was counted', example: 'users', wide: true },
-    SPAN,
-  ],
-};
-
-const EMPTY: Record<ResultKey, string> = {
-  direction: '',
-  subject: '',
-  by: '',
-  from: '',
-  to: '',
-  unit: '',
-  lead: '',
-  value: '',
-  atLeast: '',
-  what: '',
-  period: '',
-};
-
-const orNull = (text: string) => (text.trim() === '' ? null : text.trim());
 const linesOf = (text: string) =>
   text
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line !== '');
 
-const draftOf = (metric: Metric): ResultDraft => {
-  const typed = Object.entries(metric).map(([key, value]) => [key, String(value ?? '')]);
-  return { ...EMPTY, ...Object.fromEntries(typed) } as ResultDraft;
-};
-
-// Number('') is 0, so a blank field is checked for first
-const numberOf = (text: string) => (text.trim() === '' ? NaN : Number(text));
-
-// The result as it would be saved, or why it can't be
-const check = (draft: ResultDraft) =>
-  Metric.safeParse({
-    ...draft,
-    by: numberOf(draft.by),
-    from: numberOf(draft.from),
-    to: numberOf(draft.to),
-    value: numberOf(draft.value),
-    atLeast: draft.atLeast === 'true',
-    unit: orNull(draft.unit),
-    period: orNull(draft.period),
-  });
-
-const validOf = (drafts: ResultDraft[]) =>
-  drafts.flatMap((draft) => {
-    const { success, data } = check(draft);
-    return success ? [data] : [];
-  });
-
-// The first thing that is wrong with a result, in the words of its form
-function problemOf(draft: ResultDraft, number: number): string | null {
-  const [issue] = check(draft).error?.issues ?? [];
-  if (issue === undefined) {
-    return null;
-  }
-  const key = String(issue.path[0]);
-  const label = RESULT_FIELDS[draft.type].find((field) => field.key === key)?.label ?? key;
-  const why =
-    key === 'direction'
-      ? 'choose “went up” or “went down”'
-      : issue.code === 'invalid_type'
-        ? 'enter a number, such as 1200 or 2.5'
-        : issue.message;
-  return `Result ${number}, “${label}”: ${why}. Fix it, or remove the result.`;
-}
-
 // Edits the content of one fact. It changes nothing itself: `save` gives the new payload.
 @Component({
   selector: 'app-fact-editor',
+  imports: [ResultFields],
   template: `
     <form (submit)="submit($event)">
       @if (payload().kind === 'accomplishment') {
@@ -226,72 +137,16 @@ function problemOf(draft: ResultDraft, number: number): string | null {
         <fieldset>
           <legend>Results</legend>
           @for (result of results(); track result.id; let i = $index) {
-            <div class="metric" data-test="metric">
-              <label class="wide">
-                Kind of result
-                <select name="type" (change)="patch(i, { type: typeOf(kind.value) })" #kind>
-                  @for (option of types; track option.value) {
-                    <option [value]="option.value" [selected]="option.value === result.type">
-                      {{ option.label }}
-                    </option>
-                  }
-                </select>
-              </label>
-              @for (field of resultFields[result.type]; track field.key) {
-                <label [class.wide]="field.wide">
-                  @if (field.key === 'atLeast') {
-                    <input
-                      type="checkbox"
-                      name="atLeast"
-                      [checked]="result.atLeast === 'true'"
-                      (change)="type(i, 'atLeast', '' + more.checked)"
-                      #more
-                    />
-                  }
-                  {{ field.label }}
-                  @if (field.key === 'direction') {
-                    <select
-                      name="direction"
-                      (change)="patch(i, { direction: direction.value })"
-                      #direction
-                    >
-                      @for (option of directions; track option.value) {
-                        <option
-                          [value]="option.value"
-                          [selected]="option.value === result.direction"
-                        >
-                          {{ option.label }}
-                        </option>
-                      }
-                    </select>
-                  } @else if (field.key !== 'atLeast') {
-                    <input
-                      [name]="field.key"
-                      [placeholder]="field.example ? 'such as ' + field.example : ''"
-                      [value]="result[field.key]"
-                      (input)="type(i, field.key, box.value)"
-                      #box
-                    />
-                  }
-                </label>
-              }
-              @if (!parts().quoteOnly) {
-                @let written = wordings(result);
-                @if (written.length > 0) {
-                  <div class="wide">
-                    <p class="note">A resume can say it in these words:</p>
-                    <ul>
-                      @for (wording of written; track wording) {
-                        <li data-test="wording">{{ wording }}</li>
-                      }
-                    </ul>
-                  </div>
-                }
-              }
+            <app-result-fields
+              data-test="metric"
+              [result]="result"
+              [worded]="!parts().quoteOnly"
+              (changed)="patch(i, $event)"
+            >
               <button type="button" data-test="remove-metric" (click)="remove(i)">
                 Remove result
               </button>
-            </div>
+            </app-result-fields>
           }
           @for (number of uncovered(); track number) {
             <p class="note" data-test="uncovered">{{ uncoveredNote(number) }}</p>
@@ -315,28 +170,14 @@ function problemOf(draft: ResultDraft, number: number): string | null {
       padding: var(--space-3);
       background: var(--paper);
     }
-    .pair,
-    .metric {
+    .pair {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
       gap: 0 var(--space-3);
       align-items: end;
     }
-    .metric {
-      padding-bottom: var(--space-3);
-      margin-bottom: var(--space-3);
-      border-bottom: 1px solid var(--line);
-    }
-    .wide {
-      grid-column: 1 / -1;
-    }
     .check .note {
       display: block;
-    }
-    ul {
-      margin: 0 0 var(--space-3);
-      padding-left: var(--space-3);
-      overflow-wrap: anywhere;
     }
   `,
 })
@@ -353,18 +194,6 @@ export class FactEditor {
   protected readonly dateHint = DATE_HINT;
   protected readonly partFields = PARTS;
   protected readonly uncoveredNote = uncoveredNote;
-  protected readonly resultFields = RESULT_FIELDS;
-  protected readonly types: { value: Metric['type']; label: string }[] = [
-    { value: 'change', label: 'Changed by an amount' },
-    { value: 'from_to', label: 'Went from one value to another' },
-    { value: 'count', label: 'A count of something' },
-  ];
-  // nothing is chosen for a new result, so a change is never turned around unnoticed
-  protected readonly directions = [
-    { value: '', label: 'Choose one' },
-    { value: 'increase', label: 'went up' },
-    { value: 'decrease', label: 'went down' },
-  ];
   protected readonly problem = signal<string | null>(null);
   // an accomplishment's fields, which also keep what a hidden one holds
   protected readonly parts = linkedSignal(() => {
@@ -380,9 +209,9 @@ export class FactEditor {
       skills: known?.skills.join('\n') ?? '',
     };
   });
-  protected readonly results = linkedSignal<ResultDraft[]>(() => {
+  protected readonly results = linkedSignal<ResultValues[]>(() => {
     const payload = this.payload();
-    return payload.kind === 'accomplishment' ? payload.metrics.map(draftOf) : [];
+    return payload.kind === 'accomplishment' ? payload.metrics.map(valuesOf) : [];
   });
   protected readonly uncovered = computed(() => {
     const { quoteOnly, text, skills } = this.parts();
@@ -407,23 +236,14 @@ export class FactEditor {
     this.parts.update((parts) => ({ ...parts, quoteOnly }));
   }
 
-  protected wordings(draft: ResultDraft): string[] {
-    return validOf([draft]).flatMap(wordingsOf);
-  }
-  protected typeOf(value: string): Metric['type'] {
-    return this.types.find((option) => option.value === value)?.value ?? 'change';
-  }
-  protected type(index: number, key: ResultKey, value: string): void {
-    this.patch(index, { [key]: value });
-  }
-  protected patch(index: number, change: Partial<ResultDraft>): void {
+  protected patch(index: number, change: Partial<ResultValues>): void {
     this.results.update((all) => all.map((m, i) => (i === index ? { ...m, ...change } : m)));
   }
   protected remove(index: number): void {
     this.results.update((all) => all.filter((_, i) => i !== index));
   }
   protected add(): void {
-    this.results.update((all) => [...all, { ...EMPTY, id: crypto.randomUUID(), type: 'change' }]);
+    this.results.update((all) => [...all, blankResult()]);
   }
 
   protected submit(event: Event): void {
@@ -444,12 +264,13 @@ export class FactEditor {
       changed['period'] = before.kind === 'accomplishment' && none ? null : period;
     }
     if (before.kind === 'accomplishment') {
-      const problem = this.results()
-        .map((draft, i) => problemOf(draft, i + 1))
-        .find((found) => found !== null);
-      if (problem) {
-        this.problem.set(problem);
-        return;
+      for (const [i, result] of this.results().entries()) {
+        const problem = problemOf(result);
+        if (problem) {
+          const { label, why } = problem;
+          this.problem.set(`Result ${i + 1}, “${label}”: ${why}. Fix it, or remove the result.`);
+          return;
+        }
       }
       const parts = this.parts();
       changed['use'] = parts.quoteOnly ? 'quote_only' : 'free';
