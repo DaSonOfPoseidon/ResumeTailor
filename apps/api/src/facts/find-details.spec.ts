@@ -96,7 +96,11 @@ describe('results that only stand in the line', () => {
       count('14', 'sites'),
       'Managed 120+ switches across 14 sites',
     ],
-    ['Kept 30 racks running every day', count('30', 'racks'), 'Kept 30 racks'],
+    [
+      'Kept 2 labs and 30 racks within the budget',
+      count('30', 'racks'),
+      'Kept 2 labs and 30 racks',
+    ],
   ])('are left unticked: %s', (text, result, wording) => {
     expect(results(text, result)).toContainEqual([wording, false]);
   });
@@ -160,6 +164,23 @@ describe('results that are dropped', () => {
     ['a count with nothing before it', '14 sites kept running', count('14', 'sites')],
     ['a count of a part of a word', 'Ran 40 users', count('40', 'user')],
     ['a count in a unit of time', 'Then saved 10 hours a week', count('10 hours', 'a week')],
+    ['a count cut before its time', 'Then saved 10 hours a week', count('10', 'hours')],
+    ['a count cut before "or more"', 'Served 40 users or more', count('40', 'users')],
+    [
+      'a direction that the line’s verb denies',
+      'Then we reduced page load time by 30%',
+      change('page load time', '30%', { direction: 'increase' }),
+    ],
+    [
+      'a direction that one of two verbs denies',
+      'Grew sales while then reducing costs by 10%',
+      change('costs', '10%'),
+    ],
+    [
+      'a direction that the first verb denies',
+      'Reduced page load time by 30%',
+      change('page load time', '30%', { direction: 'increase' }),
+    ],
     ['half a bracket', 'Hosted meetups (for 40 users)', count('40', 'users')],
     ['an empty count', 'Ran 40 users', count('40', '')],
     [

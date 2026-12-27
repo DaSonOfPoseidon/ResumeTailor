@@ -17,7 +17,7 @@ import { workflowRun } from '../db/schema/workflow.js';
 import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
-import { MalformedOutputError } from '../llm/errors.js';
+import { MalformedOutputError, PermanentTaskError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
 import { findDetailsTask, type FoundDetails } from '../llm/tasks/find-details.js';
 import { FactService } from './facts.service.js';
@@ -145,6 +145,8 @@ export class GapsService implements OnModuleInit {
   // One step, one call for each line, each saved as it comes: a retry or a restart goes on with what is left
   private async readLines(ctx: StepContext): Promise<void> {
     const asked = new Set<string>();
+    // whether the model answered for any line of this attempt
+    let answered = false;
     for (;;) {
       ctx.signal.throwIfAborted();
       // read again before each call: facts are changed and retired while this runs
@@ -157,11 +159,16 @@ export class GapsService implements OnModuleInit {
           gaps.some((gap) => gap === 'results' || gap === 'skills'),
       );
       if (!next) {
-        return;
+        break;
       }
       asked.add(next.revisionId);
       const payload = next.item.payload as Accomplishment;
       const reply = await this.ask(payload.text, ctx);
+      // nothing is stored for it, so the next reading asks again
+      if (!reply) {
+        continue;
+      }
+      answered = true;
       const dictionary = await this.db.select().from(skill);
       const record = (await this.facts.approvedFacts()).flatMap((fact) => skillsIn(fact.payload));
       await this.db
@@ -172,10 +179,16 @@ export class GapsService implements OnModuleInit {
         })
         .onConflictDoNothing();
     }
+    // a model that answers for nothing is set up wrongly, which another attempt of the job wouldn't change
+    if (asked.size > 0 && !answered) {
+      throw new PermanentTaskError(
+        'The model gave no usable answer for any of your lines. Check its settings in Settings, then read them again.',
+      );
+    }
   }
 
-  // A line that the model can't answer for is stored as read, with nothing found, and doesn't stop the others
-  private async ask(text: string, ctx: StepContext): Promise<FoundDetails> {
+  // null when the model can't answer for this line, which doesn't stop the others
+  private async ask(text: string, ctx: StepContext): Promise<FoundDetails | null> {
     try {
       const { output } = await this.llm.run(
         findDetailsTask,
@@ -187,7 +200,7 @@ export class GapsService implements OnModuleInit {
       if (!(error instanceof MalformedOutputError)) {
         throw error;
       }
-      return { results: [], skills: [] };
+      return null;
     }
   }
 }

@@ -401,7 +401,7 @@ describe('POST /api/facts/gaps/find', () => {
     expect((await itemOf(factId))!.suggestion).toEqual(nothing);
   });
 
-  it('stores nothing for a line whose reply is of no use, and goes on', async () => {
+  it('keeps a line with a reply of no use open, and goes on', async () => {
     await seedModel(pg.db, TASK, { revision: { malformedRetries: 0 } });
     local = reader((line) =>
       line === 'Bad line' ? 'not JSON' : { results: [], skills: ['Good'] },
@@ -411,11 +411,34 @@ describe('POST /api/facts/gaps/find', () => {
 
     await read();
 
-    expect((await itemOf(bad.factId))!.suggestion).toEqual(nothing);
+    expect((await itemOf(bad.factId))!.suggestion).toBeNull();
     expect((await itemOf(good.factId))!.suggestion).toEqual({
       results: [],
       skills: [{ name: 'Good', sure: false }],
     });
+    // the next reading asks about it again
+    local = reader();
+    await read();
+    expect(asked()).toEqual(['Bad line']);
+    expect((await itemOf(bad.factId))!.suggestion).toEqual(nothing);
+  });
+
+  it('says so when no line could be read, and reads them at the next try', async () => {
+    await seedModel(pg.db, TASK, { revision: { malformedRetries: 0 } });
+    local = reader(() => 'not JSON');
+    const first = await approved(null, did('First'));
+    await approved(null, did('Second'));
+
+    const run = await settled(await find());
+
+    expect(run.status).toBe('failed');
+    expect(run.steps[0]!.error).toMatch(/no usable answer for any of your lines/);
+    // once each: the job isn't retried for it
+    expect(asked()).toEqual(['First', 'Second']);
+    expect((await itemOf(first.factId))!.suggestion).toBeNull();
+    local = reader();
+    await read();
+    expect(asked()).toEqual(['First', 'Second']);
   });
 
   it('goes on where it was after a failed attempt', async () => {

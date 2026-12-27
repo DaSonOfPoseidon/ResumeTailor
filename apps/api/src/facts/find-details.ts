@@ -5,9 +5,10 @@ import {
   type FactPayload,
   type FactSuggestion,
   Metric,
+  VERBS,
   wordingsOf,
 } from '@resumetailor/shared';
-import { findWhole, lowered } from '../common/words.js';
+import { contains, findWhole, lowered } from '../common/words.js';
 import { amountOf, END, resultOf, uncut } from '../import/stated-result.js';
 import type { FoundDetails } from '../llm/tasks/find-details.js';
 import { flat } from '../llm/tasks/fields.js';
@@ -41,16 +42,22 @@ function placed(line: string, subject: string, phrase: string) {
   for (const found of places(line, phrase)) {
     const [before] = places(line.slice(0, found.at), subject);
     if (before && END.test(line.slice(found.end))) {
-      return { subject: before.text, phrase: found.text };
+      return { subject: before.text, phrase: found.text, head: line.slice(0, found.at) };
     }
   }
   return null;
 }
 
+// whether a verb of the line says the opposite of the direction, anywhere before the amount
+const denied = (head: string, direction: Result['direction']) =>
+  VERBS[direction === 'increase' ? 'decrease' : 'increase'].some((verb) =>
+    contains(lowered(head), verb),
+  );
+
 function changeOf({ direction, subject, amount }: Result, line: string) {
   const found = placed(line, subject, `by ${flat(amount)}`);
   const read = found && amountOf(found.phrase.slice('by '.length));
-  return read && !read.atLeast
+  return read && !read.atLeast && !denied(found.head, direction)
     ? { type: 'change', direction, subject: found.subject, by: read.value, unit: read.unit }
     : null;
 }
@@ -75,7 +82,8 @@ function rangeOf({ subject, ...stated }: Result, line: string) {
     : null;
 }
 
-// "<lead-in> <amount> <what>", where the lead-in is all of the line before the number, as in an import
+// "<lead-in> <amount> <what>", where the lead-in is all of the line before the number, and what follows is
+// what an import allows there: both as in an import
 function countOf({ amount, what }: Result, line: string) {
   const number = flat(amount);
   const counted = flat(what);
@@ -85,7 +93,7 @@ function countOf({ amount, what }: Result, line: string) {
   const [found] = places(line, `${number} ${counted}`);
   const read = found && amountOf(found.text.slice(0, number.length));
   // a count has no unit of time or size
-  return read && !read.word
+  return read && !read.word && END.test(line.slice(found.end))
     ? {
         type: 'count',
         lead: line.slice(0, found.at).trim(),

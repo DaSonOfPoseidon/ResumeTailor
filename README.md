@@ -108,7 +108,7 @@ Open the app at its address. It needs models before it can import a resume or re
    **Max cost per call** and a **Monthly budget**, or no call is made. On the Tasks page choose a model for each task:
    `import_resume`, `posting_analysis`, `fit_assessment`, `tailor_entry`, `truth_check` and `find_details`. The last
    one reads your own lines for results and skills that they name, and runs only on a model on your network, with no
-   outside fallback. For the app's own Ollama, follow [Local models](#local-models) instead.
+   outside fallback. No page of the app starts it yet. For the app's own Ollama, follow [Local models](#local-models) instead.
 2. **Import your resume** on the Import page: a PDF or Word document (`.docx`) of up to 10 MB. A scan holds no text and is
    refused. Check the contact details that it shows: they head your resumes, and they are taken out of the text before a
    model outside your network sees it.

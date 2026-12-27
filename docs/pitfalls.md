@@ -325,3 +325,7 @@ new class.
   the other quote asked for by itself was lost. Where a thing has several sources, ask what each of them says of it.
   (For a choice in a posting this was then decided the other way, on purpose: see section 6 of the design.)
   Found by the gate on the reading of postings (`apps/api/src/postings/requirements.ts`).
+- **A failure stored as an answer.** A line for which the model's reply was of no use was saved as read, with nothing
+  found, so no later reading asked about it, also after the setting that cut the reply off was fixed. Store only what
+  was answered, and leave a failed item open. Found by the gate on the reading of lines for details
+  (`apps/api/src/facts/gaps.service.ts`).
