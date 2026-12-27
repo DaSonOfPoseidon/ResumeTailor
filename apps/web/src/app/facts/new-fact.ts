@@ -4,9 +4,10 @@ import {
   type FactKind,
   type FactPayload,
   type FactResponse,
+  type FactsResponse,
   UNTITLED_PROJECT,
 } from '@resumetailor/shared';
-import { periodText, studyText } from './fact-text';
+import { factText, periodText, studyText } from './fact-text';
 
 // The kinds of fact, as the forms that make one ask for them
 export const KIND_NAMES: Record<FactKind, string> = {
@@ -91,6 +92,21 @@ export const headOf = (container: ContainerResponse, facts: FactResponse[]) =>
     (fact) =>
       fact.containerId === container.id && fact.kind === HEADS[container.kind] && isLive(fact),
   );
+
+// What a job, project or school is called where two of one name have to be told apart: what its own fact says,
+// or else the container's name
+export function placeName(
+  { containers, facts }: FactsResponse,
+  containerId: string | null,
+): string | undefined {
+  const container = containers.find(({ id }) => id === containerId);
+  if (container === undefined) {
+    return undefined;
+  }
+  const head = headOf(container, facts);
+  const title = head ? factText((head.current ?? head.newest).payload).main : '';
+  return title || container.name;
+}
 
 // What a fact gives as the name of its employer, school or project
 const statedName = (payload: FactPayload): string | null =>

@@ -24,7 +24,7 @@ import { ConfirmButton } from '../shared/confirm-button';
 import { errorText } from '../shared/error-text';
 import { RunStatus } from '../shared/run-status';
 import { DATE_HINT, FactEditor } from './fact-editor';
-import { factText, placeName } from './fact-text';
+import { factText } from './fact-text';
 import { FactsApi } from './facts-api';
 import {
   type Answers,
@@ -40,7 +40,7 @@ import {
   tickedDrafts,
   typedFields,
 } from './gap-answers';
-import { KIND_NAMES } from './new-fact';
+import { KIND_NAMES, placeName } from './new-fact';
 import { ResultFields } from './result-fields';
 import { blankResult, type ResultValues } from './result-values';
 

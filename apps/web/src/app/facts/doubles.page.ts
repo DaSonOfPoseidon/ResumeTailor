@@ -23,8 +23,9 @@ import { ModelNote } from '../applications/model-note';
 import { ConfirmButton } from '../shared/confirm-button';
 import { errorText } from '../shared/error-text';
 import { RunStatus } from '../shared/run-status';
-import { factText, placeName } from './fact-text';
+import { factText } from './fact-text';
 import { FactsApi } from './facts-api';
+import { placeName } from './new-fact';
 
 type Group = DoublesResponse['merges'][number];
 type Pair = DoublesResponse['lines'][number];

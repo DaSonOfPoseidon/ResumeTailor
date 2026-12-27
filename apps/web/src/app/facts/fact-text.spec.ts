@@ -1,5 +1,5 @@
-import type { FactPayload, FactResponse, Metric } from '@resumetailor/shared';
-import { factText, metricText, placeName } from './fact-text';
+import type { FactPayload, Metric } from '@resumetailor/shared';
+import { factText, metricText } from './fact-text';
 
 const id = '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a01';
 const accomplishment: Extract<FactPayload, { kind: 'accomplishment' }> = {
@@ -148,58 +148,5 @@ describe('factText', () => {
     ],
   ])('writes a result in words: %o', (metric, words) => {
     expect(metricText(metric)).toBe(words);
-  });
-});
-
-describe('placeName', () => {
-  const job = (title: string | null, employer: string | null): FactPayload => ({
-    kind: 'employment',
-    schemaVersion: 1,
-    title,
-    employer,
-    location: null,
-    period: { start: null, end: null },
-  });
-  const fact = (
-    containerId: string,
-    payload: FactPayload,
-    parts: Partial<FactResponse> = {},
-  ): FactResponse => {
-    const revision = { payload } as FactResponse['newest'];
-    return {
-      id: 'f',
-      kind: payload.kind,
-      containerId,
-      status: 'active',
-      current: revision,
-      newest: revision,
-      ...parts,
-    };
-  };
-  const containers = [{ id: 'job', kind: 'job' as const, name: 'Northwind' }];
-  const named = (...facts: FactResponse[]) => placeName({ containers, facts }, 'job');
-
-  it('names a job as its own fact does, the version in use first', () => {
-    const changed = { payload: job('Manager', 'Northwind') } as FactResponse['newest'];
-    expect(named(fact('job', job('Dispatcher', 'Northwind'), { newest: changed }))).toBe(
-      'Dispatcher at Northwind',
-    );
-    expect(named(fact('job', job('Clerk', 'Northwind'), { current: null }))).toBe(
-      'Clerk at Northwind',
-    );
-  });
-
-  it.each([
-    ['there is none', []],
-    ['it is retired', [fact('job', job('Clerk', 'Northwind'), { status: 'retired' })]],
-    ['it is of another job', [fact('other', job('Clerk', 'Northwind'))]],
-    ['only a line stands there', [fact('job', accomplishment)]],
-    ['it gives neither title nor employer', [fact('job', job(null, null))]],
-  ])('falls back to the container’s name where %s', (_, facts) => {
-    expect(named(...facts)).toBe('Northwind');
-  });
-
-  it('knows no name for what stands in no container', () => {
-    expect(placeName({ containers, facts: [] }, null)).toBeUndefined();
   });
 });
