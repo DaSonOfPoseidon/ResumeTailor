@@ -81,6 +81,27 @@ describe('placeName', () => {
     expect(named(...facts)).toBe('Northwind');
   });
 
+  // one of two would name the other's: a school's second degree, a job's second title
+  it('falls back to the school’s name where it holds two degrees', () => {
+    const degree = (credential: string): FactPayload => ({
+      kind: 'education',
+      schemaVersion: 1,
+      institution: 'Example University',
+      credential,
+      field: null,
+      period: { start: null, end: null },
+    });
+    const school = [{ id: 'school', kind: 'school' as const, name: 'Example University' }];
+    const facts = [
+      fact('school', degree('Bachelor of Science')),
+      fact('school', degree('Master of Science')),
+    ];
+    expect(placeName({ containers: school, facts }, 'school')).toBe('Example University');
+    expect(placeName({ containers: school, facts: facts.slice(1) }, 'school')).toBe(
+      'Master of Science at Example University',
+    );
+  });
+
   it('knows no name for what stands in no container', () => {
     expect(placeName({ containers, facts: [] }, null)).toBeUndefined();
   });

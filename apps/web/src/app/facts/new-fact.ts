@@ -87,14 +87,18 @@ const HEADS: Record<ContainerKind, FactKind> = {
   school: 'education',
 };
 
-export const headOf = (container: ContainerResponse, facts: FactResponse[]) =>
-  facts.find(
+const headsOf = (container: ContainerResponse, facts: FactResponse[]) =>
+  facts.filter(
     (fact) =>
       fact.containerId === container.id && fact.kind === HEADS[container.kind] && isLive(fact),
   );
 
+export const headOf = (container: ContainerResponse, facts: FactResponse[]) =>
+  headsOf(container, facts)[0];
+
 // What a job, project or school is called where two of one name have to be told apart: what its own fact says,
-// or else the container's name
+// or else the container's name. Also the name where it has several such facts, as a school with two degrees does:
+// one would name the other's lines.
 export function placeName(
   { containers, facts }: FactsResponse,
   containerId: string | null,
@@ -103,8 +107,9 @@ export function placeName(
   if (container === undefined) {
     return undefined;
   }
-  const head = headOf(container, facts);
-  const title = head ? factText((head.current ?? head.newest).payload).main : '';
+  const [head, ...more] = headsOf(container, facts);
+  const title =
+    head && more.length === 0 ? factText((head.current ?? head.newest).payload).main : '';
   return title || container.name;
 }
 
