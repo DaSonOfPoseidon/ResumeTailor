@@ -165,6 +165,8 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
 - Facts are retired, never deleted, once any finalized version refers to them.
 - Containers (jobs, projects, schools) only group facts. Their dates come from `employment`, `project` and
   `education` revisions.
+- What a fact lacks (results, skills, dates and the like) is found by code, and the user can fill it in one
+  fact at a time: [Fill the gaps](2026-12-27-fill-gaps-design.md).
 
 ### 2. Generated content and supporting facts
 

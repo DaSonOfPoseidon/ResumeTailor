@@ -1,0 +1,19 @@
+# Fill the gaps: design
+
+Approved by the user on 2026-12-27.
+
+**Why.** An import leaves gaps in the record: achievements whose numbers are not stored as results (so no resume can use them), achievements without skills, projects and certifications without dates. The user finds them only by opening one fact after another.
+
+**What.** "Fill the gaps" on Your record goes through the facts that lack something, one at a time. It shows what the fact's own words already say, asks for what only the user knows, and saves and approves the answer with one click.
+
+**Approaches.** (1) A model proposes everything: refused, as it would have to guess what was never written. (2) Fixed questions only: the user would retype what already stands in the line. (3) Chosen: code finds the gaps, a local model reads out what the line says, code checks that against the line, and the user is asked for the rest.
+
+**Rules.**
+- Nothing is stored in a fact without the user's click. A suggestion is not a fact and is evidence of nothing.
+- A value that a model suggests must stand in the fact's own line, or it is dropped. A result that code can place exactly is ticked; one whose numbers stand in the line but whose wording code can't confirm is shown unticked with "Please check".
+- What isn't written is asked for and never suggested as a value. Skills from elsewhere in the record are offered as unticked boxes.
+- Saving makes a new approved revision; the history stays. "Nothing to add" keeps the app from asking about those gaps of that fact again. "Skip" changes nothing.
+- An achievement is not asked for dates: it has those of its job or project.
+- The reading runs only on a model on the user's network (locality `local`), fallbacks included. Anything else is refused with a clear message.
+
+**Not included:** proposals from other documents or the web, how/for-whom parts, asking dismissed gaps again (Edit on the record still changes everything).
