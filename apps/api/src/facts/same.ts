@@ -124,13 +124,10 @@ function fieldsOf({ credential, field }: Of<'education'>): string[] {
   );
 }
 
-// The parts of b that a doesn't name. A list reads the same with a comma before its "and" and without: then the
-// words of the whole are the same, and b names nothing more.
+// The parts of b's field that a's doesn't name
 function partsBeyond(a: Of<'education'>, b: Of<'education'>): string[] {
-  const [has, more] = [a, b].map((school) => fieldsOf(school).map(nameKey)) as [string[], string[]];
-  return has.join(' ') === more.join(' ')
-    ? []
-    : fieldsOf(b).filter((part) => !has.includes(nameKey(part)));
+  const named = fieldsOf(a).map(nameKey);
+  return fieldsOf(b).filter((part) => !named.includes(nameKey(part)));
 }
 
 // the credential before a comma, without what abbreviates it
@@ -231,7 +228,7 @@ export function matchesOf<T extends LiveFact>(
   return agree ? matching : [];
 }
 
-// what the kept fact states, and what it leaves empty and the other one states
+// what the kept fact states, and what the other one adds to it
 function added(kept: FactPayload, other: FactPayload, canonical: Canonical): FactPayload {
   switch (kept.kind) {
     case 'employment': {
@@ -292,9 +289,8 @@ function added(kept: FactPayload, other: FactPayload, canonical: Canonical): Fac
   }
 }
 
-// The kept fact with what it leaves empty and the other one states. Nothing that is stated is overwritten or added
-// to: a school's field that is filled in stays, whatever more the other says of it. Null where nothing is added, or
-// where the two would not make a valid fact.
+// The kept fact with what the other one adds to it. A stated value stays as it is, whatever more the other says of it:
+// only a line's list of skills is added to. Null where nothing is added, or where the two would not make a valid fact.
 export function filled(
   kept: FactPayload,
   other: FactPayload,

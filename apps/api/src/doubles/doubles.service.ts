@@ -130,8 +130,8 @@ export class DoublesService implements OnModuleInit {
     });
   }
 
-  // Merges one group as it was shown: what the kept fact leaves empty and the others state is proposed for it,
-  // their jobs, projects or schools go into its own, they are retired, and open drafts follow
+  // Merges one group as it was shown: what the others add to the kept fact is proposed for it, their jobs, projects
+  // or schools go into its own, they are retired, and open drafts follow
   merge({
     keepFactId,
     otherFactIds,

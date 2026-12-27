@@ -251,8 +251,7 @@ export class ImportService implements OnModuleInit {
     return { result: Done.safeParse(run.output).data?.counts ?? null };
   }
 
-  // Adds what the record doesn't hold yet. What it holds gets what it leaves empty and this resume states, as a
-  // pending revision.
+  // Adds what the record doesn't hold yet. What this resume adds to a fact that it holds is a pending revision.
   private async saveFacts(tx: Tx, output: unknown, ctx: StepContext): Promise<void> {
     const parsed = importResumeTask.schema.safeParse(output);
     if (!parsed.success) {
@@ -330,7 +329,7 @@ export class ImportService implements OnModuleInit {
       }
       return matches;
     };
-    // counts a fact that was there, and proposes what it leaves empty and this import states
+    // counts a fact that was there, and proposes what this import adds to it
     const alreadyHeld = async (fact: Held, payload: FactPayload) => {
       counts.alreadyThere += 1;
       const more =

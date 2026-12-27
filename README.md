@@ -116,8 +116,9 @@ Open the app at its address. It needs models before it can import a resume or re
    doesn't hold. A job, school, project, skill or certification that is there already isn't added again, where both say
    enough to tell: a job its employer and title, a school its name, and its degree if either names one. Nor is a line that
    you dropped as a double. Where the new file gives something that one you approved lacks, such as a start date, that
-   waits for your approval, unless a change to it is waiting already or you rejected the last one. What is filled in
-   already stays as it is: a further field of study, say, isn't added to a field that names one.
+   waits for your approval, unless a change to it is waiting already or you rejected the last one. A value that is filled
+   in stays as it is, so a further field of study isn't added to a field that names one. A line's skills are added to,
+   and a line without results gets the file's.
 3. **Approve the facts** on Your record. Nothing is used until you approve it. Correct what was read wrongly, and add what
    your old resume leaves out. **Fill the gaps** there goes through the facts that lack results, skills, dates and the
    like, one at a time: tick what your words already say, type what only you know, and **Save and approve**. **Read my

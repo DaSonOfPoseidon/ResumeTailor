@@ -170,13 +170,8 @@ describe('samePayload', () => {
     expect(same(fuller, listed)).toBe(true);
   });
 
-  it('takes a field for one with itself, with and without a comma before its "and"', () => {
-    const one = school({ field: 'Ecology, Evolution, and Behavior' });
-    const other = school({ field: 'Ecology, Evolution and Behavior' });
-    expect(same(one, other)).toBe(true);
-    // ... and nothing of it is added to a school that says it in the credential
-    const inside = school({ credential: 'Bachelor of Science, Ecology, Evolution and Behavior' });
-    expect(filled(inside, one, canonical)).toBeNull();
+  it('keeps a list of fields apart from the one field that has its words', () => {
+    expect(same(school({ field: 'Art, History' }), school({ field: 'Art History' }))).toBe(false);
   });
 
   it('needs the institution and the credential of a school', () => {
