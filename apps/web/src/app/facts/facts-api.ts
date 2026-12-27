@@ -4,9 +4,13 @@ import type {
   ConfirmedContact,
   CreateFactRequest,
   Decision,
+  DismissGapsRequest,
   FactPayload,
   FactRevisionResponse,
   FactsResponse,
+  FillFactRequest,
+  Gap,
+  GapsResponse,
   OpenImportsResponse,
   RunStartedResponse,
   UploadResponse,
@@ -46,4 +50,14 @@ export class FactsApi {
     );
   retire = (factId: string) =>
     firstValueFrom(this.http.post<void>(`/api/facts/${factId}/retire`, {}));
+
+  gaps = () => firstValueFrom(this.http.get<GapsResponse>('/api/facts/gaps'));
+  findDetails = () =>
+    firstValueFrom(this.http.post<RunStartedResponse>('/api/facts/gaps/find', {}));
+  fill = (factId: string, request: FillFactRequest) =>
+    firstValueFrom(this.http.post<{ revisionId: string }>(`/api/facts/${factId}/fill`, request));
+  dismissGaps = (factId: string, gaps: Gap[]) => {
+    const request: DismissGapsRequest = { gaps };
+    return firstValueFrom(this.http.post<void>(`/api/facts/${factId}/gaps/dismiss`, request));
+  };
 }

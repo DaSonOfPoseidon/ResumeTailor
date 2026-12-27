@@ -114,6 +114,9 @@ async function render(record: FactsResponse = RECORD) {
   const answer = async (data: FactsResponse) => {
     http.expectOne('/api/facts').flush(data);
     await settle(fixture);
+    // the record asks how many facts lack something
+    http.expectOne('/api/facts/gaps').flush({ run: null, items: [] });
+    await settle(fixture);
   };
   await answer(record);
   const root = fixture.nativeElement as HTMLElement;

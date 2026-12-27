@@ -3,7 +3,10 @@ import { RouterLink } from '@angular/router';
 import { SettingsApi, type Model, type Provider, type TaskModel } from '../settings/settings-api';
 import { errorText } from '../shared/error-text';
 
-export type ModelTask = 'posting_analysis' | 'fit_assessment' | 'tailor_entry' | 'truth_check';
+export type ModelTask =
+  'posting_analysis' | 'fit_assessment' | 'tailor_entry' | 'truth_check' | 'find_details';
+// the API runs these on a model on your network only, fallbacks included
+const LOCAL_ONLY: readonly ModelTask[] = ['find_details'];
 
 const WORDS: Record<ModelTask, { sent: string; local: string; unset: string }> = {
   posting_analysis: {
@@ -30,6 +33,12 @@ const WORDS: Record<ModelTask, { sent: string; local: string; unset: string }> =
       'A model on your network checks each line against its facts. They go to an outside model only if you approve that.',
     unset: 'No model is set to check the lines.',
   },
+  find_details: {
+    // never said: it is refused instead of sent
+    sent: '',
+    local: 'A model on your network reads your lines. They go to no outside model.',
+    unset: 'Reading your lines needs a model on your network, with no outside fallback.',
+  },
 };
 
 type Settings = { tasks: TaskModel[]; models: Model[]; providers: Provider[] };
@@ -45,12 +54,14 @@ function sentence(name: ModelTask, { tasks, models, providers }: Settings): stri
   }
   const external = (model: Model) =>
     providers.find(({ id }) => id === model.providerId)?.locality !== 'local';
+  const chain = [primary, ...task.fallbackModelConfigIds.flatMap((id) => active(id) ?? [])];
+  if (LOCAL_ONLY.includes(name)) {
+    return chain.some(external) ? null : WORDS[name].local;
+  }
   if (!external(primary)) {
     return WORDS[name].local;
   }
-  const names = [primary, ...task.fallbackModelConfigIds.flatMap((id) => active(id) ?? [])]
-    .filter(external)
-    .map((model) => `${model.label} (${model.providerName})`);
+  const names = chain.filter(external).map((model) => `${model.label} (${model.providerName})`);
   return `${WORDS[name].sent} ${names.join(', or if that does not work ')}, outside your network.`;
 }
 

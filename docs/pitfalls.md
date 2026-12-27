@@ -333,3 +333,9 @@ new class.
   bracket pair or run over the end of a sentence. When text is copied out of a line, keep what is known to be plain,
   rather than stopping at listed marks, and test a pair, a sentence end and a dash. Found by the gate on the drafts of
   results (`apps/api/src/facts/find-details.ts`).
+- **What came from the old version, carried onto the new one.** After a conflict a page moved to the newest version but
+  kept an editor holding the whole old record, and ticks read from the old text, so the next save undid or contradicted
+  the change made elsewhere. List everything that was built from the old version, and say for each what happens to it:
+  only what the user typed is carried over, and a form that holds the whole record can't be saved over the new one.
+  Test it with what is incomplete or no longer shown, and check the message that says what stays.
+  Found by the gate on filling the gaps (`apps/web/src/app/facts/gaps.page.ts`).

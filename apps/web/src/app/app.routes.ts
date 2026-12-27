@@ -13,6 +13,12 @@ import { TasksPage } from './settings/tasks.page';
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'facts' },
   { path: 'facts', title: 'Your record', component: FactsPage },
+  // loaded when it is opened, as the first load is near its budget
+  {
+    path: 'facts/gaps',
+    title: 'Fill the gaps',
+    loadComponent: () => import('./facts/gaps.page').then((m) => m.GapsPage),
+  },
   { path: 'import', title: 'Import a resume', component: ImportPage },
   { path: 'applications', title: 'Applications', component: ApplicationsPage },
   { path: 'applications/new', title: 'Add a posting', component: NewApplicationPage },

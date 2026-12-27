@@ -125,6 +125,8 @@ export class RunStatus {
 
   readonly runId = input.required<string>();
   readonly ended = output<RunResponse['status']>();
+  // each answer about a run that goes on, for a page that shows what it has done so far
+  readonly polled = output<void>();
 
   protected readonly run = signal<RunResponse | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -236,7 +238,9 @@ export class RunStatus {
       this.run.set(run);
       // a run that waits for the user moves only when they answer, here or in another tab
       again = !ENDED.includes(run.status);
-      if (!again) {
+      if (again) {
+        this.polled.emit();
+      } else {
         this.ended.emit(run.status);
       }
     } catch (error) {

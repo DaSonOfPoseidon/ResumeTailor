@@ -32,7 +32,10 @@ const linesOf = (text: string) =>
     @if (runId(); as id) {
       <app-run-status [runId]="id" (ended)="outcome.set($event)" />
       @if (outcome() === 'succeeded') {
-        <p>Nothing is used until you approve it.</p>
+        <p>
+          Nothing is used until you approve it. <a routerLink="/facts/gaps">Fill the gaps</a> on
+          your record then asks for what the facts lack.
+        </p>
         <a routerLink="/facts" class="button primary" data-test="review">Review the facts</a>
       } @else if (outcome()) {
         <a routerLink="/import" class="button">Import a resume</a>

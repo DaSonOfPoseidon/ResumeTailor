@@ -15,7 +15,9 @@ import { Component, input, output, signal } from '@angular/core';
       >
         {{ label() }}
       </button>
-      <button type="button" data-test="keep" (click)="asking.set(false)">Keep it</button>
+      <button type="button" data-test="keep" (click)="asking.set(false)">
+        {{ keepLabel() }}
+      </button>
     } @else {
       <button
         type="button"
@@ -40,6 +42,8 @@ import { Component, input, output, signal } from '@angular/core';
 export class ConfirmButton {
   readonly label = input.required<string>();
   readonly question = input.required<string>();
+  // what the other button says, which leaves things as they are
+  readonly keepLabel = input('Keep it');
   readonly disabled = input(false);
   readonly describedBy = input<string>();
   readonly confirmed = output<void>();

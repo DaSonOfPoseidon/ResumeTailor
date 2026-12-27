@@ -64,10 +64,15 @@ async function render(facts: FactResponse[]) {
   const http = TestBed.inject(HttpTestingController);
   const fixture = TestBed.createComponent(FactsPage);
   fixture.detectChanges();
-  const answer = async (list = facts) => {
+  // the record, and with it how many facts lack something
+  const answer = async (list = facts, lacking = 0) => {
     http
       .expectOne('/api/facts')
       .flush({ containers: [{ id: 'job', kind: 'job', name: 'Example Works' }], facts: list });
+    await settle(fixture);
+    http
+      .expectOne('/api/facts/gaps')
+      .flush({ run: null, items: Array.from({ length: lacking }, () => ({})) });
     await settle(fixture);
   };
   await answer();
@@ -86,6 +91,34 @@ async function render(facts: FactResponse[]) {
 
 describe('FactsPage', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('links to filling the gaps with how many facts lack something', async () => {
+    const { root, answer, click, http, fixture } = await render([
+      factOf('f', revision('r1', 'Text', 'pending')),
+    ]);
+    const link = () => root.querySelector('[data-test="gaps"]');
+    expect(link()).toBeNull();
+    await click('approve');
+    http.expectOne('/api/facts/revisions/r1/decision').flush(null);
+    await settle(fixture);
+    await answer([], 41);
+    expect(link()!.textContent!.trim()).toBe('Fill the gaps (41)');
+    expect(link()!.getAttribute('href')).toBe('/facts/gaps');
+  });
+
+  it('links to filling the gaps also when they can’t be counted', async () => {
+    const { root, http, fixture, click } = await render([
+      factOf('f', revision('r1', 'Text', 'pending')),
+    ]);
+    await click('approve');
+    http.expectOne('/api/facts/revisions/r1/decision').flush(null);
+    await settle(fixture);
+    http.expectOne('/api/facts').flush({ containers: [], facts: [] });
+    await settle(fixture);
+    http.expectOne('/api/facts/gaps').flush(null, { status: 500, statusText: 'No' });
+    await settle(fixture);
+    expect(root.querySelector('[data-test="gaps"]')!.textContent!.trim()).toBe('Fill the gaps');
+  });
 
   it('shows the version in use and the changed one side by side', async () => {
     const { versions, root } = await render([

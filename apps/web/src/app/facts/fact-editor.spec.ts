@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import type { FactPayload, Metric } from '@resumetailor/shared';
 import { FactEditor } from './fact-editor';
+import { blankResult, type ResultValues } from './result-values';
 
 type Accomplishment = Extract<FactPayload, { kind: 'accomplishment' }>;
 
@@ -29,9 +30,10 @@ const accomplishment = (parts: Partial<Accomplishment> = {}): Accomplishment => 
   ...parts,
 });
 
-async function edit(payload: FactPayload = accomplishment()) {
+async function edit(payload: FactPayload = accomplishment(), extra: ResultValues[] = []) {
   const fixture = TestBed.createComponent(FactEditor);
   fixture.componentRef.setInput('payload', payload);
+  fixture.componentRef.setInput('extraResults', extra);
   const saved: FactPayload[] = [];
   fixture.componentInstance.save.subscribe((next) => saved.push(next));
   const settle = async () => {
@@ -72,7 +74,10 @@ async function edit(payload: FactPayload = accomplishment()) {
   const wordings = () => texts('[data-test="wording"]');
   const uncovered = () => texts('[data-test="uncovered"]');
   const problem = () => texts('[role="alert"]')[0] ?? '';
+  const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-test="${name}"]`)!;
   return {
+    fixture,
+    button,
     root,
     saved,
     field,
@@ -216,6 +221,38 @@ describe('FactEditor, an accomplishment', () => {
     expect(field('atLeast')).toBeUndefined();
     await choose('type', 'count');
     expect(field('atLeast').checked).toBe(true);
+  });
+
+  it('opens with the results that another form started, filled in as far as they are', async () => {
+    const half = { ...blankResult(), type: 'count' as const, value: '40', what: 'builds' };
+    const { field, submit, saved, problem, type } = await edit(accomplishment(), [half]);
+    expect([field('value').value, field('what').value]).toEqual(['40', 'builds']);
+    await submit();
+    expect(saved).toEqual([]);
+    expect(problem()).toContain('Result 2, “Words before the number”');
+    await type('lead', 'ran');
+    expect((await submit()).metrics).toEqual([
+      change,
+      {
+        type: 'count',
+        id: half.id,
+        lead: 'ran',
+        value: 40,
+        atLeast: false,
+        unit: null,
+        what: 'builds',
+        period: null,
+      },
+    ]);
+  });
+
+  it('saves nothing while it is blocked, and can still be discarded', async () => {
+    const { root, submit, saved, fixture, button } = await edit();
+    fixture.componentRef.setInput('blocked', true);
+    await submit();
+    expect(saved).toEqual([]);
+    expect(root.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+    expect(button('discard').disabled).toBe(false);
   });
 
   it('adds a result with nothing filled in, not even the direction, and removes one', async () => {
