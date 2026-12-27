@@ -1,6 +1,6 @@
 # Fill the gaps: design
 
-Approved by the user on 2026-12-27. Built in two pull requests: the API first, then the page on Your record.
+Approved by the user on 2026-12-27.
 
 **Why.** An import leaves gaps in the record: achievements whose numbers are not stored as results (so no resume can use them), achievements without skills, projects and certifications without dates. The user finds them only by opening one fact after another.
 

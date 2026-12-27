@@ -108,12 +108,14 @@ Open the app at its address. It needs models before it can import a resume or re
    **Max cost per call** and a **Monthly budget**, or no call is made. On the Tasks page choose a model for each task:
    `import_resume`, `posting_analysis`, `fit_assessment`, `tailor_entry`, `truth_check` and `find_details`. The last
    one reads your own lines for results and skills that they name, and runs only on a model on your network, with no
-   outside fallback. No page of the app starts it yet. For the app's own Ollama, follow [Local models](#local-models) instead.
+   outside fallback. For the app's own Ollama, follow [Local models](#local-models) instead.
 2. **Import your resume** on the Import page: a PDF or Word document (`.docx`) of up to 10 MB. A scan holds no text and is
    refused. Check the contact details that it shows: they head your resumes, and they are taken out of the text before a
    model outside your network sees it.
 3. **Approve the facts** on Your record. Nothing is used until you approve it. Correct what was read wrongly, and add what
-   your old resume leaves out.
+   your old resume leaves out. **Fill the gaps** there goes through the facts that lack results, skills, dates and the
+   like, one at a time: tick what your words already say, type what only you know, and **Save and approve**. **Read my
+   lines for details** on that page has the `find_details` model find results and skills that your lines name.
 4. **Add a posting** on the Applications page. Answer its questions about what your record doesn't show, then **Tailor a
    resume**, approve each line, and **Finalize** to download the PDF.
 
