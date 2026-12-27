@@ -92,7 +92,7 @@ cloud models are switched off. `web` doesn't wait for it, so skip this part if y
    the same amount.
 
 4. **Choose the models for the tasks** in Settings: `qwen3.5:9b` for `import_resume`, `fit_assessment` and
-   `tailor_entry`, and `gemma4:e4b` for `posting_analysis` and `truth_check`.
+   `tailor_entry`, and `gemma4:e4b` for `posting_analysis`, `truth_check` and `find_details`.
 
 **It needs** about 8 GB of memory while a model is loaded (one model at a time, and Ollama frees it after 5 idle minutes;
 the container's limit is 10 GB) and about 18 GB of disk: 5 GB for the image and 13 GB for the two models. An import with a
@@ -106,8 +106,9 @@ Open the app at its address. It needs models before it can import a resume or re
 1. **Models.** Add a provider on the Providers page (a paid one needs its key on the server, see **Provider keys** above,
    and the variable's name in the form), then its models on the Models page. **Test connection** there checks one. A model with a price also needs a
    **Max cost per call** and a **Monthly budget**, or no call is made. On the Tasks page choose a model for each task:
-   `import_resume`, `posting_analysis`, `fit_assessment`, `tailor_entry` and `truth_check`. For the app's own Ollama,
-   follow [Local models](#local-models) instead.
+   `import_resume`, `posting_analysis`, `fit_assessment`, `tailor_entry`, `truth_check` and `find_details`. The last
+   one reads your own lines for results and skills that they name, and runs only on a model on your network, with no
+   outside fallback. For the app's own Ollama, follow [Local models](#local-models) instead.
 2. **Import your resume** on the Import page: a PDF or Word document (`.docx`) of up to 10 MB. A scan holds no text and is
    refused. Check the contact details that it shows: they head your resumes, and they are taken out of the text before a
    model outside your network sees it.
