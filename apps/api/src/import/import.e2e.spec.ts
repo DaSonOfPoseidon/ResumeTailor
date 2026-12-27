@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import {
   type FactsResponse,
+  type ImportResultResponse,
   type RunResponse,
   uncoveredNumbers,
   type UploadResponse,
@@ -143,6 +144,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  // an import adds only what the record lacks, so every test starts with an empty one
+  await pg.pool.query("UPDATE fact SET status = 'retired'");
   local = new MockLanguageModelV4({ doGenerate: textReply(JSON.stringify(RESUME)) });
   external = new MockLanguageModelV4({ doGenerate: textReply(JSON.stringify(RESUME)) });
   await pg.pool.query('DELETE FROM ai_call_cache');
@@ -512,9 +515,10 @@ describe('POST /api/import', () => {
     await seedModel(pg.db, TASK);
     const none = { start: '', end: '' };
     const projects = [
-      // nothing is said about the work, and two projects may have one name
+      // nothing is said about the work, and two projects of different times may have one name
       { name: 'Twin', period: { start: '2021-05', end: '' }, accomplishments: [] },
-      { name: 'Twin', period: { start: '2022', end: '2021' }, accomplishments: [] },
+      { name: 'Twin', period: { start: '2018', end: '2019' }, accomplishments: [] },
+      { name: 'Backwards', period: { start: '2022', end: '2021' }, accomplishments: [] },
       { name: 'Dated', period: { start: 'May 2023', end: '2024' }, accomplishments: [] },
       { name: 'Plain', period: none, accomplishments: [] },
       { name: '', period: { start: '2020', end: '' }, accomplishments: [] },
@@ -538,17 +542,18 @@ describe('POST /api/import', () => {
       { start, end },
       null,
     ];
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(5);
     expect(rows).toEqual(
       expect.arrayContaining([
         dated('Twin', '2021-05'),
-        dated('Twin', null),
+        dated('Twin', '2018', '2019'),
+        dated('Backwards', null),
         dated('Dated', null),
         dated('Plain', null),
       ]),
     );
     // each has a container of its own
-    expect(new Set(facts.map(({ containerId }) => containerId)).size).toBe(4);
+    expect(new Set(facts.map(({ containerId }) => containerId)).size).toBe(5);
   });
 
   const imported = async (runId: string) =>
@@ -828,6 +833,187 @@ describe('POST /api/import', () => {
     await send('import')
       .send({ fileId: await uploaded(), contact: { ...confirmed, name: '' } })
       .expect(400);
+  });
+});
+
+describe('an import into a record that holds some of it', () => {
+  type Resume = typeof RESUME;
+  const line = (text: string, skills: string[] = []) => ({
+    text,
+    ...noParts,
+    skills,
+    period: { start: '', end: '' },
+    results: [],
+  });
+  async function imported(resume: Partial<Resume>) {
+    await seedModel(pg.db, TASK);
+    local.doGenerate = async () => textReply(JSON.stringify({ ...RESUME, ...resume }));
+    const runId = await start(await uploaded());
+    expect((await settled(runId)).status).toBe('succeeded');
+    const res = await get(`import/${runId}`).expect(200);
+    return { runId, result: (res.body as ImportResultResponse).result };
+  }
+  const record = async () =>
+    ((await get('facts').expect(200)).body as FactsResponse).facts.filter(
+      ({ status }) => status === 'active',
+    );
+  const ofKind = async (kind: string) => (await record()).filter((one) => one.kind === kind);
+  async function approveAll() {
+    for (const { newest } of await record()) {
+      await send(`facts/revisions/${newest.id}/decision`)
+        .send({ decision: 'approved' })
+        .expect(204);
+    }
+  }
+  // the resume again as another source words it
+  const again: Partial<Resume> = {
+    jobs: [
+      {
+        ...RESUME.jobs[0]!,
+        employer: 'EXAMPLE WORKS',
+        title: 'Senior  engineer',
+        location: 'Springfield',
+        period: { start: '2020', end: 'present' },
+        accomplishments: [
+          { ...RESUME.jobs[0]!.accomplishments[0]!, results: [], skills: ['SQL'] },
+          line('Ran the weekly review'),
+        ],
+      },
+    ],
+    projects: [
+      {
+        name: 'Sample tool',
+        period: { start: '', end: '' },
+        accomplishments: [line('wrote a sample tool.')],
+      },
+    ],
+    education: [{ ...RESUME.education[0]!, period: { start: '2012', end: '2016' } }],
+    certifications: [{ name: 'Sample Certificate', issuer: '', issued: '', expires: '' }],
+    skills: ['GO', 'SQL', 'TypeScript'],
+  };
+
+  it('adds only what is new, and proposes what only the import states', async () => {
+    const first = await imported({});
+    expect(first.result).toEqual({ added: 7, alreadyThere: 0, toApprove: 0 });
+    await approveAll();
+    const { containers } = (await get('facts').expect(200)).body as FactsResponse;
+    const [job] = await ofKind('employment');
+    const [school] = await ofKind('education');
+
+    const second = await imported(again);
+
+    expect(second.result).toEqual({ added: 3, alreadyThere: 7, toApprove: 2 });
+    const added = (await factsOf(second.runId)).facts.filter(({ newest }) => newest.number === 1);
+    expect(added.map(({ kind }) => kind).sort()).toEqual([
+      'accomplishment',
+      'certification',
+      'skill_claim',
+    ]);
+    // the new line stands in the job that was there, and no other container was made
+    expect(added.find(({ kind }) => kind === 'accomplishment')!.containerId).toBe(job!.containerId);
+    expect(((await get('facts').expect(200)).body as FactsResponse).containers).toEqual(containers);
+    // what is stated stays as it was written, and only what was lacking is added
+    const [jobNow] = await ofKind('employment');
+    expect(jobNow!.current!.payload).toEqual(job!.current!.payload);
+    expect(jobNow!.newest.status).toBe('pending');
+    expect(jobNow!.newest.payload).toEqual({
+      ...job!.current!.payload,
+      location: 'Springfield',
+    });
+    const [schoolNow] = await ofKind('education');
+    expect(schoolNow!.newest.payload).toEqual({
+      ...school!.current!.payload,
+      period: { start: '2012', end: '2016' },
+    });
+    const [tool] = await ofKind('project');
+    expect(tool!.newest.number).toBe(1);
+    // a line that was there gets no other revision
+    expect((await ofKind('accomplishment')).map(({ newest }) => newest.number)).toEqual([1, 1, 1]);
+  });
+
+  it('proposes nothing where a revision waits, and adds nothing again that was rejected', async () => {
+    await imported({});
+    const second = await imported(again);
+    expect(second.result).toEqual({ added: 3, alreadyThere: 7, toApprove: 0 });
+    expect((await ofKind('employment'))[0]!.newest.number).toBe(1);
+
+    const [job] = await ofKind('employment');
+    await send(`facts/revisions/${job!.newest.id}/decision`)
+      .send({ decision: 'rejected' })
+      .expect(204);
+    const third = await imported(again);
+
+    expect(third.result).toEqual({ added: 0, alreadyThere: 10, toApprove: 0 });
+    expect(await ofKind('employment')).toHaveLength(1);
+  });
+
+  it('takes a proposal once, however often the import states it', async () => {
+    await imported({});
+    await approveAll();
+
+    const twice = [again.jobs![0]!, { ...again.jobs![0]!, location: 'Remote' }];
+    const second = await imported({ ...again, jobs: twice });
+
+    expect(second.result).toMatchObject({ toApprove: 2 });
+    const [job] = await ofKind('employment');
+    expect(job!.newest).toMatchObject({ number: 2, payload: { location: 'Springfield' } });
+  });
+
+  it('matches two entries of one import with each other', async () => {
+    const job = RESUME.jobs[0]!;
+
+    const { result } = await imported({
+      jobs: [job, { ...job, accomplishments: [...job.accomplishments, line('Fixed a bug')] }],
+      projects: [],
+      education: [],
+      skills: ['Golang', 'Go'],
+    });
+
+    expect(result).toEqual({ added: 4, alreadyThere: 3, toApprove: 0 });
+    const [first] = await ofKind('employment');
+    expect((await ofKind('accomplishment')).map(({ containerId }) => containerId)).toEqual([
+      first!.containerId,
+      first!.containerId,
+    ]);
+    expect((await ofKind('skill_claim')).map(({ newest }) => newest.payload)).toMatchObject([
+      { skill: 'Golang' },
+    ]);
+  });
+
+  it('adds a job that was held again, and one without a name of its own', async () => {
+    const job = { ...RESUME.jobs[0]!, accomplishments: [] };
+    const nothing = { projects: [], education: [], skills: [] };
+    await imported({ ...nothing, jobs: [job] });
+
+    const { result } = await imported({
+      ...nothing,
+      jobs: [
+        { ...job, period: { start: '2015', end: '2017' } },
+        { ...job, employer: '' },
+      ],
+    });
+
+    expect(result).toEqual({ added: 2, alreadyThere: 0, toApprove: 0 });
+    expect(await ofKind('employment')).toHaveLength(3);
+  });
+
+  it('gives the result of an import only, to a verified identity', async () => {
+    await request(srv).get(`/api/import/${randomUUID()}`).expect(403);
+    await get(`import/${randomUUID()}`).expect(404);
+    await get('import/nothing').expect(400);
+    await seedModel(pg.db, TASK);
+    local.doGenerate = async () => {
+      throw new APICallError({
+        message: 'refused',
+        url: 'http://localhost',
+        requestBodyValues: {},
+        statusCode: 400,
+      });
+    };
+    const runId = await start(await uploaded());
+    await settled(runId);
+
+    expect((await get(`import/${runId}`).expect(200)).body).toEqual({ result: null });
   });
 });
 

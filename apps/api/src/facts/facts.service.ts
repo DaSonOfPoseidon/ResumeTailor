@@ -20,7 +20,7 @@ import {
   type Gap,
   missingPartsText,
 } from '@resumetailor/shared';
-import { asc, desc, eq } from 'drizzle-orm';
+import { asc, desc, eq, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
 import {
   container,
@@ -240,6 +240,13 @@ export class FactService {
     if (rows.length === 0) {
       throw new NotFoundException(`No fact ${factId}`);
     }
+  }
+
+  // Holds the record still for a change that rests on all of it: an import and a merge come one after another, and
+  // meanwhile no fact is revised, decided or retired
+  async lockRecord(tx: Tx): Promise<void> {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('record', 0))`);
+    await tx.select({ id: fact.id }).from(fact).orderBy(asc(fact.id)).for('update');
   }
 
   // The only facts that may be used as evidence
