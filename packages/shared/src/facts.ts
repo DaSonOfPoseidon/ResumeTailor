@@ -38,6 +38,12 @@ export const Period = z
   );
 export type Period = z.infer<typeof Period>;
 
+// An education with one date gives its graduation, whichever end of the period holds it: a resume writes
+// "Dec. 2026", which was also read as the start. An import now stores it as the end.
+export function graduationOf({ start, end }: Period): PartialDate | null {
+  return end === 'present' || (start !== null && end !== null) ? null : (start ?? end);
+}
+
 // A number that can't be kept exactly would be written as another one, so it is refused
 const Amount = z.number().refine((value) => value >= 0 && value <= Number.MAX_SAFE_INTEGER, {
   message: `must be between 0 and ${Number.MAX_SAFE_INTEGER}`,
@@ -172,6 +178,18 @@ export const FactPayload = z.discriminatedUnion('kind', [
   ProjectFields.extend({ kind: z.literal('project'), schemaVersion: z.literal(1) }),
 ]);
 export type FactPayload = z.infer<typeof FactPayload>;
+
+// The date from which a fact holds, or null if none of its dates says that: the single date of an education is
+// its graduation. The API and the web app both read it here, so they agree on what is in use.
+export function startOf(payload: FactPayload): PartialDate | null {
+  if (payload.kind === 'certification') {
+    return payload.issued;
+  }
+  if (!('period' in payload) || (payload.kind === 'education' && graduationOf(payload.period))) {
+    return null;
+  }
+  return payload.period?.start ?? null;
+}
 
 const NEEDED = { action: 'What you did (verb)', object: 'What it was' } as const;
 

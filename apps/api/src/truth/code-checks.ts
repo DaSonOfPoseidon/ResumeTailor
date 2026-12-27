@@ -36,7 +36,7 @@ import { isValid } from '../scoring/settle.js';
 import { type SkillEntry, termIndex } from '../scoring/terms.js';
 
 // Stored with each unit's validation: raise it when what these checks accept changes
-export const CODE_CHECKS_VERSION = 1;
+export const CODE_CHECKS_VERSION = 2;
 
 // A text in the two forms that are searched: as written and in lower case, position by position. A long
 // dash parts two words, so it is set apart before tidy makes a hyphen of it.
@@ -122,9 +122,9 @@ function recordNames(payload: FactPayload): Name[] {
 // Skills that are also everyday words count only with a capital letter
 const EVERYDAY = new Set(
   (
-    'access assembly c chef d dart excel express flask go helm hive julia less make node notion outlook ' +
-    'pig processing puppet r react rest ruby rust salt sass sketch slack snowflake spark spring storm ' +
-    'swift teams unity unreal word'
+    'access angular assembly bash c chef d dart elixir excel express flask go helm hive julia less make ' +
+    'node notion outlook pig processing puppet r react rest ruby rust salesforce salt sass sketch slack ' +
+    'snowflake spark spring storm svelte swift teams unity unreal word'
   ).split(' '),
 );
 
@@ -442,9 +442,10 @@ export function checkUnit(
       (outer) => within(span, outer) && (outer.name.includes(' ') || afterCue(outer.start)),
     );
   for (const [key, group] of groups) {
+    // the "SQL" of a "SQL Server" that the evidence shows is no claim of its own
     const claim = [...group]
       .flatMap((name) => skillSpans(source, name))
-      .find((span) => !isName(span));
+      .find((span) => !isName(span) && !shownSkills.some((outer) => within(span, outer)));
     if (claim && !has(key, group)) {
       const quote = text.slice(claim.start, claim.end);
       results.push(

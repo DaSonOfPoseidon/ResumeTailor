@@ -6,7 +6,7 @@ import {
   type FactResponse,
   UNTITLED_PROJECT,
 } from '@resumetailor/shared';
-import { periodText } from './fact-text';
+import { periodText, studyText } from './fact-text';
 
 // The kinds of fact, as the forms that make one ask for them
 export const KIND_NAMES: Record<FactKind, string> = {
@@ -126,7 +126,7 @@ function detailOf(container: ContainerResponse, facts: FactResponse[]): string {
     case 'employment':
       return [payload.title, periodText(payload.period)].filter((part) => part !== null).join(', ');
     case 'education':
-      return [payload.credential, periodText(payload.period)]
+      return [payload.credential, studyText(payload.period)]
         .filter((part) => part !== null)
         .join(', ');
     case 'project':

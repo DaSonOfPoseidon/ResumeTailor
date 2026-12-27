@@ -1,11 +1,11 @@
-import type { FactPayload, Requirement } from '@resumetailor/shared';
+import type { Requirement } from '@resumetailor/shared';
 import { z } from 'zod';
 import { defineTask } from '../tasks.js';
-import { block, list } from './fields.js';
-import { MAX_GROUP_ITEMS, MAX_GROUPS } from './posting-analysis.js';
+import { block } from './fields.js';
 
 const schema = z.object({
-  items: list(
+  // no limit: a requirement can stand in more than one group, and the output token limit bounds the answer
+  items: z.array(
     z.object({
       requirement: z.string(),
       status: z.enum(['met', 'partial', 'unknown']),
@@ -15,7 +15,6 @@ const schema = z.object({
         message: 'must be at most 1000 characters',
       }),
     }),
-    MAX_GROUPS * MAX_GROUP_ITEMS,
   ),
 });
 export type AssessedFit = z.infer<typeof schema>;
@@ -23,7 +22,8 @@ export type AssessedFit = z.infer<typeof schema>;
 export type FitInput = {
   requirements: (Pick<Requirement, 'kind' | 'term' | 'sourceQuotes'> & { ref: string })[];
   // `group` is the same for facts of one job, project or school
-  facts: { ref: string; group: string | null; payload: FactPayload }[];
+  // a fact's payload, or that of a dated education as scoring/comparison.ts words it
+  facts: { ref: string; group: string | null; payload: object }[];
 };
 
 // what only the app's records need, and a project's link, which shows nothing and may hold a name
@@ -38,7 +38,7 @@ const lines = (items: readonly object[]) =>
 // Compares the approved facts with the requirements. Code checks the evidence, and counts years itself.
 export const fitAssessmentTask = defineTask<FitInput, typeof schema>({
   name: 'fit_assessment',
-  promptVersion: 2,
+  promptVersion: 3,
   schemaVersion: 1,
   schema,
   system: `You compare an applicant's facts with the requirements of a job. You only point out what the facts show.

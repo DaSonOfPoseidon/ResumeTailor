@@ -113,3 +113,53 @@ describe('truthCheckTask', () => {
     expect(truthCheckTask.schema.safeParse({}).success).toBe(false);
   });
 });
+
+describe('truthCheckTask and a degree', () => {
+  const sentence =
+    'A fact of a degree may say that it is "completed" or "not finished yet". A line that says or implies that one which is "not finished yet" is earned is "exaggerated". One that calls it expected at its "expected" date, such as "expected May 2027" for "2027-05", is "supported".';
+  const school = {
+    kind: 'education',
+    schemaVersion: 1,
+    institution: 'Example College',
+    credential: 'BSc',
+    field: null,
+  } as const;
+  const cites = (payload: TruthCheckInput['facts'][number]['payload']) =>
+    truthCheckTask.buildPrompt({
+      ...input,
+      facts: [...input.facts, { ref: 'F3', payload }],
+    });
+
+  // the line sent for a fact and the prompt changed, so a verdict cached for the old ones must not come back
+  it('has a new version', () => {
+    expect(truthCheckTask.promptVersion).toBe(2);
+  });
+
+  // in the system text it disturbed the small local models on lines that cite no degree
+  it('says nothing about degrees in the system text', () => {
+    expect(truthCheckTask.system).not.toContain('degree');
+  });
+
+  it.each([
+    { ...school, degree: 'completed' },
+    { ...school, degree: 'not finished yet', expected: '2027-05' },
+  ] as const)('says after the facts what a degree that is $degree supports', (payload) => {
+    const prompt = cites(payload);
+    expect(prompt.endsWith(`\n</facts>\n\n${sentence}`)).toBe(true);
+  });
+
+  it.each([
+    ['no education', work],
+    ['a study that names no degree', { ...school, credential: null, study: 'ended' } as const],
+    ['an education without dates', { ...school, period: { start: null, end: null } }],
+  ])('adds nothing for a line that cites %s', (_, payload) => {
+    const prompt = cites(payload);
+    expect(prompt.endsWith('\n</facts>')).toBe(true);
+    expect(prompt).not.toContain('not finished yet');
+  });
+
+  it('sends the fact of a degree as it is given', () => {
+    const prompt = cites({ ...school, degree: 'not finished yet', expected: '2027-05' });
+    expect(prompt).toContain('"field":null,"degree":"not finished yet","expected":"2027-05"}');
+  });
+});

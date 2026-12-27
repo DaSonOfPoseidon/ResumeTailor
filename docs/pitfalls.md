@@ -283,6 +283,14 @@ new class.
 - **A refusal for another reason.** A test expected a statement to fail and took any failure, so a foreign key stood in
   for the append-only trigger that it was about. Check for the error of the guard under test. Found by the gate on the
   backup test (`ops/backup/test/run.sh`).
+- **Two things taken for one kind because they stand together.** Terms that share a quote were taken for a list of
+  tools, so "software development experience with Java" lost the years of the user's jobs for the general phrase. Read
+  what stands between them, and test a sentence where two things only share it, and one where nothing stands between
+  them: `every` is true of an empty list. Found by the gate on reading postings
+  (`apps/api/src/scoring/settle.ts`).
+- **A claim used before the check that can drop it.** A choice was formed from a model's quote before the quote was
+  looked up in the posting, so an invented "Java or C#" made two requirements alternatives. Check first, then build on
+  what is left. Found by the gate on reading postings (`apps/api/src/postings/requirements.ts`).
 - **A cancel undone by what runs by itself.** A line was saved while a check ran, so when the user cancelled that check
   the page started another at once. What starts by itself has to drop what it was waiting to do when the user stops it.
   Found by the gate on the draft editor (`apps/web/src/app/drafts/draft-store.ts`).
@@ -305,3 +313,15 @@ new class.
   user had fixed it. Clear a message about a state when any part of the state that it speaks of changes, and test a fix
   that changes each part. Clear it rather than hide it, or it comes back once the state reads as before. Found by the
   gate on finalizing (`apps/web/src/app/drafts/finalize.ts`).
+- **A date that a model is left to judge.** A model doesn't know today's date: a bare graduation date was read as ahead
+  by one prompt, and could be read as behind by another, so a degree still being earned passed as earned. Code compares
+  dates and tells the model what they mean, in every prompt that carries them. Found by a local model trial and the gate
+  on the truth check (`apps/api/src/scoring/comparison.ts`).
+- **The user's words taken for a dictionary.** Every skill that the user claimed counted as a named tool, so a claimed
+  "Project management" made the years of the jobs stop counting. What a rule takes from free entries of the user has to
+  be tried with the generic phrases that people put there. Found by the gate on the years of a tool
+  (`apps/api/src/scoring/settle.ts`).
+- **One of several decides for all.** An item had two quotes, and the one that offered a choice moved it there, so what
+  the other quote asked for by itself was lost. Where a thing has several sources, ask what each of them says of it.
+  (For a choice in a posting this was then decided the other way, on purpose: see section 6 of the design.)
+  Found by the gate on the reading of postings (`apps/api/src/postings/requirements.ts`).

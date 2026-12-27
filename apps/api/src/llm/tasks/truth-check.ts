@@ -1,5 +1,6 @@
 import { ClaimStatus, type FactPayload, type Metric, wordingsOf } from '@resumetailor/shared';
 import { z } from 'zod';
+import type { ShownEducation } from '../../scoring/comparison.js';
 import { defineTask } from '../tasks.js';
 import { block } from './fields.js';
 
@@ -24,7 +25,8 @@ export type TruthCheckInput = {
   line: string;
   // the title of the job that the line stands under, when it stands under one
   jobTitle: string | null;
-  facts: { ref: string; payload: FactPayload }[];
+  // a fact's payload, or that of a dated education as scoring/comparison.ts words it
+  facts: { ref: string; payload: FactPayload | ShownEducation }[];
 };
 
 // what only the app's records need, and a project's link, which shows nothing and may hold a name
@@ -53,7 +55,7 @@ function factLine({ ref, payload }: TruthCheckInput['facts'][number]): string {
 // words mean is this model's part.
 export const truthCheckTask = defineTask<TruthCheckInput, typeof schema>({
   name: 'truth_check',
-  promptVersion: 1,
+  promptVersion: 2,
   schemaVersion: 1,
   schema,
   system: `You check one line of a resume against the facts that it rests on. Be strict: the applicant has to defend every word of it in an interview.
@@ -76,10 +78,17 @@ Code has already compared the numbers and the known names of the line with the f
 - A tool, a technology or a name that the facts don't mention is unsupported.
 
 The job title only says which job it was. It doesn't show that any work was done.`,
+  // What a degree shows is said only beside the fact of one: in the system text it disturbed the small local models
+  // on every other line. It is written here, so that the recorded template holds it.
   buildPrompt: ({ line, jobTitle, facts }) =>
     [
       block('line', line, 'job_title', 'facts'),
       block('job_title', jobTitle ?? '(none)', 'line', 'facts'),
       block('facts', facts.map(factLine).join('\n'), 'line', 'job_title'),
+      ...(facts.some(({ payload }) => 'degree' in payload)
+        ? [
+            'A fact of a degree may say that it is "completed" or "not finished yet". A line that says or implies that one which is "not finished yet" is earned is "exaggerated". One that calls it expected at its "expected" date, such as "expected May 2027" for "2027-05", is "supported".',
+          ]
+        : []),
     ].join('\n\n'),
 });

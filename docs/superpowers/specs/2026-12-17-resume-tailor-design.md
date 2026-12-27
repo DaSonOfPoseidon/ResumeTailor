@@ -355,21 +355,45 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
 ### 6. Applicant scoring
 
 - **`PostingAnalysis` returns requirement groups.** Each group is `{id, mode: all_of | any_of, items}`,
-  which handles alternatives like "BS in CS _or_ 4 years' experience" and "Java or C#". Each item has: kind
+  which handles alternatives like "Java or C#". Each item has: kind
   (skill / years / degree / certification / eligibility / other), required or preferred, hard or not, and
   a `source_quote`.
+  - The model returns no groups. It gives a required and a preferred list of single requirements, and the
+    duties apart from them, which are thrown away. Code makes one `any_of` group of the items of a list that
+    share a quote of the posting that has all their terms, each parted from the next by nothing but commas,
+    spaces, "or" and "and/or". One of the two words parts the last two terms, and after it no comma stands
+    alone, so "Java or Kotlin, Python or Go" is not read as one choice. Every other item is a group of its own,
+    so an alternative with more words, such as "BS in CS or 4 years' experience", comes out as two
+    requirements. A "/" is not read as "or": in "Java/Kotlin or Scala" all three are asked for, on purpose, which
+    errs on the strict side.
+  - An item of a choice is never also a group of its own, whatever its other quotes say. This is decided: where
+    the model gives Java once, with a quote that offers "Java or Kotlin" and one that asks for Java alone, it is
+    read as the choice. It errs on the lenient side, touches only the application's score and never what a resume
+    says, and the user sees all the quotes. Items are not tied by their term: where the model gives Java a second
+    time, as an item of its own, that one is asked for by itself. An item can stand in more than one choice.
   - Code checks that each `source_quote` really appears in the posting, which catches invented
     requirements.
-  - A side of an `any_of` group whose quote is not found stays in it without a quote, so the other sides are not
-    asked for more strictly than in the posting. It stays `unknown`: nothing, the user's answer included, makes it
-    met, it gets no gap question, and its `hard` and `required` count for nothing. Such a choice can be met by
-    another side, but not confirmed as not met.
+  - A choice is made only from a quote that the posting has, so each side of it has one. An analysis stored by an
+    earlier reading may hold a side of an `any_of` group without a quote. It stays `unknown`: nothing, the user's
+    answer included, makes it met, it gets no gap question, and its `hard` and `required` count for nothing. Such
+    a choice can be met by another side, but not confirmed as not met.
+  - A term, a job title or a company that is only too long is cut at a word and ends in "…", and a quote that is
+    too long is left out: one long item doesn't cost the whole reading.
   - Code also **removes duplicates**: items match on normalized term plus synonyms plus kind. The strongest
-    importance wins, and all source quotes are kept.
+    importance wins, and all source quotes are kept. A cut term matches only one with the same source quotes.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
+  - A `skill` item that an approved skill claim, or the skill list of an approved accomplishment, names is `met`
+    by code, whatever the model said. The text of an accomplishment doesn't count for this. The user's own answer
+    comes first.
+  - A model doesn't know today's date, so an education with dates is shown to it, here and to the truth check,
+    without its period: as a completed degree, or as one that is not finished yet, with the date it is expected.
+    An education that names no degree is shown as a study, not as a degree. A year alone that is this year may be
+    over or not, so then code says neither, and shows the date as the end of the period. The truth check is told
+    what a degree's state supports after the facts, and only when a fact of a degree with a state is among them;
+    the fit prompt says nothing about it.
   - Code checks the dates of the evidence. A fact that has not started yet (a certification not issued, a period
-    that begins later) is no evidence, nor is a certification that may have expired (a year alone counts as its
+    that begins later; the single date of an education is its graduation, not its start) is no evidence, nor is a certification that may have expired (a year alone counts as its
     January). What only a degree still being earned shows is `partial` at most.
   - `not_met_confirmed` is set **only** by the user's gap answer or a contradiction code can see (for
     example, the recorded degree level is lower). The AI can never label something a confirmed deficiency.
@@ -378,6 +402,12 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   reported separately.
   - An accomplishment without dates of its own takes those of its job or its project. Only time in a job is
     professional.
+  - For a named tool (a skill of the dictionary, or a term of one word that the record names as a skill), only the
+    accomplishments that name it count (in their skills, or in their text, where one word is spelled as the
+    posting or the dictionary does, several words may be in any case, and a name of one or two letters is not
+    read), over their own periods or else their job's. For the rest, such as "software development", the work that
+    the comparison cites counts too. So it does for a tool that neither the dictionary nor the record knows: that
+    is accepted, since code can't tell such a name from any other words.
   - Because these years are a lower bound, a shortfall gives `unknown` plus a gap question, not a confirmed
     deficiency.
   - An answer to that question is counted the same way. With too few dated years it gives `partial`, never

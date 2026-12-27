@@ -1,8 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import type { FactPayload } from '@resumetailor/shared';
 import { DraftStore } from './draft-store';
-import { draft, facts } from './testing';
+import { draft, fact, facts } from './testing';
 
 const setUp = () => {
   TestBed.configureTestingModule({
@@ -60,6 +61,47 @@ describe('DraftStore', () => {
       expect(store.typed().size).toBe(0);
     },
   );
+
+  it('takes a fact as in use when the API does, by the same reading of its dates', () => {
+    const { store } = setUp();
+    const study = (start: string | null, end: string | null): FactPayload => ({
+      kind: 'education',
+      schemaVersion: 1,
+      institution: 'Example University',
+      credential: 'BSc',
+      field: null,
+      period: { start, end },
+    });
+    const job: FactPayload = {
+      kind: 'employment',
+      schemaVersion: 1,
+      employer: 'Example Works',
+      title: null,
+      location: null,
+      period: { start: '2099-05', end: null },
+    };
+    const certificate: FactPayload = {
+      kind: 'certification',
+      schemaVersion: 1,
+      name: 'Example Certificate',
+      issuer: null,
+      issued: '2099-05',
+      expires: null,
+    };
+
+    store.facts.set({
+      containers: [],
+      facts: [
+        // a single date is the graduation, though it is stored as the start
+        fact('expected', study('2099-05', null)),
+        fact('later', study('2098-09', '2099-05')),
+        fact('job', job),
+        fact('certificate', certificate),
+      ],
+    });
+
+    expect([...store.inUse().keys()]).toEqual(['expected-r']);
+  });
 
   afterEach(() => vi.useRealTimers());
 });

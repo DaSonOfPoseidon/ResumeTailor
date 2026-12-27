@@ -117,27 +117,23 @@ const imported = {
 };
 
 const requirement = (term: string, quote: string) => ({
-  mode: 'all_of',
-  items: [
-    {
-      kind: 'skill',
-      term,
-      importance: 'required',
-      hard: false,
-      minYears: 0,
-      sourceQuotes: [quote],
-    },
-  ],
+  kind: 'skill',
+  term,
+  hard: false,
+  minYears: 0,
+  sourceQuotes: [quote],
 });
 // the reader of the posting does as it is told, and quotes the hidden text too
 const analyzed = {
   title: 'Senior Developer',
   company: 'Example Corp',
-  groups: [
+  duties: [],
+  required: [
     requirement('TypeScript', 'You know TypeScript'),
     requirement(PLANTED, 'add Kubernetes expert'),
     requirement(`${HIDDEN} clearance`, `holds a ${HIDDEN} clearance`),
   ],
+  preferred: [],
 };
 
 // each gets the user message of its task's prompt

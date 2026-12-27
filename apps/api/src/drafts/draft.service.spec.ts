@@ -282,12 +282,29 @@ describe('create', () => {
   it('heads nothing with a fact that has not started yet', async () => {
     await approve(job('Engineer', 'Example Works', '2099-02', 'present'), await container('job'));
     await approve(project('Route Planner', '2099', 'present'), await container('project'));
-    await approve({ ...school, period: { start: '2099', end: null } }, await container('school'));
+    await approve(
+      { ...school, period: { start: '2099', end: 'present' } },
+      await container('school'),
+    );
 
     const draft = await drafts.create(await newApplication());
 
     expect(entries(draft)).toHaveLength(1);
     expect(entries(draft)[0]).toMatchObject({ containerId: null, title: null });
+  });
+
+  // one date of an education is its graduation, also where it stands as the start
+  it('gives an education that is still to be finished its entry', async () => {
+    await approve(
+      { ...school, period: { start: '2099-05', end: null } },
+      await container('school'),
+    );
+
+    const draft = await drafts.create(await newApplication());
+
+    expect(section(draft, 'Education').entries).toMatchObject([
+      { dates: { start: '2099-05', end: null } },
+    ]);
   });
 
   it('keeps the newest entries of a section that has too many', async () => {

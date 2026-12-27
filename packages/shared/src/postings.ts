@@ -5,6 +5,10 @@ import { line, list } from './text.js';
 export const MAX_POSTING_CHARS = 200_000;
 // how many places of a posting a requirement keeps
 export const MAX_SOURCE_QUOTES = 40;
+export const MAX_QUOTE_CHARS = 1000;
+export const MAX_TERM_CHARS = 200;
+// of the job's title and the company
+export const MAX_TITLE_CHARS = 200;
 
 export const RequirementKind = z.enum([
   'skill',
@@ -23,7 +27,7 @@ export type GroupMode = z.infer<typeof GroupMode>;
 export const RequirementFields = z.object({
   kind: RequirementKind,
   // what is asked for, such as "TypeScript" or "Bachelor's degree in Computer Science"
-  term: line(200),
+  term: line(MAX_TERM_CHARS),
   importance: Importance,
   // without it, an application is not considered at all
   hard: z.boolean(),
@@ -32,7 +36,7 @@ export const Requirement = RequirementFields.extend({
   id: z.uuid(),
   minYears: z.number().positive().nullable(),
   // the places in the posting that say so, word for word; none for a side of a choice that has no such place
-  sourceQuotes: list(line(1000), MAX_SOURCE_QUOTES),
+  sourceQuotes: list(line(MAX_QUOTE_CHARS), MAX_SOURCE_QUOTES),
 });
 export type Requirement = z.infer<typeof Requirement>;
 
@@ -44,8 +48,8 @@ export const RequirementGroup = z.object({
 export type RequirementGroup = z.infer<typeof RequirementGroup>;
 
 export const PostingAnalysis = z.object({
-  title: line(200).nullable(),
-  company: line(200).nullable(),
+  title: line(MAX_TITLE_CHARS).nullable(),
+  company: line(MAX_TITLE_CHARS).nullable(),
   groups: z.array(RequirementGroup),
   // what the model returned with a quote that is not in the posting
   dropped: z.array(z.object({ term: z.string(), quotes: z.array(z.string()) })),

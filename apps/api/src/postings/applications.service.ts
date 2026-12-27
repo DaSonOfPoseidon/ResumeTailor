@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   BadRequestException,
@@ -39,44 +38,19 @@ import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
 import { LlmService } from '../llm/llm.module.js';
 import { hasAnswer } from '../llm/run-task.js';
-import { orNull } from '../llm/tasks/fields.js';
-import { type AssessedFit, fitAssessmentTask, type FitInput } from '../llm/tasks/fit-assessment.js';
-import { type AnalyzedPosting, postingAnalysisTask } from '../llm/tasks/posting-analysis.js';
+import { type AssessedFit, fitAssessmentTask } from '../llm/tasks/fit-assessment.js';
+import { postingAnalysisTask } from '../llm/tasks/posting-analysis.js';
+import { assessedItems, fitInput } from '../scoring/comparison.js';
 import { compareScores, scoreApplication } from '../scoring/score.js';
 import { type Answer, canShow, settleItems } from '../scoring/settle.js';
 import { normalizePosting } from './normalize.js';
-import { checkQuotes, dedupeRequirements } from './requirements.js';
+import { readAnalysis } from './requirements.js';
 
 const WORKFLOW = 'analyze';
 const OPEN = ['queued', 'running', 'awaiting_user'] as const;
 // about 12,000 tokens; the longest postings have a third of it
 const MAX_TEXT_CHARS = 50_000;
 const Items = z.array(ItemAssessment);
-
-// Years are counted from dated work, so they belong to experience and to no degree or permit
-function yearsOf({ kind, minYears }: Pick<Requirement, 'kind'> & { minYears: number }) {
-  return minYears > 0 && ['years', 'skill', 'other'].includes(kind)
-    ? { kind: 'years' as const, minYears }
-    : // without a number there is nothing to count, so it is judged like a skill
-      { kind: kind === 'years' ? ('skill' as const) : kind, minYears: null };
-}
-
-const withIds = ({ title, company, groups }: AnalyzedPosting): PostingAnalysis => ({
-  title: orNull(title),
-  company: orNull(company),
-  groups: groups
-    .filter(({ items }) => items.length > 0)
-    .map((group) => ({
-      ...group,
-      id: randomUUID(),
-      items: group.items.map((item) => ({
-        ...item,
-        ...yearsOf(item),
-        id: randomUUID(),
-      })),
-    })),
-  dropped: [],
-});
 
 const answersOf = (
   questions: readonly Pick<typeof gapQuestion.$inferSelect, 'itemId' | 'answer' | 'factId'>[],
@@ -396,8 +370,7 @@ export class ApplicationsService implements OnModuleInit {
         bypassCache: row!.analysis !== null && !(await hasAnswer(this.db, ctx.stepId)),
       },
     );
-    const checked = checkQuotes(withIds(output), row!.text);
-    return dedupeRequirements(checked, await this.db.select().from(skill));
+    return readAnalysis(output, row!.text, await this.db.select().from(skill));
   }
 
   private async compareFacts(ctx: StepContext): Promise<ItemAssessment[]> {
@@ -407,43 +380,14 @@ export class ApplicationsService implements OnModuleInit {
     if (items.length === 0 || facts.length === 0) {
       return [];
     }
-    // short names, because a model copies them better than ids
-    const containers = [...new Set(facts.map(({ containerId }) => containerId))];
-    const input: FitInput = {
-      requirements: items.map(({ kind, term, sourceQuotes }, i) => ({
-        ref: `R${i + 1}`,
-        kind,
-        term,
-        sourceQuotes,
-      })),
-      facts: facts.map(({ containerId, payload }, i) => ({
-        ref: `F${i + 1}`,
-        group: containerId === null ? null : `G${containers.indexOf(containerId) + 1}`,
-        payload,
-      })),
-    };
+    const input = fitInput(items, facts, new Date());
     const { output } = await this.llm.run(fitAssessmentTask, input, {
       ...(await this.options(ctx)),
       // as for the posting: the cache may hold the answer that could not be used
       bypassCache:
         (await this.lastUnusable(ctx.subjectId!, items)) && !(await hasAnswer(this.db, ctx.stepId)),
     });
-    const at = <T>(list: readonly T[], letter: string, ref: string) =>
-      ref.startsWith(letter) ? list[Number(ref.slice(1)) - 1] : undefined;
-    const assessed = new Map<string, ItemAssessment>();
-    for (const { requirement, status, evidence, reason } of (output as AssessedFit).items) {
-      const item = at(items, 'R', requirement);
-      if (item && !assessed.has(item.id)) {
-        assessed.set(item.id, {
-          itemId: item.id,
-          status,
-          evidence: evidence.flatMap((ref) => at(facts, 'F', ref)?.revisionId ?? []),
-          reason,
-          by: 'model',
-        });
-      }
-    }
-    return [...assessed.values()];
+    return assessedItems(output as AssessedFit, items, facts);
   }
 
   // Whether the model left a requirement of the last comparison out, or claimed one with no fact that exists

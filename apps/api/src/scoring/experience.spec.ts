@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Period } from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
-import { monthsBackedBy, monthsOfExperience } from './experience.js';
+import { monthsBackedBy, monthsOfExperience, namingWork } from './experience.js';
 
 const now = new Date('2026-12-22T00:00:00Z');
 const job = (containerId: string, start: string | null, end: string | null): ApprovedFact => ({
@@ -137,5 +137,30 @@ describe('monthsOfExperience', () => {
   it('counts whole jobs when they are the evidence', () => {
     const facts = [job('a', '2020-01', '2020-12'), job('b', '2021-01', '2021-12')];
     expect(monthsBackedBy(facts, new Set([facts[0]!.revisionId]), now).professional).toBe(12);
+  });
+});
+
+describe('namingWork and a name of several words', () => {
+  const said = (text: string): ApprovedFact => {
+    const fact = work(null, 'Planning');
+    return { ...fact, payload: { ...fact.payload, text, skills: [] } as ApprovedFact['payload'] };
+  };
+  const skills = [{ canonical: 'Machine learning', synonyms: ['ML'] }];
+
+  it.each([
+    ['Machine Learning', 'Built machine learning models'],
+    ['machine learning', 'Machine Learning for the delivery routes'],
+    ['ML', 'Built machine learning models'],
+    ['Amazon Web Services', 'Moved it to amazon web services'],
+  ])('finds "%s" in any case in "%s"', (term, text) => {
+    expect(namingWork([said(text)], term, skills).size).toBe(1);
+  });
+
+  // one word may be an ordinary one, so it counts only as it is spelled
+  it.each([
+    ['Python', 'Fed the python'],
+    ['Machine learning', 'Bought a learning machine'],
+  ])('does not find "%s" in "%s"', (term, text) => {
+    expect(namingWork([said(text)], term, skills).size).toBe(0);
   });
 });

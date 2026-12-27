@@ -92,6 +92,13 @@
       "when": 1798124319504,
       "tag": "0012_wide_logan",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798131527403,
+      "tag": "0013_seed_more_skills",
+      "breakpoints": true
     }
   ]
 }

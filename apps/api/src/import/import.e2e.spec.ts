@@ -17,7 +17,7 @@ import { docx, pdf, RESUME_LINES } from '../../test/support/documents.js';
 import { seedModel, textReply } from '../../test/support/llm.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { createDb } from '../db/client.js';
-import { fact } from '../db/schema/facts.js';
+import { fact, profile } from '../db/schema/facts.js';
 import { storedFile } from '../db/schema/files.js';
 import { aiCall } from '../db/schema/llm.js';
 import { modelConfig, modelConfigRevision, taskModel } from '../db/schema/models.js';
@@ -232,6 +232,25 @@ describe('POST /api/uploads', () => {
 });
 
 describe('POST /api/import', () => {
+  it('gives a confirmed link the scheme that it was written without', async () => {
+    await seedModel(pg.db, TASK);
+    const fileId = await uploaded();
+    const urls = ['linkedin.com/in/robin-sample', 'https://example.org/robin', 'robin@example.org'];
+    const res = await send('import')
+      .send({ fileId, contact: { ...confirmed, urls } })
+      .expect(201);
+    await settled((res.body as { runId: string }).runId);
+
+    const linked = [
+      'https://linkedin.com/in/robin-sample',
+      'https://example.org/robin',
+      'robin@example.org',
+    ];
+    expect((await pg.db.select().from(profile))[0]!.contact.urls).toEqual(linked);
+    const [file] = await pg.db.select().from(storedFile).where(eq(storedFile.id, fileId));
+    expect(file!.extraction!.contact).toMatchObject({ urls: linked });
+  });
+
   it('creates only pending facts, grouped by where they belong', async () => {
     await seedModel(pg.db, TASK);
     const runId = await start(await uploaded());
@@ -458,7 +477,15 @@ describe('POST /api/import', () => {
           ],
         },
       ],
-      education: [{ institution: 'Example College', credential: '', field: '', period: none }],
+      education: [
+        {
+          institution: 'Example College',
+          credential: '',
+          field: '',
+          // one date, which a model takes for the start: it is the graduation
+          period: { start: '2026-12', end: '' },
+        },
+      ],
     };
     local.doGenerate = async () => textReply(JSON.stringify(partial));
     const runId = await start(await uploaded());
@@ -474,7 +501,10 @@ describe('POST /api/import', () => {
         expect.objectContaining({ employer: null, title: 'Freelance designer' }),
       ],
       ['Untitled project', expect.objectContaining({ text: 'Drew 3 logos' })],
-      ['Example College', expect.objectContaining({ credential: null })],
+      [
+        'Example College',
+        expect.objectContaining({ credential: null, period: { start: null, end: '2026-12' } }),
+      ],
     ]);
   });
 

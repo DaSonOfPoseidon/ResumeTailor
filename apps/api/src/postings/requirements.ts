@@ -1,14 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import {
   MAX_SOURCE_QUOTES,
   type PostingAnalysis,
   type Requirement,
   type RequirementGroup,
 } from '@resumetailor/shared';
-import { contains } from '../common/words.js';
+import { contains, findWhole } from '../common/words.js';
+import { orNull } from '../llm/tasks/fields.js';
+import type { AnalyzedPosting } from '../llm/tasks/posting-analysis.js';
 import { type SkillEntry, termIndex } from '../scoring/terms.js';
 
 // Quotes are compared without case, spacing and the kind of quotation marks and dashes
-const comparable = (text: string) =>
+export const comparable = (text: string) =>
   text
     .toLowerCase()
     .replace(/[‘’‚′`]/g, "'")
@@ -18,6 +21,108 @@ const comparable = (text: string) =>
     .trim();
 
 const withItems = (group: RequirementGroup, items: Requirement[]) => ({ ...group, items });
+
+// Years are counted from dated work, so they belong to experience and to no degree or permit
+function yearsOf({ kind, minYears }: Pick<Requirement, 'kind'> & { minYears: number }) {
+  return minYears > 0 && ['years', 'skill', 'other'].includes(kind)
+    ? { kind: 'years' as const, minYears }
+    : // without a number there is nothing to count, so it is judged like a skill
+      { kind: kind === 'years' ? ('skill' as const) : kind, minYears: null };
+}
+
+// Where the terms stand in a quote, in its order, each with what parts it from the next one. A term has a
+// place of its own, the longest first, so "Developer" doesn't take its place inside "Developer Tools". One
+// without such a place is left out.
+function placeTerms(quote: string, terms: readonly string[]) {
+  const places: { term: string; from: number; to: number }[] = [];
+  for (const term of [...terms].sort((a, b) => b.length - a.length)) {
+    const free = (from: number) =>
+      places.every((place) => from + term.length <= place.from || from >= place.to);
+    const from = [...findWhole(quote, term)].find(free);
+    if (from !== undefined) {
+      places.push({ term, from, to: from + term.length });
+    }
+  }
+  places.sort((a, b) => a.from - b.from);
+  return places.map(({ term, to }, i) => {
+    const after = places[i + 1];
+    const gap = after ? quote.slice(to, after.from) : '';
+    const words = gap.split(/[\s,]+/).filter((word) => word !== '');
+    // two terms side by side are one phrase, such as "AWS Lambda": a comma or a word parts two things
+    return { term, words, parted: words.length > 0 || gap.includes(',') };
+  });
+}
+
+const OR = new Set(['or', 'and/or']);
+
+// Whether a quote offers the terms as one choice: it has them all, and from the first to the last each is parted
+// from the next by commas, spaces, "or" and "and/or". One of the two words parts the last two, and after it no
+// comma stands alone: "Java or Kotlin, Python or Go" are two choices. Nothing cleverer: then, as with an "and",
+// a "/" or any other word, each term is asked for by itself. So in "Java/Kotlin or Scala" all three are, which
+// errs on the strict side.
+function offersChoice(quote: string, terms: readonly string[]): boolean {
+  const places = placeTerms(quote, terms);
+  const between = places.slice(0, -1);
+  const worded = between.map(({ words }) => words.length > 0);
+  return (
+    places.length === terms.length &&
+    between.every(({ parted, words }) => parted && words.every((word) => OR.has(word))) &&
+    worded.at(-1) === true &&
+    worded.every((word, i) => word || !worded[i - 1])
+  );
+}
+
+type Found = AnalyzedPosting['required'][number];
+
+// The groups of one list: what a quote of the posting offers as a choice is one of them, and every other item
+// is a group of its own. An item of a choice is never also a group of its own, whatever its other quotes say,
+// as decided: where the model gives Java once, with a quote that offers "Java or Kotlin" and one that asks for
+// Java alone, it is read as the choice. This errs on the lenient side. It touches only the application's score,
+// never what a resume says, and the user sees all the quotes. Items are not tied by their term, so where the
+// model gives Java a second time, as an item of its own, that one is asked for by itself.
+function groupsOf(found: readonly Found[], importance: Requirement['importance'], posting: string) {
+  const inPosting = (quote: string) => contains(posting, comparable(quote));
+  const quoting = new Map<string, Found[]>();
+  for (const item of found) {
+    // an invented quote must not tie what the posting asks for separately
+    for (const quote of new Set(item.sourceQuotes.filter(inPosting).map(comparable))) {
+      quoting.set(quote, [...(quoting.get(quote) ?? []), item]);
+    }
+  }
+  const choices = [...quoting]
+    .filter(([quote, sides]) => {
+      const terms = [...new Set(sides.map(({ term }) => comparable(term)))];
+      return terms.length > 1 && offersChoice(quote, terms);
+    })
+    .map(([, sides]) => sides);
+  const group = (mode: RequirementGroup['mode'], items: readonly Found[]): RequirementGroup => ({
+    id: randomUUID(),
+    mode,
+    items: items.map((item) => ({ ...item, importance, ...yearsOf(item), id: randomUUID() })),
+  });
+  return found.flatMap((item): RequirementGroup[] => {
+    if (!choices.some((sides) => sides.includes(item))) {
+      return [group('all_of', [item])];
+    }
+    // a choice stands where its first item does
+    return choices.filter((sides) => sides[0] === item).map((sides) => group('any_of', sides));
+  });
+}
+
+// The duties are asked for only to keep them out of the two lists
+function withIds(output: AnalyzedPosting, postingText: string): PostingAnalysis {
+  const { title, company, required, preferred } = output;
+  const posting = comparable(postingText);
+  return {
+    title: orNull(title),
+    company: orNull(company),
+    groups: [
+      ...groupsOf(required, 'required', posting),
+      ...groupsOf(preferred, 'preferred', posting),
+    ],
+    dropped: [],
+  };
+}
 
 // Drops the quotes that the posting doesn't have, and the requirements that are left without one. A choice
 // is different: without one of its sides, the others would be asked for more strictly than the posting does.
@@ -58,8 +163,16 @@ export function dedupeRequirements(
   skills: readonly SkillEntry[],
 ): PostingAnalysis {
   const canonical = termIndex(skills);
-  const keyOf = ({ kind, term, minYears }: Requirement) =>
-    `${kind}\n${canonical(term)}\n${minYears ?? ''}`;
+  // A term that was cut may stand for another requirement with the same beginning, so it is merged only with
+  // one of the same quotes
+  const keyOf = ({ id, kind, term, minYears, sourceQuotes }: Requirement) => {
+    const key = `${kind}\n${canonical(term)}\n${minYears ?? ''}`;
+    if (!term.endsWith('…')) {
+      return key;
+    }
+    const quotes = [...new Set(sourceQuotes.map(comparable))].sort();
+    return quotes.length > 0 ? [key, ...quotes].join('\n') : id;
+  };
 
   let groups = analysis.groups.map((group) => {
     const own = new Map<string, Requirement>();
@@ -113,3 +226,11 @@ export function dedupeRequirements(
   });
   return { ...analysis, groups };
 }
+
+// Turns what the model returned into the analysis that is kept
+export const readAnalysis = (
+  output: AnalyzedPosting,
+  postingText: string,
+  skills: readonly SkillEntry[],
+): PostingAnalysis =>
+  dedupeRequirements(checkQuotes(withIds(output, postingText), postingText), skills);

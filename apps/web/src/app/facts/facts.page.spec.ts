@@ -209,6 +209,34 @@ describe('FactsPage', () => {
     ]);
   });
 
+  it('says which job has no employer, in use and waiting', async () => {
+    const job = (id: string, employer: string | null, status: 'pending' | 'approved') => {
+      const payload: FactPayload = {
+        kind: 'employment',
+        schemaVersion: 1,
+        employer,
+        title: 'Designer',
+        location: null,
+        period: { start: null, end: null },
+      };
+      const version = { ...revision(`r-${id}`, '', status), payload };
+      return {
+        ...factOf(id, version, status === 'approved' ? version : null),
+        kind: 'employment' as const,
+      };
+    };
+    const { root } = await render([
+      job('a', null, 'pending'),
+      job('b', null, 'approved'),
+      job('c', 'Example Works', 'approved'),
+    ]);
+    const notes = Array.from(
+      root.querySelectorAll('[data-test="fact"]'),
+      (row) => row.querySelector('[data-test="no-employer"]')?.textContent!.trim() ?? null,
+    );
+    expect(notes).toEqual(['This job has no employer.', 'This job has no employer.', null]);
+  });
+
   it('marks a line that is only quoted', async () => {
     const made = revision('r1', 'Head of a new team', 'pending');
     const { root } = await render([

@@ -91,8 +91,8 @@ cloud models are switched off. `web` doesn't wait for it, so skip this part if y
    more than 7,000 tokens, which is cut off and fails as invalid output: raise **Max output tokens** and the context by
    the same amount.
 
-4. **Choose the models for the tasks** in Settings: `qwen3.5:9b` for `import_resume`, `posting_analysis`,
-   `fit_assessment` and `tailor_entry`, and `gemma4:e4b` for `truth_check`.
+4. **Choose the models for the tasks** in Settings: `qwen3.5:9b` for `import_resume`, `fit_assessment` and
+   `tailor_entry`, and `gemma4:e4b` for `posting_analysis` and `truth_check`.
 
 **It needs** up to 8 GB of memory while a model is loaded (the container's limit; one model at a time, and Ollama frees
 it after 5 idle minutes) and about 18 GB of disk: 5 GB for the image and 13 GB for the two models. The 8 GB was tried

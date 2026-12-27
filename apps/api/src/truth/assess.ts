@@ -21,6 +21,8 @@ import { modelConfig, modelConfigRevision, taskModel } from '../db/schema/models
 import { entriesIn, holding } from '../drafts/entries.js';
 import type { ApprovedFact, FactService } from '../facts/facts.service.js';
 import type { TruthCheckInput } from '../llm/tasks/truth-check.js';
+import { shownToModel } from '../scoring/comparison.js';
+import { monthNow } from '../scoring/experience.js';
 import type { SkillEntry } from '../scoring/terms.js';
 import { checkEntry, checkPlacement, checkUnit } from './code-checks.js';
 
@@ -86,10 +88,14 @@ function checkerInput(
   }
   // the entry of a job has the id of the fact that heads it
   const job = facts.find(({ factId }) => factId === entry.id)?.payload;
+  const today = monthNow(now);
   return {
     line: unit.text,
     jobTitle: job?.kind === 'employment' ? job.title : null,
-    facts: cited.map((payload, at) => ({ ref: `F${at + 1}`, payload: payload! })),
+    facts: cited.map((payload, at) => ({
+      ref: `F${at + 1}`,
+      payload: shownToModel(payload!, today),
+    })),
   };
 }
 

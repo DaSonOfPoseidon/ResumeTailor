@@ -295,7 +295,7 @@ describe('the verify step', () => {
     });
     const [row] = await validations(checked);
     expect(row).toMatchObject({
-      validatorVersions: { codeChecks: 1, prompt: 1 },
+      validatorVersions: { codeChecks: 2, prompt: 2 },
       approvedAt: null,
     });
 
@@ -766,7 +766,7 @@ describe('approval', () => {
     const approved = await truth.approve(checked.id, ids[0]!, 1);
 
     // the results that the approval stores are of the checks as they are now
-    expect((await validations(checked))[0]!.validatorVersions.codeChecks).toBe(1);
+    expect((await validations(checked))[0]!.validatorVersions.codeChecks).toBe(2);
     expect(approved.truth[ids[0]!]!.approvedAt).toEqual(expect.any(String));
     expect(approved.revision).toBe(checked.revision);
     const again = await truth.approve(checked.id, ids[0]!, 1);

@@ -12,6 +12,7 @@ import {
   type ConfirmedContact,
   type FactPayload,
   type FactSource,
+  graduationOf,
   type OpenImportsResponse,
   Period,
   type UploadResponse,
@@ -31,7 +32,7 @@ import { PermanentTaskError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
 import { orNull } from '../llm/tasks/fields.js';
 import { type ImportedResume, importResumeTask } from '../llm/tasks/import-resume.js';
-import { detectContact } from './contact-block.js';
+import { detectContact, withScheme } from './contact-block.js';
 import { resultOf } from './stated-result.js';
 import { extractText, MIME, UnreadableFileError } from './upload.js';
 
@@ -44,6 +45,13 @@ const periodOf = ({ start, end }: { start: string; end: string }) => ({
   start: orNull(start),
   end: orNull(end),
 });
+
+// a single date of an education is its graduation, which is where a period ends
+const schoolPeriod = (period: { start: string; end: string }): Period => {
+  const stated = periodOf(period);
+  const graduation = graduationOf(stated);
+  return graduation === null ? stated : { start: null, end: graduation };
+};
 
 // a project's dates that can't be read are not stated, and the user adds them
 const projectPeriod = (period: { start: string; end: string }): Period =>
@@ -135,7 +143,8 @@ export class ImportService implements OnModuleInit {
 
   // Saves the confirmed contact details, in the profile and with the file, and starts the import in the same
   // transaction. The run takes them from the file: they are what is removed from the text it sends.
-  async start(fileId: string, contact: ConfirmedContact): Promise<string> {
+  async start(fileId: string, confirmed: ConfirmedContact): Promise<string> {
+    const contact = { ...confirmed, urls: confirmed.urls.map(withScheme) };
     return this.db.transaction(async (tx) => {
       const [file] = await tx
         .select({ extraction: storedFile.extraction, sha256: storedFile.sha256 })
@@ -274,7 +283,7 @@ export class ImportService implements OnModuleInit {
         institution: orNull(education.institution),
         credential: orNull(education.credential),
         field: orNull(education.field),
-        period: periodOf(education.period),
+        period: schoolPeriod(education.period),
       });
     }
     for (const certification of resume.certifications) {

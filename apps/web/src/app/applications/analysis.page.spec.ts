@@ -395,6 +395,14 @@ describe('AnalysisPage', () => {
     expect(text('[data-test="dropped"]')).toContain('Go expert');
   });
 
+  // a quote that was too long is not kept, though the posting has it
+  it('does not say that the posting lacks a quote that it shows none of', async () => {
+    const app = application();
+    app.analysis!.dropped = [{ term: 'Go', quotes: [] }];
+    const { text } = await open(app);
+    expect(text('[data-test="dropped"]')).toContain('or no quote of it was kept');
+  });
+
   it('says that a fact which answered a question waits for approval', async () => {
     const answered = { ...question('q1', 'i1'), answer: { answer: 'met' as const, factId: 'f9' } };
     const { text } = await open(

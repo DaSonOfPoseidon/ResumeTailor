@@ -27,6 +27,24 @@ const accomplishment: Extract<FactPayload, { kind: 'accomplishment' }> = {
 };
 
 describe('factText', () => {
+  it.each([
+    [{ start: '2026-12', end: null }, 'Graduation Dec 2026'],
+    [{ start: null, end: '2027' }, 'Graduation 2027'],
+    [{ start: '2022-08', end: '2026-12' }, 'Aug 2022 to Dec 2026'],
+    [{ start: null, end: 'present' }, 'start not stated to present'],
+    [{ start: null, end: null }, 'dates not stated'],
+  ])('reads the single date of an education as its graduation: %o', (period, text) => {
+    const school: FactPayload = {
+      kind: 'education',
+      schemaVersion: 1,
+      institution: 'Example College',
+      credential: 'BSc',
+      field: null,
+      period,
+    };
+    expect(factText(school).details).toEqual([text]);
+  });
+
   it('shows the original line, its parts and its results in words', () => {
     expect(factText(accomplishment)).toEqual({
       main: accomplishment.text,

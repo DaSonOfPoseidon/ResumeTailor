@@ -1,7 +1,15 @@
-import type { FactKind, ItemAssessment, PostingAnalysis, Requirement } from '@resumetailor/shared';
+import {
+  type FactKind,
+  graduationOf,
+  type ItemAssessment,
+  type PostingAnalysis,
+  type Requirement,
+  startOf,
+} from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
-import { backingSkill, monthNow, monthOf, monthsBackedBy } from './experience.js';
-import type { SkillEntry } from './terms.js';
+import { comparable } from '../postings/requirements.js';
+import { backingSkill, monthNow, monthOf, monthsBackedBy, namingWork } from './experience.js';
+import { type SkillEntry, termIndex } from './terms.js';
 
 // What the user answered about a requirement
 export type Answer = {
@@ -23,12 +31,7 @@ export const canShow = (requirement: Requirement['kind'], fact: FactKind) =>
 // A fact shows nothing before it starts, and a certification nothing once it may have expired: of a year
 // alone, only January is sure.
 export function isValid(payload: ApprovedFact['payload'], today: number): boolean {
-  const start =
-    payload.kind === 'certification'
-      ? payload.issued
-      : 'period' in payload
-        ? payload.period?.start
-        : null;
+  const start = startOf(payload);
   if (start && monthOf(start, 1) > today) {
     return false;
   }
@@ -40,11 +43,11 @@ export function isValid(payload: ApprovedFact['payload'], today: number): boolea
 }
 
 // Still being earned. A year alone may be over, so only a later one says that.
-function isUnfinished(payload: ApprovedFact['payload'], today: number): boolean {
+export function isUnfinished(payload: ApprovedFact['payload'], today: number): boolean {
   if (payload.kind !== 'education') {
     return false;
   }
-  const { end } = payload.period;
+  const end = graduationOf(payload.period) ?? payload.period.end;
   return end === 'present' || (end !== null && monthOf(end, 1) > today);
 }
 
@@ -81,9 +84,54 @@ export function settleItems(
       ? { ...settled, status: 'partial', reason: 'The degree that shows this is not finished yet.' }
       : settled;
 
+  // The approved facts that name the skill itself: a claim of it, or work that lists it
+  const canonical = termIndex(skills);
+  const naming = (term: string): string[] => {
+    const work = backingSkill(valid, term, skills);
+    return valid
+      .filter(
+        ({ revisionId, payload }) =>
+          work.has(revisionId) ||
+          (payload.kind === 'skill_claim' && canonical(payload.skill) === canonical(term)),
+      )
+      .map(({ revisionId }) => revisionId);
+  };
+
+  const known = new Set(skills.map((entry) => canonical(entry.canonical)));
+  const claimed = new Set(
+    facts
+      .flatMap(({ payload }) =>
+        payload.kind === 'skill_claim'
+          ? [payload.skill]
+          : payload.kind === 'accomplishment'
+            ? payload.skills
+            : [],
+      )
+      .map(canonical),
+  );
+  // Years of a named tool are those of the work that names it: a skill of the dictionary, or a skill of one word
+  // that the record names. For the rest, such as "software development", claimed or not, and for a tool that
+  // nobody knows, any work that the model cites counts.
+  const namesTool = ({ term }: Requirement) =>
+    known.has(canonical(term)) || (!comparable(term).includes(' ') && claimed.has(canonical(term)));
+
   // Years are counted from dated work, and nobody's word replaces that
-  const countYears = (item: Requirement, minYears: number, cited: string[]): ItemAssessment => {
-    const backing = new Set([...cited, ...backingSkill(facts, item.term, skills)]);
+  const countYears = (
+    item: Requirement,
+    minYears: number,
+    cited: string[],
+    answered: string | undefined,
+  ): ItemAssessment => {
+    const named = namesTool(item);
+    const backing = new Set(
+      named
+        ? namingWork(facts, item.term, skills)
+        : [...cited, ...backingSkill(facts, item.term, skills)],
+    );
+    // what the user answered with is their word that it belongs here
+    if (answered !== undefined) {
+      backing.add(answered);
+    }
     const found = monthsBackedBy(facts, backing, now);
     const other =
       found.total > found.professional ? `, and ${yearsText(found.total)} with projects` : '';
@@ -91,7 +139,7 @@ export function settleItems(
       itemId: item.id,
       status: found.professional >= minYears * 12 ? 'met' : 'unknown',
       evidence: found.evidence,
-      reason: `Your dated facts show ${yearsText(found.professional)} in jobs${other}. The posting asks for ${yearsText(Math.round(minYears * 12))}.`,
+      reason: `Your dated facts ${named && answered === undefined ? 'that name it ' : ''}show ${yearsText(found.professional)} in jobs${other}. The posting asks for ${yearsText(Math.round(minYears * 12))}.`,
       by: 'code',
     };
   };
@@ -127,9 +175,7 @@ export function settleItems(
       return kind !== undefined && canShow(item.kind, kind);
     });
     const counted =
-      item.minYears === null
-        ? undefined
-        : countYears(item, item.minYears, shown === undefined ? evidence : [shown, ...evidence]);
+      item.minYears === null ? undefined : countYears(item, item.minYears, evidence, shown);
     if (answer && shown !== undefined) {
       if (counted?.status === 'met') {
         return counted;
@@ -145,6 +191,17 @@ export function settleItems(
     }
     if (counted) {
       return counted;
+    }
+    // a model overlooks or doubts a skill that stands in its own list, so what is named is met whatever it says
+    const named = item.kind === 'skill' ? naming(item.term) : [];
+    if (named.length > 0) {
+      return {
+        itemId: item.id,
+        status: 'met',
+        evidence: named,
+        reason: 'Your facts name this skill.',
+        by: 'code',
+      };
     }
     const holds = (said?.status === 'met' || said?.status === 'partial') && evidence.length > 0;
     return {

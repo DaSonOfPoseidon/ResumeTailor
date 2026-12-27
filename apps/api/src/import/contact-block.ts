@@ -10,6 +10,12 @@ const LINE_LENGTH = 300;
 const EMAIL = /(?<![\w.%+-])[\w.%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi;
 const URL =
   /(?<![\w@./-])(?:https?:\/\/[^\s|•·,;]+|(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|dev|me|co|edu|info)(?:\/[^\s|•·,;]*)?)(?![\w@])/gi;
+// A whole value that is a link without its scheme: a host with a dot, and one of the endings above or a path.
+// An email has its "@" where the host is.
+const BARE_LINK =
+  /^(?:[a-z0-9-]+\.)+(?:(?:com|org|net|io|dev|me|co|edu|info)(?:\/\S*)?|[a-z]{2,}\/\S*)$/i;
+// what a profile link may hold (ConfirmedContact)
+const LINK_LENGTH = 500;
 const SEPARATOR = /\s*[|•·●▪–—]\s*|\s{3,}|\t+/;
 // Technologies that read like a domain
 const NOT_LINKS = new Set(['asp.net', 'ado.net', 'vb.net', 'ml.net', 'socket.io']);
@@ -97,4 +103,10 @@ export function detectContact(text: string): ContactInfo {
         .filter((url) => !NOT_LINKS.has(url.toLowerCase())),
     ),
   };
+}
+
+// "linkedin.com/in/x" is a link too, and is kept as one that can be followed
+export function withScheme(link: string): string {
+  const full = `https://${link}`;
+  return full.length <= LINK_LENGTH && BARE_LINK.test(link) ? full : link;
 }

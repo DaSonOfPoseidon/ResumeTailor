@@ -196,6 +196,9 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
                       <p class="note beside" data-test="uncovered">{{ uncoveredNote(number) }}</p>
                     }
                   }
+                  @if (lacksEmployer(row)) {
+                    <p class="note beside" data-test="no-employer">This job has no employer.</p>
+                  }
                   <div class="actions beside">
                     @if (row.waiting) {
                       <button
@@ -379,6 +382,12 @@ export class FactsPage {
   protected text = (revision: FactRevisionResponse) => factText(revision.payload);
   protected missing = (revision: FactRevisionResponse) => missingPartsText(revision.payload);
   protected readonly uncoveredNote = uncoveredNote;
+  // an import leaves it out where the resume names none, and doesn't guess it from the jobs around it
+  protected lacksEmployer({ fact, waiting }: Row): boolean {
+    const { payload } = waiting ? fact.newest : (fact.current ?? fact.newest);
+    return payload.kind === 'employment' && payload.employer === null;
+  }
+
   // only a free line is reworded, so only its numbers need a result
   protected uncovered({ payload }: FactRevisionResponse): string[] {
     return payload.kind === 'accomplishment' && payload.use === 'free'

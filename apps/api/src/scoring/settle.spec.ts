@@ -86,19 +86,21 @@ const settle = (
 
 describe('settleItems', () => {
   it('believes the model only with approved evidence', () => {
-    expect(settle(says('met', [goWork.revisionId, randomUUID()]))).toMatchObject({
+    // not a skill that a fact names, which would count without the model
+    const term = 'Scheduling';
+    expect(settle(says('met', [goWork.revisionId, randomUUID()]), { term })).toMatchObject({
       status: 'met',
       evidence: [goWork.revisionId],
       reason: 'Used Go',
     });
-    expect(settle(says('partial', [goWork.revisionId])).status).toBe('partial');
+    expect(settle(says('partial', [goWork.revisionId]), { term }).status).toBe('partial');
     for (const said of [
       says('met', []),
       says('met', [randomUUID()]),
       says('not_met_confirmed', [goWork.revisionId]),
       [],
     ]) {
-      expect(settle(said)).toMatchObject({ status: 'unknown', evidence: [] });
+      expect(settle(said, { term })).toMatchObject({ status: 'unknown', evidence: [] });
     }
   });
 
@@ -144,7 +146,7 @@ describe('settleItems', () => {
         'project',
       );
       const [item] = settleItems(
-        posting(null, 'Go', kind),
+        posting(null, 'Scheduling', kind),
         says('met', [project.revisionId]),
         [],
         [...facts, project],
@@ -178,7 +180,7 @@ describe('settleItems', () => {
       status: 'unknown',
       evidence: [goWork.revisionId, built.revisionId],
       reason:
-        'Your dated facts show 3 years in jobs, and 5 years with projects. The posting asks for 4 years.',
+        'Your dated facts that name it show 3 years in jobs, and 5 years with projects. The posting asks for 4 years.',
     });
   });
 
@@ -195,7 +197,7 @@ describe('settleItems', () => {
     const short = settle(says('met', [job.revisionId]), { minYears: 3.5 });
     expect(short.status).toBe('unknown');
     expect(short.reason).toBe(
-      'Your dated facts show 3 years in jobs. The posting asks for 3 years and 6 months.',
+      'Your dated facts that name it show 3 years in jobs. The posting asks for 3 years and 6 months.',
     );
   });
 
@@ -231,7 +233,8 @@ describe('settleItems', () => {
       status: 'partial',
       evidence: [job.revisionId],
     });
-    expect(settle([], answer('met', randomUUID())).status).toBe('unknown');
+    const unapproved = { ...answer('met', randomUUID()), term: 'Scheduling' };
+    expect(settle([], unapproved).status).toBe('unknown');
   });
 });
 
@@ -353,10 +356,6 @@ describe('settleItems and the dates of a fact', () => {
     const period = { start, end: null };
     return [
       [
-        'degree',
-        fact({ kind: 'education', institution: null, credential: 'BSc', field: null, period }),
-      ],
-      [
         'skill',
         fact({
           kind: 'employment',
@@ -392,6 +391,14 @@ describe('settleItems and the dates of a fact', () => {
     }
   });
 
+  // two dates, because one alone would be its graduation
+  it.each(['2027', '2027-01'])('takes nothing from a degree that starts only %s', (start) => {
+    const study = { kind: 'education', institution: null, credential: 'BSc', field: null };
+    for (const item of both('degree', fact({ ...study, period: { start, end: 'present' } }))) {
+      expect(item).toMatchObject({ status: 'unknown', evidence: [] });
+    }
+  });
+
   it.each(['2026', '2026-12'])('counts what started %s', (start) => {
     for (const [kind, shown] of starting(start)) {
       expect(both(kind, shown).map(({ status }) => status)).toEqual(['met', 'met']);
@@ -409,5 +416,317 @@ describe('settleItems and the dates of a fact', () => {
       now,
     );
     expect(item!.status).toBe('met');
+  });
+});
+
+describe('a skill that the facts name', () => {
+  const claim = (skill: string) => fact({ kind: 'skill_claim', skill, detail: null });
+  const unsaid = (
+    term: string,
+    shown: ApprovedFact[],
+    said: ItemAssessment[] = says('unknown', []),
+    kind: Requirement['kind'] = 'skill',
+  ) =>
+    settleItems(
+      posting(null, term, kind),
+      said,
+      [],
+      shown,
+      [{ canonical: 'Go', synonyms: ['Golang'] }],
+      now,
+    )[0]!;
+
+  it.each([
+    ['C#', 'C#'],
+    ['c#', ' C# '],
+    ['Golang', 'Go'],
+  ])('meets "%s" with a claim of "%s", whatever the model said', (term, skill) => {
+    const named = claim(skill);
+    for (const said of [says('unknown', []), says('met', []), []]) {
+      expect(unsaid(term, [named], said)).toMatchObject({
+        status: 'met',
+        evidence: [named.revisionId],
+        reason: 'Your facts name this skill.',
+        by: 'code',
+      });
+    }
+  });
+
+  it('takes the skills of an accomplishment too, with the claims', () => {
+    const named = claim('go');
+    expect(unsaid('Golang', [goWork, named]).evidence).toEqual([
+      goWork.revisionId,
+      named.revisionId,
+    ]);
+    expect(unsaid('Golang', [goWork]).status).toBe('met');
+  });
+
+  it.each([
+    ['C', 'C#'],
+    ['C', 'C++'],
+    ['C#', 'C'],
+    ['Java', 'JavaScript'],
+    ['JavaScript', 'Java'],
+    ['Docker and monitoring tools', 'Docker'],
+    ['Docker', 'Docker and monitoring tools'],
+  ])('does not meet "%s" with a claim of "%s"', (term, skill) => {
+    expect(unsaid(term, [claim(skill)])).toMatchObject({ status: 'unknown', evidence: [] });
+  });
+
+  it.each(['met', 'partial'])('meets a named skill that the model calls "%s" too', (status) => {
+    const named = claim('Go');
+    expect(unsaid('Go', [goWork, named], says(status, [goWork.revisionId]))).toMatchObject({
+      status: 'met',
+      evidence: [goWork.revisionId, named.revisionId],
+      reason: 'Your facts name this skill.',
+      by: 'code',
+    });
+  });
+
+  it('keeps what the model showed of a skill that no fact names', () => {
+    const shown = says('partial', [goWork.revisionId]);
+    expect(unsaid('Rust', [goWork], shown)).toMatchObject({ status: 'partial', by: 'model' });
+  });
+
+  it('puts the answer of the user before the name of the skill', () => {
+    const named = claim('Go');
+    const answer = { itemId: ITEM, answer: 'partial' as const, factId: named.factId };
+    const [item] = settleItems(posting(null, 'Go'), says('met', []), [answer], [named], [], now);
+    expect(item).toMatchObject({ status: 'partial', by: 'user' });
+  });
+
+  it('counts for a skill only', () => {
+    expect(unsaid('Go', [claim('Go')], says('unknown', []), 'other').status).toBe('unknown');
+  });
+
+  it('leaves what the user refused, and a word that the posting does not say', () => {
+    const analysis = posting(null, 'Go');
+    const settled = (answers: Parameters<typeof settleItems>[2]) =>
+      settleItems(analysis, [], answers, [claim('Go')], [], now)[0]!.status;
+    expect(settled([{ itemId: ITEM, answer: 'not_met', factId: null }])).toBe('not_met_confirmed');
+    analysis.groups[0]!.items[0]!.sourceQuotes = [];
+    expect(settled([])).toBe('unknown');
+  });
+});
+
+describe('a degree with a single date', () => {
+  // the date stands where an import puts it now, and where an older one put it
+  const single = (date: string) =>
+    (['start', 'end'] as const).map((side) =>
+      fact({
+        kind: 'education',
+        institution: 'Example College',
+        credential: 'BSc',
+        field: null,
+        period: { start: null, end: null, [side]: date },
+      }),
+    );
+  const degree = (date: string) =>
+    single(date).map((shown) => {
+      const [item] = settleItems(
+        posting(null, 'x', 'degree'),
+        says('met', [shown.revisionId]),
+        [],
+        [shown],
+        [],
+        now,
+      );
+      return item!.status;
+    });
+
+  // now is December 2026
+  it.each(['2025-05', '2026', '2026-11', '2026-12'])('is earned by %s', (date) => {
+    expect(degree(date)).toEqual(['met', 'met']);
+  });
+
+  it.each(['2027-01', '2027', '2028-05'])('is only expected for %s', (date) => {
+    expect(degree(date)).toEqual(['partial', 'partial']);
+  });
+});
+
+describe('years with a named tool', () => {
+  const work = (
+    skills: string[],
+    text = 'Built it',
+    container = 'job',
+    period: object | null = null,
+  ) => fact({ ...goWork.payload, text, skills, period }, container);
+  const jobAt = (container: string, start: string, end: string) =>
+    fact(
+      {
+        kind: 'employment',
+        employer: 'Example Works',
+        title: null,
+        location: null,
+        period: { start, end },
+      },
+      container,
+    );
+  const older = jobAt('older', '2020-01', '2022-12');
+  const LIST = '1+ years of experience in C++, Python, and C#';
+  const asked = (term: string, quote: string, part: Partial<Requirement> = {}): Requirement => ({
+    id: randomUUID(),
+    kind: 'years',
+    term,
+    importance: 'required',
+    hard: false,
+    minYears: 1,
+    sourceQuotes: [quote],
+    ...part,
+  });
+  const list = (...terms: string[]) => terms.map((term) => asked(term, LIST));
+  const tools = ['Python', 'Java', 'JavaScript', 'C', 'C#', 'C++', 'Kotlin', 'R', 'UX'];
+  const dictionary = [
+    { canonical: 'Go', synonyms: ['Golang'] },
+    ...tools.map((canonical) => ({ canonical, synonyms: [] })),
+  ];
+  // the first item, for which the model cites every fact and says that it is met
+  const first = (
+    items: Requirement[],
+    shown: ApprovedFact[],
+    answers: Parameters<typeof settleItems>[2] = [],
+  ) =>
+    settleItems(
+      {
+        title: null,
+        company: null,
+        dropped: [],
+        groups: items.map((item) => ({ id: randomUUID(), mode: 'all_of' as const, items: [item] })),
+      },
+      [
+        {
+          itemId: items[0]!.id,
+          status: 'met',
+          evidence: shown.map(({ revisionId }) => revisionId),
+          reason: 'Surely',
+          by: 'model',
+        },
+      ],
+      answers,
+      shown,
+      dictionary,
+      now,
+    )[0]!;
+
+  it('counts nothing for a known tool that no fact names, whatever the model said', () => {
+    expect(first(list('C++', 'Python', 'C#'), [job, goWork])).toMatchObject({
+      status: 'unknown',
+      evidence: [],
+      by: 'code',
+      reason: 'Your dated facts that name it show 0 months in jobs. The posting asks for 1 year.',
+    });
+  });
+
+  it('counts nothing for a claimed skill that no work names', () => {
+    const claim = fact({ kind: 'skill_claim', skill: 'C++', detail: null });
+    expect(first([asked('C++', '1+ years of C++')], [job, goWork, claim])).toMatchObject({
+      status: 'unknown',
+      evidence: [],
+    });
+  });
+
+  it('counts the time of the job whose work names it, and of no other', () => {
+    const python = work(['Python'], 'Built it', 'older');
+    const shown = [job, goWork, older, python];
+    const found = first([asked('Python', 'Python', { minYears: 4 })], shown);
+    expect(found).toMatchObject({
+      status: 'unknown',
+      evidence: [python.revisionId],
+      reason: 'Your dated facts that name it show 3 years in jobs. The posting asks for 4 years.',
+    });
+    expect(first([asked('Python', 'Python', { minYears: 3 })], shown).status).toBe('met');
+  });
+
+  it('takes the dates of the work itself before those of its job', () => {
+    const python = work(['Python'], 'Built it', 'older', { start: '2022-01', end: '2022-06' });
+    expect(first([asked('Python', 'Python')], [older, python]).reason).toContain('6 months');
+  });
+
+  it.each([
+    ['Python', 'Wrote the Python services'],
+    ['Golang', 'Wrote it in Golang.'],
+    ['Python', 'Built Python-based services'],
+    ['C++', 'Wrote the C++ services'],
+    ['C#', 'Wrote it in C#.'],
+    ['Python', 'Wrote (Python) and SQL tools'],
+  ])('finds "%s" as a whole word of "%s"', (term, text) => {
+    const named = work([], text);
+    expect(first([asked(term, term)], [job, named])).toMatchObject({
+      status: 'met',
+      evidence: [named.revisionId],
+    });
+  });
+
+  it.each([
+    ['Python', 'Wrote Pythonic code'],
+    ['C#', 'Wrote the C services'],
+    ['Java', 'Wrote the JavaScript client'],
+    // the ordinary word, and not the language
+    ['Go', 'Got the team ready to go'],
+    // a part of a joined word is not the name
+    // one or two letters are too little to tell from another word, an initial or a grade
+    ['Go', 'Owned the Go To Market plan'],
+    ['Golang', 'Wrote it in Go.'],
+    ['UX', 'Sold to the R&UX group'],
+    ['C', 'Ported it to C.'],
+    ['R', 'Led R&D for Robin R. Sample'],
+  ])('does not find "%s" in "%s"', (term, text) => {
+    expect(first([asked(term, term)], [job, work([], text)])).toMatchObject({
+      status: 'unknown',
+      evidence: [],
+    });
+  });
+
+  it('takes a skill of one letter from the list of the work only', () => {
+    const named = work(['C']);
+    expect(first([asked('C', 'C')], [job, named])).toMatchObject({
+      status: 'met',
+      evidence: [named.revisionId],
+    });
+  });
+
+  it.each([
+    ['software development', '1+ years of software development experience with Java'],
+    ['development', '1+ years of development and testing'],
+    ['software development experience', LIST],
+  ])('counts cited work for "%s", which is no known skill, in "%s"', (term, quote) => {
+    const items = [asked(term, quote), asked('testing', quote)];
+    expect(first(items, [job, goWork])).toMatchObject({
+      status: 'met',
+      evidence: [job.revisionId, goWork.revisionId],
+    });
+  });
+
+  // accepted: code can't tell a tool that nobody knows from any other words
+  it('counts cited work for a tool that nobody knows', () => {
+    const items = [asked('Temporal', '1+ years of Temporal or Java')];
+    expect(first(items, [job, goWork])).toMatchObject({
+      status: 'met',
+      evidence: [job.revisionId, goWork.revisionId],
+    });
+  });
+
+  // a skill that the user claims is no tool for that: its years are those of the work, as before
+  it.each(['Software development', 'Project management'])(
+    'counts cited work as before for "%s", though it is claimed as a skill',
+    (term) => {
+      const claim = fact({ kind: 'skill_claim', skill: term, detail: null });
+      expect(first([asked(term, `1+ years of ${term}`)], [job, goWork, claim]).status).toBe('met');
+    },
+  );
+
+  it('counts nothing for a claimed tool of one word that no work names', () => {
+    const claim = fact({ kind: 'skill_claim', skill: 'Temporal', detail: null });
+    const items = [asked('Temporal', '1+ years of Temporal')];
+    expect(first(items, [job, goWork, claim])).toMatchObject({ status: 'unknown', evidence: [] });
+  });
+
+  it('counts the fact that the user answered with, which may not name it', () => {
+    const items = list('C++', 'Python');
+    const answer = { itemId: items[0]!.id, answer: 'met' as const, factId: job.factId };
+    expect(first(items, [job, goWork], [answer])).toMatchObject({
+      status: 'met',
+      evidence: [job.revisionId],
+    });
   });
 });

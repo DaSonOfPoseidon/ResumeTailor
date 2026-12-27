@@ -8,15 +8,16 @@ import {
   Injector,
   signal,
 } from '@angular/core';
-import type {
-  DraftResponse,
-  DraftStatusResponse,
-  FactResponse,
-  FactsResponse,
-  FinalizeResponse,
-  ResumeDocument,
-  RunResponse,
-  Unit,
+import {
+  type DraftResponse,
+  type DraftStatusResponse,
+  type FactResponse,
+  type FactsResponse,
+  type FinalizeResponse,
+  type ResumeDocument,
+  type RunResponse,
+  startOf,
+  type Unit,
 } from '@resumetailor/shared';
 import { FactsApi } from '../facts/facts-api';
 import { errorText } from '../shared/error-text';
@@ -53,11 +54,10 @@ const statusOf = (error: unknown) => (error instanceof HttpErrorResponse ? error
 // refused: the draft, or the facts that the page offered, may have changed somewhere else
 const stale = (error: unknown) => [404, 409, 422].includes(statusOf(error));
 
-// As the API has it, a fact whose period starts after this month holds nothing yet: no entry, no line and no
-// claim can rest on it. A year alone starts in January.
+// As the API has it, a fact that starts after this month holds nothing yet: no entry, no line and no claim can
+// rest on it. A year alone starts in January.
 function started({ current }: FactResponse): boolean {
-  const payload = current!.payload;
-  const start = 'period' in payload ? payload.period?.start : null;
+  const start = startOf(current!.payload);
   return !start || start <= new Date().toISOString().slice(0, 7);
 }
 
