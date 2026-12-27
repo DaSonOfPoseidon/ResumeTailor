@@ -421,7 +421,7 @@ describe('POST /api/facts/gaps/find', () => {
     // the next reading asks about it again, and says that this one line got no answer
     const again = await settled(await find());
     expect(again.status).toBe('failed');
-    expect(again.steps[0]!.error).toMatch(/any of the lines that were still to be read/);
+    expect(again.steps[0]!.error).toMatch(/no usable answer for any line that it was asked about/);
     local = reader();
     await read();
     expect(asked()).toEqual(['Bad line']);
@@ -437,9 +437,7 @@ describe('POST /api/facts/gaps/find', () => {
     const run = await settled(await find());
 
     expect(run.status).toBe('failed');
-    expect(run.steps[0]!.error).toMatch(
-      /no usable answer for any of the lines that were still to be read/,
-    );
+    expect(run.steps[0]!.error).toMatch(/no usable answer for any line that it was asked about/);
     // once each: the job isn't retried for it
     expect(asked()).toEqual(['First', 'Second']);
     expect((await itemOf(first.factId))!.suggestion).toBeNull();
@@ -496,6 +494,30 @@ describe('POST /api/facts/gaps/find', () => {
       // the hour is that of each attempt
       await read();
       expect(asked()).toEqual(['Third']);
+    } finally {
+      service.clock = clock;
+    }
+  });
+
+  it('says so when the hour went by without any usable answer', async () => {
+    await seedModel(pg.db, TASK, { revision: { malformedRetries: 0 } });
+    const service = app.get(GapsService);
+    const clock = service.clock;
+    let now = 0;
+    service.clock = () => now;
+    local = reader(() => {
+      now += 60 * 60_000;
+      return 'not JSON';
+    });
+    await approved(null, did('First'));
+    await approved(null, did('Second'));
+
+    try {
+      const run = await settled(await find());
+
+      expect(run.status).toBe('failed');
+      expect(run.steps[0]!.error).toMatch(/no usable answer for any line that it was asked about/);
+      expect(asked()).toEqual(['First']);
     } finally {
       service.clock = clock;
     }

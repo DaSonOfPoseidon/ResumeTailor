@@ -172,9 +172,9 @@ export class GapsService implements OnModuleInit {
       if (!next) {
         break;
       }
-      // the run succeeds, and what is unread stays without a suggestion
+      // what is unread stays without a suggestion, and the next reading goes on there
       if (this.clock() - began >= READING_BUDGET_MS) {
-        return;
+        break;
       }
       asked.add(next.revisionId);
       const payload = next.item.payload as Accomplishment;
@@ -206,7 +206,7 @@ export class GapsService implements OnModuleInit {
     // of the job wouldn't change that.
     if (asked.size > 0 && !answered) {
       throw new PermanentTaskError(
-        'The model gave no usable answer for any of the lines that were still to be read. If this happens again, check the model’s settings.',
+        'The model gave no usable answer for any line that it was asked about. If this happens again, check the model’s settings.',
       );
     }
   }

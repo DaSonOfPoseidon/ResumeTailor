@@ -167,8 +167,8 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
   `education` revisions.
 - What a fact lacks (results, skills, dates and the like) is found by code, and the user can fill it in one
   fact at a time: [Fill the gaps](2026-12-27-fill-gaps-design.md). Its API comes first; the page follows in a later
-  pull request. The model that reads the lines works for at most an hour at a time, so it doesn't hold up the other
-  work of the app; reading again goes on where it stopped.
+  pull request. A reading of the lines starts on no further line after an hour, so it doesn't hold up the other
+  work of the app for long; reading again goes on with what is left.
 
 ### 2. Generated content and supporting facts
 

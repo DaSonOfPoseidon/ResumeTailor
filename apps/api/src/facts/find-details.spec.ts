@@ -438,6 +438,22 @@ describe('a second result with the same amount', () => {
     expect(found.drafts).toMatchObject([{ subject: 'costs' }]);
   });
 
+  it('is not ticked when the fact holds its amount, as it may be that one in other words', () => {
+    const found = holding(twice, ['load time'], load, costs);
+
+    expect(found.results).toEqual([]);
+    expect(found.drafts).toMatchObject([{ subject: 'page load time' }, { subject: 'costs' }]);
+  });
+
+  it('is offered, however many readings there are of the first one', () => {
+    const text = 'Reduced page load time by 30% in a year while cutting costs by 30%';
+
+    const found = read(text, load, count('30%', 'in a year'), costs);
+
+    expect(ticked(found)).toEqual(['reduced page load time by 30%']);
+    expect(found.drafts).toMatchObject([{ what: 'in a year' }, { subject: 'costs' }]);
+  });
+
   it('is not offered for two ticked readings of one number', () => {
     const counted = count('30%', 'in a year');
     const text = 'Reduced page load time by 30% in a year';

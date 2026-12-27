@@ -155,29 +155,31 @@ function resultsOf(stated: Result[], { use, text, metrics }: Accomplishment) {
   }
   const line = flat(text);
   const readings = new Set<string>();
-  // how many results of the fact, and ticked ones, have these amounts
+  // how often each amounts are spoken for: by the results of the fact, or else by the one that is ticked
   const accounted = new Map<string, number>();
   const account = (result: Metric) => {
     const amounts = amountsOf(result);
     accounted.set(amounts, (accounted.get(amounts) ?? 0) + 1);
     readings.add(readingOf(result));
   };
-  // Whether it is no reading that is there already, and the line holds its amounts more often than the results
-  // that are there account for
-  const another = (result: Metric | ResultDraft, from: Result) => {
-    const taken = accounted.get(amountsOf(result)) ?? 0;
-    return !readings.has(readingOf(result)) && (taken === 0 || timesIn(line, from) > taken);
+  // Whether it is no reading that is there already, and the line holds its amounts more often than they are
+  // spoken for
+  const another = (draft: ResultDraft, from: Result) => {
+    const taken = accounted.get(amountsOf(draft));
+    return !readings.has(readingOf(draft)) && (taken === undefined || timesIn(line, from) > taken);
   };
   metrics.forEach(account);
   const results: Metric[] = [];
   const unplaced: Result[] = [];
   for (const result of stated) {
     const metric = resultOf(result, line);
-    if (!metric) {
-      unplaced.push(result);
-    } else if (another(metric, result)) {
+    // Only one result of some amounts is ticked, and none that the fact may hold in other words. Any other can
+    // only be a draft, which takes no place from another one.
+    if (metric && !accounted.has(amountsOf(metric))) {
       results.push(metric);
       account(metric);
+    } else {
+      unplaced.push(result);
     }
   }
   // after all the ticked ones, so that none of them is offered as a draft too
