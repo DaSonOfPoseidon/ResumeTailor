@@ -50,7 +50,7 @@ function periodAfter(stated: string, line: string, match: RegExpExecArray) {
   return (found && END.test(rest.slice(found[0].length)) && found[1]) || null;
 }
 
-function amountOf(written: string) {
+export function amountOf(written: string) {
   // "90%+" is read as "90+%": the "+" of "or more" may stand on either side of "%" and "x"
   const [, sign = '', digits, plus, suffix = ''] =
     AMOUNT.exec(written.replace(/(%|x)\+$/i, '+$1')) ?? [];
@@ -153,7 +153,7 @@ function saysMore(stated: StatedResult, kept: Metric): boolean {
 
 // Whether no mark of a wording may have lost its partner where the line was cut. All it may hold of the marks
 // that come in pairs are round brackets that close and an apostrophe after a letter.
-function uncut(wording: string): boolean {
+export function uncut(wording: string): boolean {
   let depth = 0;
   for (const mark of wording) {
     depth += mark === '(' ? 1 : mark === ')' ? -1 : 0;

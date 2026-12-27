@@ -499,6 +499,12 @@ export async function runTask<I, O extends z.ZodTypeAny>(
       ? await resolveChain(db, task.name)
       : await resolveSingle(db, opts.modelConfigId);
   const primary = chain[0]!;
+  // refused before anything is sent, by the chain that the call would use
+  if (task.localOnly && chain.some((entry) => entry.provider.locality !== 'local')) {
+    throw new PermanentTaskError(
+      `“${task.name}” runs only on a model on your network. In Settings, choose one for it on the Tasks page, with no outside fallback.`,
+    );
+  }
 
   const aiCallIds: string[] = [];
   let previous: ChainEntry | undefined;

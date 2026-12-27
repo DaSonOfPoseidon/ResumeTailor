@@ -9,7 +9,7 @@ import { z } from 'zod';
 
 import { createDb, type Db } from '../db/client.js';
 import { aiCall } from '../db/schema/llm.js';
-import { modelBudget } from '../db/schema/models.js';
+import { modelBudget, taskModel } from '../db/schema/models.js';
 import { seedModel, textReply } from '../../test/support/llm.js';
 import { testEnv } from '../../test/support/app.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
@@ -485,6 +485,59 @@ describe('locality at call time', () => {
 
     expect(model.doGenerateCalls).toHaveLength(2);
     expect(resolveHost).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a task that runs only on local models', () => {
+  const external = {
+    name: `outside-${randomUUID()}`,
+    kind: 'anthropic' as const,
+    locality: 'external' as const,
+    baseUrl: null,
+  };
+  const localOnly = () => ({ ...uniqueTask(), localOnly: true });
+
+  async function refused(task: ReturnType<typeof localOnly>) {
+    const model = new MockLanguageModelV4({ doGenerate: textReply(VALID) });
+    const failure = await runTask(deps(model), task, { echo: 'hi' }).catch(
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(PermanentTaskError);
+    expect((failure as Error).message).toMatch(/only on a model on your network/);
+    expect(model.doGenerateCalls).toHaveLength(0);
+    expect(await db.select().from(aiCall).where(eq(aiCall.taskName, task.name))).toHaveLength(0);
+  }
+
+  it('sends nothing to an external model', async () => {
+    const task = localOnly();
+    await seedModel(db, task.name, { provider: external });
+
+    await refused(task);
+  });
+
+  it('is refused before the local model is asked, when a fallback is external', async () => {
+    const task = localOnly();
+    const fallback = await seedModel(db, 'an_outside_task', {
+      provider: { ...external, name: `outside-${randomUUID()}` },
+    });
+    const { configId } = await seedModel(db, task.name);
+    await db
+      .update(taskModel)
+      .set({ fallbackModelConfigIds: [fallback.configId] })
+      .where(eq(taskModel.taskName, task.name));
+    expect(configId).not.toBe(fallback.configId);
+
+    await refused(task);
+  });
+
+  it('runs on a local one', async () => {
+    const task = localOnly();
+    await seedModel(db, task.name);
+    const model = new MockLanguageModelV4({ doGenerate: textReply(VALID) });
+
+    await expect(runTask(deps(model), task, { echo: 'hi' })).resolves.toMatchObject({
+      output: { ok: true },
+    });
   });
 });
 

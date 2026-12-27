@@ -17,11 +17,18 @@ import {
   type FactRevisionResponse,
   type FactSource,
   type FactsResponse,
+  type Gap,
   missingPartsText,
 } from '@resumetailor/shared';
 import { asc, desc, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
-import { container, fact, factRevision, factRevisionDecision } from '../db/schema/facts.js';
+import {
+  container,
+  fact,
+  factGapDismissal,
+  factRevision,
+  factRevisionDecision,
+} from '../db/schema/facts.js';
 import { DB } from '../jobs/jobs.module.js';
 
 export type ApprovedFact = {
@@ -122,8 +129,9 @@ export class FactService {
     payload: FactPayload,
     source: FactSource,
     basedOnRevisionId?: string,
+    db: Db | Tx = this.db,
   ): Promise<{ revisionId: string }> {
-    return this.db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
       const { newest, kind } = await this.lockActive(tx, factId);
       if (payload.kind !== kind) {
         throw new BadRequestException(`This fact is of kind "${kind}", not "${payload.kind}"`);
@@ -147,8 +155,13 @@ export class FactService {
 
   // Decides a fact's newest revision, once. An approval puts it in use in the same transaction. A free
   // accomplishment that lacks parts can't be approved; anything can be rejected.
-  async decide(revisionId: string, decision: Decision, note: string | null = null): Promise<void> {
-    await this.db.transaction(async (tx) => {
+  async decide(
+    revisionId: string,
+    decision: Decision,
+    note: string | null = null,
+    db: Db | Tx = this.db,
+  ): Promise<void> {
+    await db.transaction(async (tx) => {
       const [revision] = await tx
         .select({ factId: factRevision.factId })
         .from(factRevision)
@@ -181,6 +194,42 @@ export class FactService {
     });
   }
 
+  // The user's answer to what a fact lacks: a new revision, approved, and the gaps they have nothing for, all
+  // in one transaction. A refused approval leaves nothing behind.
+  async fill(
+    factId: string,
+    basedOnRevisionId: string,
+    payload: FactPayload,
+    dismiss: readonly Gap[],
+  ): Promise<{ revisionId: string }> {
+    return this.db.transaction(async (tx) => {
+      const made = await this.proposeRevision(
+        factId,
+        payload,
+        { kind: 'manual' },
+        basedOnRevisionId,
+        tx,
+      );
+      await this.decide(made.revisionId, 'approved', null, tx);
+      await this.dismissGaps(factId, dismiss, tx);
+      return made;
+    });
+  }
+
+  // These gaps of the fact aren't asked about again. Saying so twice changes nothing.
+  async dismissGaps(factId: string, gaps: readonly Gap[], db: Db | Tx = this.db): Promise<void> {
+    const [row] = await db.select({ id: fact.id }).from(fact).where(eq(fact.id, factId));
+    if (!row) {
+      throw new NotFoundException(`No fact ${factId}`);
+    }
+    if (gaps.length > 0) {
+      await db
+        .insert(factGapDismissal)
+        .values(gaps.map((gap) => ({ factId, gap })))
+        .onConflictDoNothing();
+    }
+  }
+
   // A retired fact is no longer used, and keeps its history
   async retire(factId: string): Promise<void> {
     const rows = await this.db
@@ -210,41 +259,44 @@ export class FactService {
 
   async list(): Promise<FactsResponse> {
     // one snapshot, so a fact never refers to a container that isn't in the answer
-    return this.db.transaction(
-      async (tx) => {
-        const containers = await tx
-          .select({ id: container.id, kind: container.kind, name: container.name })
-          .from(container)
-          .orderBy(asc(container.createdAt), asc(container.id));
-        const facts = await tx.select().from(fact).orderBy(asc(fact.createdAt), asc(fact.id));
-        const revisions = await tx
-          .select()
-          .from(factRevision)
-          .leftJoin(factRevisionDecision, eq(factRevisionDecision.revisionId, factRevision.id))
-          .orderBy(asc(factRevision.number));
-        const newest = new Map(revisions.map((row) => [row.fact_revision.factId, row]));
-        const byId = new Map(revisions.map((row) => [row.fact_revision.id, row]));
-        const view = (row: (typeof revisions)[number], newestId: string) =>
-          toRevision(row.fact_revision, row.fact_revision_decision, newestId);
+    return this.db.transaction((tx) => this.record(tx), {
+      isolationLevel: 'repeatable read',
+      accessMode: 'read only',
+    });
+  }
+
+  // The whole record. `tx` has to give one snapshot.
+  async record(tx: Tx): Promise<FactsResponse> {
+    const containers = await tx
+      .select({ id: container.id, kind: container.kind, name: container.name })
+      .from(container)
+      .orderBy(asc(container.createdAt), asc(container.id));
+    const facts = await tx.select().from(fact).orderBy(asc(fact.createdAt), asc(fact.id));
+    const revisions = await tx
+      .select()
+      .from(factRevision)
+      .leftJoin(factRevisionDecision, eq(factRevisionDecision.revisionId, factRevision.id))
+      .orderBy(asc(factRevision.number));
+    const newest = new Map(revisions.map((row) => [row.fact_revision.factId, row]));
+    const byId = new Map(revisions.map((row) => [row.fact_revision.id, row]));
+    const view = (row: (typeof revisions)[number], newestId: string) =>
+      toRevision(row.fact_revision, row.fact_revision_decision, newestId);
+    return {
+      containers,
+      facts: facts.map((row): FactResponse => {
+        const last = newest.get(row.id)!;
+        const current =
+          row.currentRevisionId === null ? undefined : byId.get(row.currentRevisionId);
         return {
-          containers,
-          facts: facts.map((row): FactResponse => {
-            const last = newest.get(row.id)!;
-            const current =
-              row.currentRevisionId === null ? undefined : byId.get(row.currentRevisionId);
-            return {
-              id: row.id,
-              kind: row.kind,
-              containerId: row.containerId,
-              status: row.status,
-              current: current ? view(current, last.fact_revision.id) : null,
-              newest: view(last, last.fact_revision.id),
-            };
-          }),
+          id: row.id,
+          kind: row.kind,
+          containerId: row.containerId,
+          status: row.status,
+          current: current ? view(current, last.fact_revision.id) : null,
+          newest: view(last, last.fact_revision.id),
         };
-      },
-      { isolationLevel: 'repeatable read', accessMode: 'read only' },
-    );
+      }),
+    };
   }
 
   // Newest first

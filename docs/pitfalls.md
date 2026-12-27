@@ -325,3 +325,11 @@ new class.
   the other quote asked for by itself was lost. Where a thing has several sources, ask what each of them says of it.
   (For a choice in a posting this was then decided the other way, on purpose: see section 6 of the design.)
   Found by the gate on the reading of postings (`apps/api/src/postings/requirements.ts`).
+- **A failure stored as an answer.** A line for which the model's reply was of no use was saved as read, with nothing
+  found, so no later reading asked about it, also after the setting that cut the reply off was fixed. Store only what
+  was answered, and leave a failed item open. Found by the gate on the reading of lines for details
+  (`apps/api/src/facts/gaps.service.ts`).
+- **A cut at a list of marks.** A piece of a line was cut at the few marks that were listed, so it could carry half a
+  bracket pair or run over the end of a sentence. When text is copied out of a line, keep what is known to be plain,
+  rather than stopping at listed marks, and test a pair, a sentence end and a dash. Found by the gate on the drafts of
+  results (`apps/api/src/facts/find-details.ts`).
