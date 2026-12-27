@@ -98,6 +98,7 @@ describe('ImportPage', () => {
     http.expectOne('/api/runs/run-1').flush({ id: 'run-1', status: 'succeeded', steps: [] });
     await settle();
     expect(root.querySelector('[data-test="review"]')!.getAttribute('href')).toBe('/facts');
+    expect(root.querySelector('a[href="/facts/gaps"]')!.textContent).toBe('Fill the gaps');
   });
 
   it.each([

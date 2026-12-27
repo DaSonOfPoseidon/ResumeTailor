@@ -114,6 +114,11 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
         @if (d.facts.length === 0) {
           <a routerLink="/import" class="button primary">Import a resume</a>
         }
+        @if (lacking() !== 0) {
+          <a routerLink="/facts/gaps" class="button" data-test="gaps">
+            {{ lacking() ? 'Fill the gaps (' + lacking() + ')' : 'Fill the gaps' }}
+          </a>
+        }
         <button
           type="button"
           data-test="add-fact"
@@ -306,6 +311,9 @@ export class FactsPage {
   protected readonly editError = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly showAll = signal(false);
+  // how many facts lack something, or null if that couldn't be counted
+  protected readonly lacking = signal<number | null>(0);
+  private counts = 0;
   // what the open form started from: a reload of the list doesn't change it
   protected readonly editing = signal<{
     factId: string;
@@ -512,8 +520,25 @@ export class FactsPage {
     try {
       this.data.set(await this.api.list());
       this.history.set(null);
+      // beside the record: the page doesn't wait for it
+      void this.count();
     } catch (error) {
       this.error.set(errorText(error));
+    }
+  }
+
+  private async count(): Promise<void> {
+    const turn = ++this.counts;
+    let lacking: number | null;
+    try {
+      lacking = (await this.api.gaps()).items.length;
+    } catch {
+      // the link stays, without a number
+      lacking = null;
+    }
+    // an older answer can come after a newer one
+    if (turn === this.counts) {
+      this.lacking.set(lacking);
     }
   }
 }
