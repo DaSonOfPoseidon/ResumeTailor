@@ -416,7 +416,10 @@ describe('POST /api/facts/gaps/find', () => {
       results: [],
       skills: [{ name: 'Good', sure: false }],
     });
-    // the next reading asks about it again
+    // the next reading asks about it again, and says that this one line got no answer
+    const again = await settled(await find());
+    expect(again.status).toBe('failed');
+    expect(again.steps[0]!.error).toMatch(/any of the lines that were still to be read/);
     local = reader();
     await read();
     expect(asked()).toEqual(['Bad line']);
@@ -432,7 +435,9 @@ describe('POST /api/facts/gaps/find', () => {
     const run = await settled(await find());
 
     expect(run.status).toBe('failed');
-    expect(run.steps[0]!.error).toMatch(/no usable answer for any of your lines/);
+    expect(run.steps[0]!.error).toMatch(
+      /no usable answer for any of the lines that were still to be read/,
+    );
     // once each: the job isn't retried for it
     expect(asked()).toEqual(['First', 'Second']);
     expect((await itemOf(first.factId))!.suggestion).toBeNull();

@@ -8,7 +8,7 @@ import {
   VERBS,
   wordingsOf,
 } from '@resumetailor/shared';
-import { contains, findWhole, lowered } from '../common/words.js';
+import { findWhole, lowered } from '../common/words.js';
 import { amountOf, END, resultOf, uncut } from '../import/stated-result.js';
 import type { FoundDetails } from '../llm/tasks/find-details.js';
 import { flat } from '../llm/tasks/fields.js';
@@ -36,30 +36,30 @@ function* places(line: string, stated: string) {
   }
 }
 
-// "<subject> ... by <amount>" or "<subject> ... from <amount> to <amount>": the pieces in the line's order, and
+// "<verb> <subject> ... by <amount>" or "<subject> ... from <amount> to <amount>": the pieces in the line's order, and
 // after the last amount only what an import allows there, so that nothing of it is cut off
 function placed(line: string, subject: string, phrase: string) {
   for (const found of places(line, phrase)) {
     const [before] = places(line.slice(0, found.at), subject);
     if (before && END.test(line.slice(found.end))) {
-      return { subject: before.text, phrase: found.text, head: line.slice(0, found.at) };
+      return { subject: before.text, phrase: found.text };
     }
   }
   return null;
 }
 
-// whether a verb of the line says the opposite of the direction, anywhere before the amount
-const denied = (head: string, direction: Result['direction']) =>
-  VERBS[direction === 'increase' ? 'decrease' : 'increase'].some((verb) =>
-    contains(lowered(head), verb),
-  );
-
+// The line has to say which way it went, with a verb of the list right before the subject: what another verb
+// says of it is not known here
 function changeOf({ direction, subject, amount }: Result, line: string) {
-  const found = placed(line, subject, `by ${flat(amount)}`);
-  const read = found && amountOf(found.phrase.slice('by '.length));
-  return read && !read.atLeast && !denied(found.head, direction)
-    ? { type: 'change', direction, subject: found.subject, by: read.value, unit: read.unit }
-    : null;
+  for (const verb of direction === '' ? [] : VERBS[direction]) {
+    const found = placed(line, `${verb} ${subject}`, `by ${flat(amount)}`);
+    const read = found && amountOf(found.phrase.slice('by '.length));
+    if (read && !read.atLeast) {
+      const what = found.subject.slice(verb.length + 1);
+      return { type: 'change', direction, subject: what, by: read.value, unit: read.unit };
+    }
+  }
+  return null;
 }
 
 function rangeOf({ subject, ...stated }: Result, line: string) {

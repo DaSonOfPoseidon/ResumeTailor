@@ -10,7 +10,7 @@ Approved by the user on 2026-12-27. Built in two pull requests: the API first, t
 
 **Rules.**
 - Nothing is stored in a fact without the user's click. A suggestion is not a fact and is evidence of nothing.
-- A value that a model suggests must stand in the fact's own line, or it is dropped. A result that code can place exactly is ticked; one whose numbers stand in the line but whose wording code can't confirm is shown unticked with "Please check".
+- A value that a model suggests must stand in the fact's own line, or it is dropped. A result that code can place exactly is ticked. One that stands in the line in a few plain shapes, but whose wording code can't confirm, is shown unticked with "Please check". Any other is not suggested, and the user adds it by hand.
 - What isn't written is asked for and never suggested as a value. Skills from elsewhere in the record are offered as unticked boxes.
 - Saving makes a new approved revision; the history stays. "Nothing to add" keeps the app from asking about those gaps of that fact again. "Skip" changes nothing.
 - An achievement is not asked for dates: it has those of its job or project.

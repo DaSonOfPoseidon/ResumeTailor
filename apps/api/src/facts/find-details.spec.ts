@@ -81,10 +81,11 @@ describe('results that only stand in the line', () => {
       change('page load time', '30%'),
       'reduced page load time by 30%',
     ],
+    ['Grew sales while then reducing costs by 10%', change('costs', '10%'), 'reduced costs by 10%'],
     [
-      'Slashed deployment time by 50% with a new pipeline',
-      change('deployment time', '50%'),
-      'reduced deployment time by 50%',
+      'Then cut page load time on mobile by 30%',
+      change('page load time', '30%'),
+      'reduced page load time by 30%',
     ],
     [
       'Brought build time from 40 min to 5 min',
@@ -172,8 +173,14 @@ describe('results that are dropped', () => {
       change('page load time', '30%', { direction: 'increase' }),
     ],
     [
-      'a direction that one of two verbs denies',
-      'Grew sales while then reducing costs by 10%',
+      'a direction that only an unlisted verb could show',
+      'Decreased costs by 10%',
+      change('costs', '10%', { direction: 'increase' }),
+    ],
+    ['a change after a verb that isn’t listed', 'Slashed costs by 10%', change('costs', '10%')],
+    [
+      'a subject that another verb stands before',
+      'Reduced risk and boosted costs by 10%',
       change('costs', '10%'),
     ],
     [

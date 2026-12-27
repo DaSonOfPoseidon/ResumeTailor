@@ -179,10 +179,11 @@ export class GapsService implements OnModuleInit {
         })
         .onConflictDoNothing();
     }
-    // a model that answers for nothing is set up wrongly, which another attempt of the job wouldn't change
+    // A reading that got nothing says so, as a model that is set up wrongly answers for nothing. Another attempt
+    // of the job wouldn't change that.
     if (asked.size > 0 && !answered) {
       throw new PermanentTaskError(
-        'The model gave no usable answer for any of your lines. Check its settings in Settings, then read them again.',
+        'The model gave no usable answer for any of the lines that were still to be read. If this happens again, check the model’s settings.',
       );
     }
   }
