@@ -6,6 +6,7 @@ import {
   integer,
   pgEnum,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -21,6 +22,8 @@ import {
   FactKind,
   FactPayload,
   FactSource,
+  FactSuggestion,
+  Gap,
 } from '@resumetailor/shared';
 import { zjsonb } from '../zjsonb.js';
 
@@ -28,6 +31,7 @@ export const factKindEnum = pgEnum('fact_kind', FactKind.enum);
 export const factStatusEnum = pgEnum('fact_status', ['active', 'retired']);
 export const containerKindEnum = pgEnum('container_kind', ContainerKind.enum);
 export const decisionEnum = pgEnum('fact_decision', Decision.enum);
+export const gapEnum = pgEnum('fact_gap', Gap.enum);
 
 // now() is the same for a whole transaction, and an import's facts are shown in the order of the resume
 const clock = sql`clock_timestamp()`;
@@ -105,6 +109,29 @@ export const factRevisionDecision = pgTable('fact_revision_decision', {
   note: text('note'),
   decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+// What a model on the user's network read out of one revision's line. It is no fact and nothing rests on it:
+// a newer revision has none until its line is read.
+export const factSuggestion = pgTable('fact_suggestion', {
+  revisionId: uuid('revision_id')
+    .primaryKey()
+    .references(() => factRevision.id),
+  details: zjsonb('details', FactSuggestion).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// A gap of a fact that the user has nothing to add for, so it isn't asked about again
+export const factGapDismissal = pgTable(
+  'fact_gap_dismissal',
+  {
+    factId: uuid('fact_id')
+      .notNull()
+      .references(() => fact.id),
+    gap: gapEnum('gap').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.factId, table.gap] })],
+);
 
 // The dictionary that says which names mean the same skill
 export const skill = pgTable(

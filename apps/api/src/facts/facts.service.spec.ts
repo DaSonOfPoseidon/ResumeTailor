@@ -4,7 +4,7 @@ import type { FactPayload } from '@resumetailor/shared';
 import { eq } from 'drizzle-orm';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { createDb } from '../db/client.js';
-import { fact } from '../db/schema/facts.js';
+import { fact, factGapDismissal } from '../db/schema/facts.js';
 import { FactService } from './facts.service.js';
 
 let testDb: TestDb;
@@ -216,5 +216,71 @@ describe('revisions', () => {
     await expect(moved).rejects.toMatchObject({
       cause: { constraint: 'fact_current_revision_fk' },
     });
+  });
+});
+
+describe('filling the gaps', () => {
+  const bare = done({ action: null });
+  const dismissedOf = async (factId: string) =>
+    (await pg.db.select().from(factGapDismissal).where(eq(factGapDismissal.factId, factId)))
+      .map(({ gap }) => gap)
+      .sort();
+
+  it('saves an approved revision and what has nothing to add, in one step', async () => {
+    const { factId, revisionId: first } = await facts.createFact(null, bare, manual);
+
+    const { revisionId } = await facts.fill(factId, first, done(), ['results', 'skills']);
+
+    expect(await viewOf(factId)).toMatchObject({
+      current: { id: revisionId, number: 2, status: 'approved', source: manual },
+      newest: { id: revisionId },
+    });
+    expect((await inUse(factId))?.payload).toEqual(done());
+    expect(await dismissedOf(factId)).toEqual(['results', 'skills']);
+  });
+
+  it.each([
+    [
+      'a verb is still missing',
+      (id: string, first: string) => facts.fill(id, first, bare, ['skills']),
+      /fill in “What you did \(verb\)”/,
+    ],
+    [
+      'the fact was changed since',
+      (id: string) => facts.fill(id, randomUUID(), done(), ['skills']),
+      /changed since/,
+    ],
+    [
+      'the kind is another',
+      (id: string, first: string) => facts.fill(id, first, employment, ['skills']),
+      /kind/,
+    ],
+  ])('leaves nothing behind when %s', async (_, fill, message) => {
+    const { factId, revisionId } = await facts.createFact(null, bare, manual);
+
+    await expect(fill(factId, revisionId)).rejects.toThrow(message);
+
+    expect(await facts.history(factId)).toHaveLength(1);
+    expect(await inUse(factId)).toBeUndefined();
+    expect(await dismissedOf(factId)).toEqual([]);
+  });
+
+  it('refuses a retired fact', async () => {
+    const { factId, revisionId } = await facts.createFact(null, done(), manual);
+    await facts.retire(factId);
+
+    await expect(facts.fill(factId, revisionId, done(), ['skills'])).rejects.toThrow(/retired/);
+    expect(await dismissedOf(factId)).toEqual([]);
+  });
+
+  it('keeps a dismissal once, and the ones before it', async () => {
+    const { factId } = await facts.createFact(null, done(), manual);
+
+    await facts.dismissGaps(factId, ['skills']);
+    await facts.dismissGaps(factId, ['skills', 'results', 'results']);
+    await facts.dismissGaps(factId, []);
+
+    expect(await dismissedOf(factId)).toEqual(['results', 'skills']);
+    await expect(facts.dismissGaps(randomUUID(), ['skills'])).rejects.toThrow(/No fact/);
   });
 });
