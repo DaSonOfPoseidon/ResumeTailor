@@ -1104,7 +1104,11 @@ describe('an import into a record that holds some of it', () => {
       .insert(lineComparison)
       .values({ firstRevisionId: one!.newest.id, secondRevisionId: other!.newest.id, same: true });
     const [pair] = ((await get('facts/doubles').expect(200)).body as DoublesResponse).lines;
-    const shown = ({ factId, basedOnRevisionId }: DoubleFact) => ({ factId, basedOnRevisionId });
+    const shown = ({ factId, basedOnRevisionId, shownRevisionId }: DoubleFact) => ({
+      factId,
+      basedOnRevisionId,
+      shownRevisionId,
+    });
     await send('facts/doubles/lines')
       .send({ first: shown(pair!.first), second: shown(pair!.second), keep: 'first' })
       .expect(204);

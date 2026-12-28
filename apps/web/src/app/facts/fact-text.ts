@@ -72,6 +72,64 @@ export const TOPICS = {
   travel: 'Travel',
 };
 
+export type FactField = { name: string; values: string[] };
+
+const one = (name: string, value: string | null): FactField => ({
+  name,
+  values: value === null ? [] : [value],
+});
+// dates that are not stated at all are no value
+const dates = (text: string): FactField => one('Dates', text === periodText(null) ? null : text);
+const date = (name: string, value: string | null): FactField =>
+  one(name, value === null ? null : dateText(value));
+
+// What a fact says field by field: the same fields in the same order for every fact of a kind, and no value where
+// nothing is stated. Only results and skills can have several.
+export function factFields(payload: FactPayload): FactField[] {
+  switch (payload.kind) {
+    case 'employment':
+      return [
+        one('Title', payload.title),
+        one('Employer', payload.employer),
+        dates(periodText(payload.period)),
+        one('Location', payload.location),
+      ];
+    case 'accomplishment':
+      return [
+        one('Line', payload.text),
+        ...PART_NAMES.map(([key, name]) => one(name, payload[key])),
+        { name: 'Results', values: payload.metrics.map(metricText) },
+        { name: 'Skills', values: payload.skills },
+        dates(periodText(payload.period)),
+        one('Use', payload.use === 'quote_only' ? 'Quote only' : 'May be reworded'),
+      ];
+    case 'skill_claim':
+      return [one('Skill', payload.skill), one('Detail', payload.detail)];
+    case 'education':
+      return [
+        one('Degree or course', payload.credential),
+        one('School', payload.institution),
+        one('Subject', payload.field),
+        dates(studyText(payload.period)),
+      ];
+    case 'certification':
+      return [
+        one('Certification', payload.name),
+        one('Issued by', payload.issuer),
+        date('Issued', payload.issued),
+        date('Expires', payload.expires),
+      ];
+    case 'eligibility':
+      return [one('Topic', TOPICS[payload.topic]), one('Statement', payload.statement)];
+    case 'project':
+      return [
+        one('Project name', payload.name),
+        dates(periodText(payload.period)),
+        one('Link', payload.url),
+      ];
+  }
+}
+
 export type FactText = { main: string; details: string[] };
 
 // What a fact says: one line, and the details that are part of what gets approved

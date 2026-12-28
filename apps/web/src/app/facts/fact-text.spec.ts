@@ -1,5 +1,5 @@
 import type { FactPayload, Metric } from '@resumetailor/shared';
-import { factText, metricText } from './fact-text';
+import { factFields, factText, metricText } from './fact-text';
 
 const id = '3f0b9f0e-3a52-4d38-9a51-0d0f5a5f0a01';
 const accomplishment: Extract<FactPayload, { kind: 'accomplishment' }> = {
@@ -148,5 +148,153 @@ describe('factText', () => {
     ],
   ])('writes a result in words: %o', (metric, words) => {
     expect(metricText(metric)).toBe(words);
+  });
+});
+
+describe('factFields', () => {
+  // each field with what it states, in the order that they are shown in
+  const stated = (payload: FactPayload) =>
+    factFields(payload).map(({ name, values }) => [name, ...values]);
+  const open = { start: null, end: null };
+
+  it.each<[string, FactPayload, string[][], string[]]>([
+    [
+      'a job',
+      {
+        kind: 'employment',
+        schemaVersion: 1,
+        title: 'Dispatcher',
+        employer: 'Northwind',
+        location: 'Springfield',
+        period: { start: '2020-03', end: 'present' },
+      },
+      [
+        ['Title', 'Dispatcher'],
+        ['Employer', 'Northwind'],
+        ['Dates', 'Mar 2020 to present'],
+        ['Location', 'Springfield'],
+      ],
+      ['title', 'employer', 'location'],
+    ],
+    [
+      'a school',
+      {
+        kind: 'education',
+        schemaVersion: 1,
+        credential: 'BSc',
+        institution: 'Example College',
+        field: 'Math',
+        period: { start: '2019', end: null },
+      },
+      [
+        ['Degree or course', 'BSc'],
+        ['School', 'Example College'],
+        ['Subject', 'Math'],
+        ['Dates', 'Graduation 2019'],
+      ],
+      ['credential', 'institution', 'field'],
+    ],
+    [
+      'a skill',
+      { kind: 'skill_claim', schemaVersion: 1, skill: 'Go', detail: 'since 2019' },
+      [
+        ['Skill', 'Go'],
+        ['Detail', 'since 2019'],
+      ],
+      ['detail'],
+    ],
+    [
+      'a certification',
+      {
+        kind: 'certification',
+        schemaVersion: 1,
+        name: 'Example Certificate',
+        issuer: 'Example Board',
+        issued: '2022-05',
+        expires: '2027',
+      },
+      [
+        ['Certification', 'Example Certificate'],
+        ['Issued by', 'Example Board'],
+        ['Issued', 'May 2022'],
+        ['Expires', '2027'],
+      ],
+      ['issuer', 'issued', 'expires'],
+    ],
+    [
+      'an eligibility',
+      { kind: 'eligibility', schemaVersion: 1, topic: 'travel', statement: 'Up to 20%' },
+      [
+        ['Topic', 'Travel'],
+        ['Statement', 'Up to 20%'],
+      ],
+      [],
+    ],
+    [
+      'a project',
+      {
+        kind: 'project',
+        schemaVersion: 1,
+        name: 'Sample Tool',
+        period: { start: '2022', end: null },
+        url: 'https://code.example.org/sample/tool',
+      },
+      [
+        ['Project name', 'Sample Tool'],
+        ['Dates', '2022 to end not stated'],
+        ['Link', 'https://code.example.org/sample/tool'],
+      ],
+      ['url'],
+    ],
+  ])(
+    'names the fields of %s, and leaves those it doesn’t state empty',
+    (_, payload, fields, optional) => {
+      expect(stated(payload)).toEqual(fields);
+      const bare = {
+        ...payload,
+        ...Object.fromEntries(optional.map((key) => [key, null])),
+        ...('period' in payload ? { period: open } : {}),
+      } as FactPayload;
+      // the same fields, in the same order
+      expect(factFields(bare).map(({ name }) => name)).toEqual(fields.map(([name]) => name));
+      const empty = factFields(bare).filter(({ values }) => values.length === 0);
+      expect(empty).toHaveLength(optional.length + ('period' in payload ? 1 : 0));
+    },
+  );
+
+  it('gives the results and the skills of a line as lists', () => {
+    expect(stated({ ...accomplishment, skills: ['Redis', 'TypeScript'] })).toEqual([
+      ['Line', accomplishment.text],
+      ['What you did', 'reduced'],
+      ['What it was', 'page load time'],
+      ['How', 'by adding a Redis cache'],
+      ['For whom or where', 'the checkout team'],
+      ['Results', 'reduced page load time by 30%'],
+      ['Skills', 'Redis', 'TypeScript'],
+      ['Dates'],
+      ['Use', 'May be reworded'],
+    ]);
+    const quoted: FactPayload = {
+      ...accomplishment,
+      use: 'quote_only',
+      action: null,
+      object: null,
+      method: null,
+      context: null,
+      metrics: [],
+      skills: [],
+      period: { start: '2021', end: '2022' },
+    };
+    expect(stated(quoted)).toEqual([
+      ['Line', accomplishment.text],
+      ['What you did'],
+      ['What it was'],
+      ['How'],
+      ['For whom or where'],
+      ['Results'],
+      ['Skills'],
+      ['Dates', '2021 to 2022'],
+      ['Use', 'Quote only'],
+    ]);
   });
 });

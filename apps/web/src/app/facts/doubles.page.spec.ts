@@ -47,6 +47,7 @@ const double = (
 ): DoubleFact => ({
   factId,
   basedOnRevisionId: `rev-${factId}`,
+  shownRevisionId: `shown-${factId}`,
   containerId: 'job',
   payload,
   inUse: true,
@@ -196,30 +197,46 @@ describe('DoublesPage', () => {
     document.body.innerHTML = '';
   });
 
-  it('names each thing that is there twice, with what each copy states that the other doesn’t', async () => {
+  const squeezed = (element: Element) => element.textContent!.replace(/\s+/g, ' ').trim();
+  // what a group says of its doubles and of the merge
+  const said = (group: Element) =>
+    Array.from(group.querySelectorAll('[data-test="double"], [data-test="outcome"]'), (part) =>
+      part.matches('p')
+        ? squeezed(part)
+        : Array.from(part.querySelectorAll('p, li'), squeezed).join(' '),
+    );
+  const changed = (group: Element) =>
+    Array.from(group.querySelectorAll('tbody.changed tr'), (row) => [
+      squeezed(row.querySelector('th')!),
+      ...Array.from(row.querySelectorAll('.value'), squeezed),
+    ]);
+  const heads = (group: Element) =>
+    Array.from(group.querySelectorAll('app-fact-changes thead th'), squeezed);
+  const WAITS = 'The merge makes this change wait for your approval in your record. Until then, ';
+  const UNCHANGED = 'The kept one doesn’t change; the double goes.';
+
+  it('names each thing that is there twice, and shows what the merge ends in', async () => {
     const { text, all } = await open({ given: { merges: [jobs, schools, skills] } });
     expect(all('[data-test="group"] h3').map((h) => h.textContent!.trim())).toEqual([
       'Dispatcher at Northwind',
       'Bachelor of Science at Example University',
       'Skill: Angular',
     ]);
-    const copies = (at: number) =>
-      Array.from(all('[data-test="group"]')[at]!.querySelectorAll('[data-test="copy"]'), (copy) =>
-        Array.from(copy.querySelectorAll('span'), (part) => part.textContent!.trim()),
-      );
-    expect(copies(0)).toEqual([
-      ['Kept', 'Mar 2020 to present'],
-      ['Double', '2020 to present', 'Springfield'],
+    const [job, school, skill] = all('[data-test="group"]');
+    expect(heads(job!)).toEqual(['Field', 'Now', 'After the merge']);
+    expect(changed(job!)).toEqual([['Location Added', 'Not stated', 'Springfield']]);
+    // the double's year is held by the month that the result gives
+    expect(said(job!)).toEqual([
+      'Everything the double states is in the result.',
+      `${WAITS}what is in use now stays.`,
     ]);
-    // the further field that a merge would drop is seen beside the kept one
-    expect(copies(1)).toEqual([
-      ['Kept', 'Math'],
-      ['Double', 'Math, Physics'],
+    // the further field that a merge drops
+    expect(changed(school!)).toEqual([]);
+    expect(said(school!)).toEqual([
+      'Not carried over from the double: Subject: Math, Physics',
+      UNCHANGED,
     ]);
-    expect(copies(2)).toEqual([
-      ['Kept', 'Angular'],
-      ['Double', 'AngularJS'],
-    ]);
+    expect(said(skill!)).toEqual(['Not carried over from the double: Skill: AngularJS', UNCHANGED]);
     expect(text('h2')).toContain('In your record twice');
     expect(text('section .note')!.replace(/\s+/g, ' ')).toContain(
       'Achievements of both move under one. What the kept one leaves blank, and any further skills of a ' +
@@ -227,15 +244,88 @@ describe('DoublesPage', () => {
     );
   });
 
-  it('says when the copies of a thing state the same', async () => {
+  it('says when the double states nothing that the result doesn’t', async () => {
     const twice = {
       keep: double('a', job(null)),
       others: [double('b', job(null))],
       merged: job(null),
     };
-    const { text } = await open({ given: { merges: [twice] } });
-    expect(text('[data-test="group"]')).toContain('The copies say the same.');
-    expect(text('[data-test="copy"]')).toBe('');
+    const { all } = await open({ given: { merges: [twice] } });
+    const [group] = all('[data-test="group"]');
+    expect(said(group!)).toEqual(['Everything the double states is in the result.', UNCHANGED]);
+    expect(group!.textContent).toContain('Nothing that it states changes.');
+  });
+
+  it('says of each of several doubles what is not carried over', async () => {
+    const three = {
+      keep: double('a', job(null)),
+      others: [double('b', job('Springfield')), double('c', job('Shelbyville'))],
+      merged: job('Springfield'),
+    };
+    const { all } = await open({ given: { merges: [three] } });
+    expect(said(all('[data-test="group"]')[0]!)).toEqual([
+      'Everything double 1 states is in the result.',
+      'Not carried over from double 2: Location: Shelbyville',
+      `${WAITS}what is in use now stays.`,
+    ]);
+  });
+
+  it('says that a kept fact which isn’t in use stays unused until the change is approved', async () => {
+    const waiting = { ...jobs, keep: double('a', job(null), { inUse: false }) };
+    const { all } = await open({ given: { merges: [waiting] } });
+    const [group] = all('[data-test="group"]');
+    expect(said(group!)).toContain(`${WAITS}the fact isn’t used.`);
+    expect(heads(group!)[1]).toBe('Now');
+  });
+
+  it('says when the kept fact has a change that waits, which the merge builds on', async () => {
+    const fact = {
+      id: 'a',
+      kind: 'employment',
+      containerId: 'job',
+      status: 'active',
+      current: { payload: job(null) },
+      newest: { id: 'rev-a', status: 'pending', payload: job(null) },
+    } as FactResponse;
+    const { all } = await open({ given: { merges: [jobs] }, facts: [fact] });
+    expect(heads(all('[data-test="group"]')[0]!)[1]).toBe('Now, with a change that waits');
+  });
+
+  const lines = (...states: [string, FactResponse['newest']['status']][]) =>
+    states.map(
+      ([id, status]) =>
+        ({
+          id,
+          kind: 'accomplishment',
+          containerId: 'other',
+          status: 'active',
+          current: null,
+          newest: { status, payload: line(id) },
+        }) as FactResponse,
+    );
+  const moved = (other: DoubleFact, facts: FactResponse[]) => ({
+    given: { merges: [{ keep: double('a', job(null)), others: [other], merged: job(null) }] },
+    facts,
+  });
+  const elsewhere = double('b', job(null), { containerId: 'other' });
+
+  it.each([
+    [1, '1 more fact of the double moves under the kept one.'],
+    [2, '2 more facts of the double move under the kept one.'],
+  ])('says how many of the double’s facts move: %i', async (count, words) => {
+    const facts = lines(['x', 'pending'], ['y', 'pending']).slice(0, count);
+    // the double itself, and what is neither in use nor waiting, are not counted
+    const double = { ...lines(['b', 'pending'])[0]!, kind: 'employment' as const };
+    const { text } = await open(moved(elsewhere, [...facts, double, ...lines(['z', 'rejected'])]));
+    expect(text('[data-test="moves"]')).toBe(words);
+  });
+
+  it.each([
+    ['nothing else is under the double', elsewhere, []],
+    ['both stand in one job', double('b', job(null)), lines(['x', 'pending'])],
+  ])('says nothing of moving where %s', async (_, other, facts) => {
+    const { text } = await open(moved(other, facts));
+    expect(text('[data-test="moves"]')).toBe('');
   });
 
   it('names a double line with where it stands', async () => {
@@ -258,6 +348,7 @@ describe('DoublesPage', () => {
       keepFactId: 'a',
       otherFactIds: ['b'],
       basedOnRevisionIds: ['rev-a', 'rev-b'],
+      shownRevisionIds: ['shown-a', 'shown-b'],
     });
     request.flush({ proposedRevisionId: null }, { status: 201, statusText: 'Created' });
     await page.settle();
@@ -340,6 +431,21 @@ describe('DoublesPage', () => {
     expect(page.text('app-confirm-button')).toBe('Merge all 3');
   });
 
+  it('asks again when another version is shown after the first click', async () => {
+    const running = { run: { id: 'r', status: 'running' as const } };
+    const page = await open({ given: { ...running, merges: [jobs, schools] } });
+    await page.answerRun('r', 'running');
+    await page.answer({ ...running, merges: [jobs, schools] });
+    await page.click('retire');
+    expect(page.button('confirm')).toBeDefined();
+    await page.settle(1_500);
+    await page.answerRun('r', 'running');
+    // a change was rejected: the same newest revision, and the one in use is shown again
+    const keep = { ...jobs.keep, shownRevisionId: 'shown-a0' };
+    await page.answer({ ...running, merges: [{ ...jobs, keep }, schools] });
+    expect(page.button('confirm')).toBeUndefined();
+  });
+
   it('compares no lines while something is left to merge', async () => {
     const page = await open({ given: { merges: [jobs], lines: [pair('x', 'y')], toCompare: 1 } });
     expect(page.text('[data-test="merge-first"]')).toContain('Merge these first');
@@ -403,7 +509,10 @@ describe('DoublesPage', () => {
     expect(page.text(`[data-test="${name}"] [role="alert"]`)).toBe('');
   });
 
-  it('asks again when a line changed after the first click', async () => {
+  it.each<[string, Partial<DoubleFact>]>([
+    ['a line changed', { basedOnRevisionId: 'rev-y2', shownRevisionId: 'shown-y2' }],
+    ['another version of a line is shown', { shownRevisionId: 'shown-y0' }],
+  ])('asks again when %s after the first click', async (_, parts) => {
     const running = { toCompare: 1, run: { id: 'r', status: 'running' as const } };
     const page = await open({ given: { ...running, lines: [pair('x', 'y')] } });
     await page.answerRun('r', 'running');
@@ -413,7 +522,7 @@ describe('DoublesPage', () => {
     await page.settle(1_500);
     await page.answerRun('r', 'running');
     const changed = pair('x', 'y');
-    changed.second = { ...changed.second, basedOnRevisionId: 'rev-y2', payload: line('Other') };
+    changed.second = { ...changed.second, ...parts, payload: line('Other') };
     await page.answer({ ...running, lines: [changed] });
     expect(page.button('confirm')).toBeUndefined();
   });
@@ -429,8 +538,8 @@ describe('DoublesPage', () => {
     await page.decide(name);
     const request = page.http.expectOne({ method: 'POST', url: '/api/facts/doubles/lines' });
     expect(request.request.body).toEqual({
-      first: { factId: 'x', basedOnRevisionId: 'rev-x' },
-      second: { factId: 'y', basedOnRevisionId: 'rev-y' },
+      first: { factId: 'x', basedOnRevisionId: 'rev-x', shownRevisionId: 'shown-x' },
+      second: { factId: 'y', basedOnRevisionId: 'rev-y', shownRevisionId: 'shown-y' },
       keep,
     });
     expect(page.button('keep-both', 2).disabled).toBe(true);

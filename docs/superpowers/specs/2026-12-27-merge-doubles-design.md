@@ -67,10 +67,18 @@ In the transaction that saves the facts:
 ## Doubles already in the record
 
 `GET /api/facts/doubles` computes them on every read; nothing is stored. A group is offered only when each of its facts
-matches exactly the same facts. Rejected facts are left out. The one that is kept is the one in use, else the older.
+matches exactly the same facts. Rejected facts are left out. The one that is kept is the one in use, else the older. Each
+group also gives `merged`, what the kept fact says after the merge and its approval, made by the function that the merge
+proposes with.
 
-`POST /api/facts/doubles/merge` takes the kept fact, the others and their newest revisions, and answers 409 when the group
-is no longer what was shown. In one transaction:
+The page shows each group as one table of the kept fact's fields, **Now** beside **After the merge**: what is added is
+marked in words and stands first. Under it, for each double, what it states that the result doesn't hold, field by field
+(a date that the result gives more exactly is held), or that everything it states is in the result. Then whether the merge
+leaves a change to approve, and for a job, project or school how many further facts move under the kept one.
+
+`POST /api/facts/doubles/merge` takes the kept fact, the others, their newest revisions and the versions that were shown
+(a rejection shows another without a new revision), and answers 409 when the group is no longer what was shown. In one
+transaction:
 
 1. What the newest version of each other one adds to the kept fact (a value that it leaves empty, a skill of a line)
    is proposed as one pending revision of the kept fact, on top of its
@@ -109,7 +117,7 @@ ones last.
 
 A pair is shown while both lines are in use or waiting, stand in one job or project, and are the revisions that were
 compared. The user chooses **Keep both**, **Keep the first** or **Keep the second** (the other is retired):
-`POST /api/facts/doubles/lines`. The choice is remembered for the two facts, with the one that was dropped. Nothing is preselected, and nothing happens by itself. Lines of two
+`POST /api/facts/doubles/lines`, with the versions that were shown. The choice is remembered for the two facts, with the one that was dropped. Nothing is preselected, and nothing happens by itself. Lines of two
 jobs are compared only after the jobs are merged.
 
 **Not included:** merging lines into one text, comparing lines of one source with each other, undoing a merge.

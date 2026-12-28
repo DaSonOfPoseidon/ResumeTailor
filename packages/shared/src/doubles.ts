@@ -20,6 +20,8 @@ export type DoubleFact = {
   factId: string;
   // the newest revision when it was shown, which a decision is based on; the payload may be the older one in use
   basedOnRevisionId: string;
+  // the version whose payload this is
+  shownRevisionId: string;
   containerId: string | null;
   payload: FactPayload;
   inUse: boolean;
@@ -41,12 +43,18 @@ export const MergeDoublesRequest = z.object({
   otherFactIds: z.array(z.uuid()),
   // the newest revision of each of those facts, as they were shown
   basedOnRevisionIds: z.array(z.uuid()),
+  // and the version of each that was shown, which a decision changes without a new revision
+  shownRevisionIds: z.array(z.uuid()),
 });
 export type MergeDoublesRequest = z.infer<typeof MergeDoublesRequest>;
 // the pending revision of the kept fact with what the others added to it, if they added anything
 export type MergeDoublesResponse = { proposedRevisionId: string | null };
 
-const shownLine = z.object({ factId: z.uuid(), basedOnRevisionId: z.uuid() });
+const shownLine = z.object({
+  factId: z.uuid(),
+  basedOnRevisionId: z.uuid(),
+  shownRevisionId: z.uuid(),
+});
 export const DecideLinesRequest = z.object({
   first: shownLine,
   second: shownLine,

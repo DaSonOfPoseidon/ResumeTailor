@@ -87,6 +87,9 @@ const HEADS: Record<ContainerKind, FactKind> = {
   school: 'education',
 };
 
+// whether a fact of this kind is the one that says what its job, project or school is
+export const isHead = (kind: FactKind) => Object.values(HEADS).includes(kind);
+
 const headsOf = (container: ContainerResponse, facts: FactResponse[]) =>
   facts.filter(
     (fact) =>

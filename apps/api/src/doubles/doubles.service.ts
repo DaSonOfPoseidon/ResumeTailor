@@ -45,6 +45,7 @@ const shownOf = ({ current, newest }: RecordedFact) =>
 const view = (fact: RecordedFact): DoubleFact => ({
   factId: fact.factId,
   basedOnRevisionId: fact.newest.id,
+  shownRevisionId: shownOf(fact).id,
   containerId: fact.containerId,
   payload: shownOf(fact).payload,
   inUse: fact.inUse,
@@ -149,6 +150,7 @@ export class DoublesService implements OnModuleInit {
     keepFactId,
     otherFactIds,
     basedOnRevisionIds,
+    shownRevisionIds,
   }: MergeDoublesRequest): Promise<MergeDoublesResponse> {
     return this.db.transaction(async (tx) => {
       await this.facts.lockRecord(tx);
@@ -163,6 +165,11 @@ export class DoublesService implements OnModuleInit {
         !sameIds(
           [group.keep, ...group.others].map(({ newest }) => newest.id),
           basedOnRevisionIds,
+        ) ||
+        // what was shown is what gets merged
+        !sameIds(
+          [group.keep, ...group.others].map((fact) => shownOf(fact).id),
+          shownRevisionIds,
         )
       ) {
         throw new ConflictException('Your record changed since you opened it. Look again.');
@@ -201,7 +208,9 @@ export class DoublesService implements OnModuleInit {
           a.factId === first.factId &&
           b.factId === second.factId &&
           a.basedOnRevisionId === first.basedOnRevisionId &&
-          b.basedOnRevisionId === second.basedOnRevisionId,
+          b.basedOnRevisionId === second.basedOnRevisionId &&
+          a.shownRevisionId === first.shownRevisionId &&
+          b.shownRevisionId === second.shownRevisionId,
       );
       if (!listed) {
         throw new ConflictException('These lines changed since you opened them. Look again.');
@@ -411,12 +420,14 @@ export class DoublesService implements OnModuleInit {
 const asDouble = ({
   factId,
   basedOnRevisionId,
+  shownRevisionId,
   containerId,
   payload,
   inUse,
 }: Line): DoubleFact => ({
   factId,
   basedOnRevisionId,
+  shownRevisionId,
   containerId,
   payload,
   inUse,
