@@ -49,12 +49,26 @@ const revision = (
   note: null,
   createdAt: '2026-12-22T00:00:00Z',
 });
+// `previous` is the version before the newest, where nothing is in use and it wasn't rejected
 const factOf = (
   id: string,
   newest: FactRevisionResponse,
   current: FactRevisionResponse | null = null,
   status: FactResponse['status'] = 'active',
-): FactResponse => ({ id, kind: 'accomplishment', containerId: 'job', status, current, newest });
+  previous: FactRevisionResponse | null = null,
+): FactResponse => ({
+  id,
+  kind: 'accomplishment',
+  containerId: 'job',
+  status,
+  current,
+  newest,
+  // as the API fills it
+  before:
+    newest.status === 'pending' && newest.number > 1
+      ? ((current ?? previous)?.payload ?? null)
+      : null,
+});
 
 async function settle(fixture: ComponentFixture<unknown>): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve));
@@ -157,20 +171,98 @@ describe('FactsPage', () => {
     expect(link()?.textContent!.trim()).toBe(text);
   });
 
-  it('shows the version in use and the changed one side by side', async () => {
+  const squeezed = (element: Element) => element.textContent!.replace(/\s+/g, ' ').trim();
+  const heads = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll('app-fact-changes thead th'), squeezed);
+  const changes = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll('tbody.changed tr'), (row) => [
+      squeezed(row.querySelector('th')!),
+      ...Array.from(row.querySelectorAll('.value'), squeezed),
+    ]);
+  // every button is described by something that is on the page
+  const describedAll = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll('[aria-describedby]'), (button) =>
+      root.querySelector(`#${button.getAttribute('aria-describedby')}`),
+    ).every((target) => target !== null);
+
+  it('shows a waiting change of a fact in use field by field', async () => {
     const { versions, root } = await render([
       factOf('f', revision('r2', 'New text', 'pending', 2), revision('r1', 'Old text', 'approved')),
     ]);
-    expect(versions()).toEqual([
-      ['In use', 'Old text'],
-      ['Waiting', 'New text'],
-    ]);
+    expect(versions()).toEqual([['Waiting', 'New text']]);
+    expect(heads(root)).toEqual(['Field', 'In use now', 'After you approve']);
+    expect(changes(root)).toEqual([['Line Changed', 'Old text', 'New text']]);
+    expect(root.querySelector('tbody.same')!.textContent).toContain(
+      'reduced page load time by 30%',
+    );
     expect(root.querySelector('[data-test="summary"]')!.textContent).toContain(
       '1 in use, 1 waiting for you',
     );
     expect(root.querySelector('h2')!.textContent).toBe('Example Works');
+    for (const name of ['approve', 'reject', 'edit', 'retire']) {
+      const id = root.querySelector(`[data-test="${name}"]`)!.getAttribute('aria-describedby')!;
+      expect(squeezed(root.querySelector(`#${id}`)!)).toBe('New text');
+    }
+    expect(describedAll(root)).toBe(true);
+    expect(root.querySelector('[data-test="reject-drops"]')).toBeNull();
+  });
+
+  it('compares a change of a fact that was never in use with the version before', async () => {
+    const before = revision('r1', 'First text', 'superseded');
+    const { root } = await render([
+      factOf('f', revision('r2', 'Second text', 'pending', 2), null, 'active', before),
+    ]);
+    expect(heads(root)).toEqual(['Field', 'Now, not in use yet', 'After you approve']);
+    expect(changes(root)).toEqual([['Line Changed', 'First text', 'Second text']]);
+    expect(squeezed(root.querySelector('[data-test="reject-drops"]')!)).toBe(
+      'Rejecting drops this fact, not only the change.',
+    );
+    expect(describedAll(root)).toBe(true);
+  });
+
+  it.each([
+    ['a fact that waits for the first time', factOf('f', revision('r1', 'Text', 'pending'))],
+    [
+      'a change of a rejected version',
+      factOf('f', revision('r2', 'Text', 'pending', 2), null, 'active', null),
+    ],
+    [
+      'a fact in use',
+      factOf('f', revision('r1', 'Text', 'approved'), revision('r1', 'Text', 'approved')),
+    ],
+  ])('shows %s as text, with nothing to compare', async (_, fact) => {
+    const { root, versions } = await render([fact]);
+    expect(versions()).toHaveLength(1);
+    expect(root.querySelector('app-fact-changes')).toBeNull();
+    expect(root.querySelector('[data-test="reject-drops"]')).toBeNull();
     expect(root.textContent).toContain('Result: reduced page load time by 30%');
-    expect(root.textContent).toContain('What you did: cut');
+    expect(describedAll(root)).toBe(true);
+  });
+
+  it('shows a retired fact with a change as it is', async () => {
+    const current = revision('r1', 'Old text', 'approved');
+    const { root, versions, fixture } = await render([
+      factOf('f', revision('r2', 'New text', 'pending', 2), current, 'retired'),
+    ]);
+    const box = root.querySelector<HTMLInputElement>('input[name="all"]')!;
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    await settle(fixture);
+    expect(versions()).toEqual([
+      ['Retired', 'Old text'],
+      ['Retired', 'New text'],
+    ]);
+    expect(root.querySelector('app-fact-changes')).toBeNull();
+  });
+
+  it('keeps the changes in view while the change is edited', async () => {
+    const { root, click } = await render([
+      factOf('f', revision('r2', 'New text', 'pending', 2), revision('r1', 'Old text', 'approved')),
+    ]);
+    await click('edit');
+    expect(root.querySelector('form')).not.toBeNull();
+    expect(changes(root)).toEqual([['Line Changed', 'Old text', 'New text']]);
+    expect(root.querySelector<HTMLTextAreaElement>('[name="text"]')!.value).toBe('New text');
   });
 
   it('approves the version that is shown, and loads the result', async () => {
@@ -405,7 +497,8 @@ describe('FactsPage', () => {
       .expectOne('/api/facts/f/revisions')
       .flush({ message: 'Changed since you opened it' }, { status: 409, statusText: 'Conflict' });
     await settle(fixture);
-    await answer([factOf('f', revision('r2', 'Theirs', 'pending', 2))]);
+    const mine = revision('r1', 'Text', 'superseded');
+    await answer([factOf('f', revision('r2', 'Theirs', 'pending', 2), null, 'active', mine)]);
     expect(versions()).toEqual([['Waiting', 'Theirs']]);
     expect(text().value).toBe('Mine');
     expect(root.querySelector('[role="alert"]')!.textContent).toContain('Changed since');

@@ -22,6 +22,7 @@ import {
 import { ConfirmButton } from '../shared/confirm-button';
 import { errorText } from '../shared/error-text';
 import { AddFact } from './add-fact';
+import { FactChanges } from './fact-changes';
 import { FactEditor } from './fact-editor';
 import { factText, STATUS_TEXT, uncoveredNote } from './fact-text';
 import { FactsApi, hasDoubles } from './facts-api';
@@ -30,7 +31,9 @@ import { isLive } from './new-fact';
 // What stands in the margin beside a version of a fact
 type Mark = 'in-use' | 'waiting' | 'rejected' | 'retired';
 type Version = { mark: Mark; label: string; revision: FactRevisionResponse };
-type Row = { fact: FactResponse; versions: Version[]; waiting: boolean };
+// what a waiting change is compared with, and what that is called
+type Change = { before: FactPayload; label: string };
+type Row = { fact: FactResponse; versions: Version[]; waiting: boolean; change: Change | null };
 type Group = {
   id: string;
   name: string;
@@ -50,15 +53,20 @@ const LOOSE: { id: string; name: string; kinds: FactResponse['kind'][] }[] = [
 
 function rowOf(fact: FactResponse, refusedOver?: string): Row {
   const retired = fact.status === 'retired';
+  const pending = fact.newest.status === 'pending';
+  // shown as one table of what changes, in place of the version in use and the changed one
+  const change =
+    !retired && pending && fact.before !== null
+      ? { before: fact.before, label: fact.current ? 'In use now' : 'Now, not in use yet' }
+      : null;
   const versions: Version[] = [];
-  if (fact.current) {
+  if (fact.current && !change) {
     versions.push(
       retired
         ? { mark: 'retired', label: 'Retired', revision: fact.current }
         : { mark: 'in-use', label: 'In use', revision: fact.current },
     );
   }
-  const pending = fact.newest.status === 'pending';
   // a rejected change of a fact in use is only in its history, unless a save was refused over it
   const shown = pending || fact.newest.id === refusedOver;
   if (fact.current === null || (shown && fact.newest.id !== fact.current.id)) {
@@ -70,7 +78,7 @@ function rowOf(fact: FactResponse, refusedOver?: string): Row {
           : { mark: 'rejected', label: 'Rejected', revision: fact.newest },
     );
   }
-  return { fact, versions, waiting: !retired && pending };
+  return { fact, versions, waiting: !retired && pending, change };
 }
 
 // A project's own fact heads its group, so it comes first; the rest keep their order
@@ -83,7 +91,7 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
 // The master record: every fact with its state in the margin
 @Component({
   selector: 'app-facts-page',
-  imports: [RouterLink, ConfirmButton, FactEditor, AddFact],
+  imports: [RouterLink, ConfirmButton, FactEditor, AddFact, FactChanges],
   template: `
     <h1>Your record</h1>
     @if (error()) {
@@ -180,12 +188,26 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
                 @for (version of row.versions; track version.revision.id) {
                   <div class="version" [class]="version.mark" data-test="version">
                     <span class="mark">{{ version.label }}</span>
-                    <div [id]="'text-' + version.revision.id">
-                      <p class="main">{{ text(version.revision).main }}</p>
-                      @for (detail of text(version.revision).details; track $index) {
-                        <p class="detail">{{ detail }}</p>
-                      }
-                    </div>
+                    @if (row.change; as change) {
+                      <div>
+                        <div [id]="'text-' + version.revision.id">
+                          <p class="main">{{ text(version.revision).main }}</p>
+                        </div>
+                        <app-fact-changes
+                          [before]="change.before"
+                          [after]="version.revision.payload"
+                          [beforeLabel]="change.label"
+                          afterLabel="After you approve"
+                        />
+                      </div>
+                    } @else {
+                      <div [id]="'text-' + version.revision.id">
+                        <p class="main">{{ text(version.revision).main }}</p>
+                        @for (detail of text(version.revision).details; track $index) {
+                          <p class="detail">{{ detail }}</p>
+                        }
+                      </div>
+                    }
                   </div>
                 }
                 @if (editing()?.factId === row.fact.id) {
@@ -208,6 +230,11 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
                   }
                   @if (lacksEmployer(row)) {
                     <p class="note beside" data-test="no-employer">This job has no employer.</p>
+                  }
+                  @if (row.change && !row.fact.current) {
+                    <p class="note beside" data-test="reject-drops">
+                      Rejecting drops this fact, not only the change.
+                    </p>
                   }
                   <div class="actions beside">
                     @if (row.waiting) {
@@ -244,7 +271,7 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
                       <app-confirm-button
                         label="Stop using"
                         question="Stop using this fact?"
-                        [describedBy]="'text-' + row.fact.current.id"
+                        [describedBy]="'text-' + row.versions[0]!.revision.id"
                         [disabled]="busy()"
                         (confirmed)="retire(row.fact)"
                       />

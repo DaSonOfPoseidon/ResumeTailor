@@ -9,6 +9,7 @@ const line = (containerId: string, source: string, text = 'Did sample work'): Li
   return {
     factId: `f${made}`,
     basedOnRevisionId: `r${made}`,
+    shownRevisionId: `r${made}`,
     revisionId: `r${made}`,
     containerId,
     source,

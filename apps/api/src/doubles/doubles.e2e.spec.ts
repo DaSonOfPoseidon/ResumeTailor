@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import {
+  type DoubleFact,
   type DoublesResponse,
   type DraftResponse,
   type FactPayload,
@@ -203,6 +204,7 @@ const mergeOf = ({ keep, others }: DoublesResponse['merges'][number]) => ({
   keepFactId: keep.factId,
   otherFactIds: others.map(({ factId }) => factId),
   basedOnRevisionIds: [keep, ...others].map(({ basedOnRevisionId }) => basedOnRevisionId),
+  shownRevisionIds: [keep, ...others].map(({ shownRevisionId }) => shownRevisionId),
 });
 async function merge(group: DoublesResponse['merges'][number]) {
   const res = await send('facts/doubles/merge').send(mergeOf(group)).expect(201);
@@ -237,9 +239,14 @@ const textOf = ({ payload }: { payload: FactPayload }) =>
 const shownPairs = async () =>
   (await doubles()).lines.map(({ first, second }) => [textOf(first), textOf(second)]);
 type Keep = 'both' | 'first' | 'second';
+const shownAs = ({ factId, basedOnRevisionId, shownRevisionId }: DoubleFact) => ({
+  factId,
+  basedOnRevisionId,
+  shownRevisionId,
+});
 const decisionOf = ({ first, second }: DoublesResponse['lines'][number], keep: Keep) => ({
-  first: { factId: first.factId, basedOnRevisionId: first.basedOnRevisionId },
-  second: { factId: second.factId, basedOnRevisionId: second.basedOnRevisionId },
+  first: shownAs(first),
+  second: shownAs(second),
   keep,
 });
 const decide = (pair: DoublesResponse['lines'][number], keep: Keep) =>
@@ -289,6 +296,7 @@ describe('GET /api/facts/doubles', () => {
     expect(merges[0]!.keep).toEqual({
       factId: used.factId,
       basedOnRevisionId: used.revisionId,
+      shownRevisionId: used.revisionId,
       containerId: used.containerId,
       payload: job(),
       inUse: true,
@@ -446,6 +454,101 @@ describe('POST /api/facts/doubles/merge', () => {
       .send({ ...mergeOf(fresh), otherFactIds: [] })
       .expect(409);
     expect((await doubles()).merges).toHaveLength(1);
+  });
+});
+
+describe('what a merge is shown to end in', () => {
+  const school = (
+    fields: Partial<Kind<'education'>>,
+    period: Kind<'education'>['period'],
+  ): FactPayload => ({
+    kind: 'education',
+    schemaVersion: 1,
+    institution: 'Example University',
+    credential: 'Bachelor of Science',
+    field: null,
+    period,
+    ...fields,
+  });
+  const open = { start: '2020', end: null };
+  async function twoLines() {
+    const { containerId } = await held();
+    await approved(containerId, did('Same line'), resume);
+    await approved(
+      containerId,
+      did('Same line', { method: 'by hand', skills: ['Go'] }),
+      profilePdf,
+    );
+  }
+
+  it.each<[string, () => Promise<unknown>]>([
+    [
+      'a job',
+      async () => {
+        await held(job({ period: open }));
+        await held(job({ location: 'Springfield' }));
+      },
+    ],
+    [
+      'a school',
+      async () => {
+        const first = await container('school');
+        await approved(first, school({}, { start: '2019', end: null }));
+        const second = await container('school');
+        await approved(second, school({ field: 'Math' }, { start: null, end: '2019' }));
+      },
+    ],
+    ['a line', twoLines],
+    [
+      'three doubles',
+      async () => {
+        await held(job({ period: open }));
+        await held(job({ location: 'Springfield', period: { start: null, end: null } }));
+        await held(job({ period: { start: '2020', end: 'present' } }));
+      },
+    ],
+  ])('lists for %s what the merge then proposes', async (_, make) => {
+    await make();
+    const [group, ...more] = (await doubles()).merges;
+    expect(more).toEqual([]);
+
+    const { proposedRevisionId } = await merge(group!);
+
+    const { newest } = await factOf(group!.keep.factId);
+    expect(newest.id).toBe(proposedRevisionId);
+    expect(newest.payload).toEqual(group!.merged);
+    expect(group!.merged).not.toEqual(group!.keep.payload);
+  });
+
+  it.each(['the kept one', 'the double'])(
+    'refuses a merge once a rejection changed what was shown of %s',
+    async (which) => {
+      const kept = await held();
+      const other = await held();
+      const changed = which === 'the double' ? other : kept;
+      const { revisionId } = await facts.proposeRevision(
+        changed.factId,
+        job({ location: 'Springfield' }),
+        manual,
+      );
+      const [shown] = (await doubles()).merges;
+      // no new revision: the one in use is shown again
+      await facts.decide(revisionId, 'rejected');
+
+      await send('facts/doubles/merge').send(mergeOf(shown!)).expect(409);
+      expect((await factOf(other.factId)).status).toBe('active');
+
+      await merge((await doubles()).merges[0]!);
+    },
+  );
+
+  it('lists the kept one as it is where the double adds nothing', async () => {
+    await held();
+    await held();
+    const [group] = (await doubles()).merges;
+
+    expect(group!.merged).toEqual(group!.keep.payload);
+    expect(await merge(group!)).toEqual({ proposedRevisionId: null });
   });
 });
 
@@ -692,6 +795,29 @@ describe('lines that may say the same', () => {
     await facts.proposeRevision(third.factId, did('Made another dashboard'), manual);
 
     await decide(pair!, 'second').expect(409);
+
+    expect((await factOf(third.factId)).status).toBe('active');
+  });
+
+  it('refuses a decision once a rejection changed which text a line shows', async () => {
+    const { third } = await lines();
+    local = comparer(about('dashboard'));
+    await compare();
+    const { revisionId } = await facts.proposeRevision(
+      third.factId,
+      did('Made another dashboard'),
+      manual,
+    );
+    await compare();
+    const [pair] = (await doubles()).lines;
+    expect(textOf(pair!.second)).toBe('Made another dashboard');
+    // no new revision: the text in use is shown again, in a pair that was compared before
+    await facts.decide(revisionId, 'rejected');
+    expect(await shownPairs()).toEqual([
+      ['Built a ticket dashboard', 'Made a dashboard for tickets'],
+    ]);
+
+    await decide(pair!, 'first').expect(409);
 
     expect((await factOf(third.factId)).status).toBe('active');
   });

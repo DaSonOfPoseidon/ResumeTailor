@@ -23,9 +23,10 @@ import { ModelNote } from '../applications/model-note';
 import { ConfirmButton } from '../shared/confirm-button';
 import { errorText } from '../shared/error-text';
 import { RunStatus } from '../shared/run-status';
+import { FactChanges, notCarried } from './fact-changes';
 import { factText } from './fact-text';
 import { FactsApi } from './facts-api';
-import { placeName } from './new-fact';
+import { isHead, isLive, placeName } from './new-fact';
 
 type Group = DoublesResponse['merges'][number];
 type Pair = DoublesResponse['lines'][number];
@@ -46,31 +47,32 @@ const groupKey = ({ keep }: Group) => keep.factId;
 const pairKey = ({ first, second }: Pair) => `${first.factId} ${second.factId}`;
 // another for a changed line, so that the question under a pair is about the lines that it shows
 const versionOf = ({ first, second }: Pair) =>
-  `${first.basedOnRevisionId} ${second.basedOnRevisionId}`;
+  [first, second]
+    .map(({ basedOnRevisionId, shownRevisionId }) => `${basedOnRevisionId} ${shownRevisionId}`)
+    .join(' ');
 const requestOf = ({ keep, others }: Group) => ({
   keepFactId: keep.factId,
   otherFactIds: others.map(({ factId }) => factId),
   basedOnRevisionIds: [keep, ...others].map(({ basedOnRevisionId }) => basedOnRevisionId),
+  shownRevisionIds: [keep, ...others].map(({ shownRevisionId }) => shownRevisionId),
 });
 
-// What each copy states that not all of them do, or null where they state the same
-function copiesOf({ keep, others }: Group): { label: string; states: string[] }[] | null {
-  const stated = [keep, ...others].map(({ payload }) => {
-    const { main, details } = factText(payload);
-    return [main, ...details];
-  });
-  const own = stated.map((states) =>
-    states.filter((state) => !stated.every((other) => other.includes(state))),
+// whether two payloads state the same, in whatever order their keys stand
+function samePayload(a: unknown, b: unknown): boolean {
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
+    return a === b;
+  }
+  const entries = Object.entries(a);
+  return (
+    entries.length === Object.keys(b).length &&
+    entries.every(([key, value]) => samePayload(value, (b as Record<string, unknown>)[key]))
   );
-  return own.every((states) => states.length === 0)
-    ? null
-    : own.map((states, i) => ({ label: i === 0 ? 'Kept' : 'Double', states }));
 }
 
 // What is in the record twice, merged with a click, and then the lines that may say the same
 @Component({
   selector: 'app-doubles-page',
-  imports: [RouterLink, ModelNote, RunStatus, ConfirmButton],
+  imports: [RouterLink, ModelNote, RunStatus, ConfirmButton, FactChanges],
   template: `
     <h1>Doubles</h1>
     <p><a routerLink="/facts">Back to your record</a></p>
@@ -107,19 +109,44 @@ function copiesOf({ keep, others }: Group): { label: string; states: string[] }[
           @for (group of d.merges; track group.keep.factId; let i = $index) {
             <div class="group" data-test="group" [attr.data-key]="group.keep.factId">
               <h3 [id]="'group-' + i" tabindex="-1">{{ name(group) }}</h3>
-              @if (copies(group); as all) {
-                <ul>
-                  @for (copy of all; track $index) {
-                    <li data-test="copy">
-                      <span class="mark">{{ copy.label }}</span>
-                      @for (state of copy.states; track $index) {
-                        <span>{{ state }}</span>
+              <app-fact-changes
+                [before]="group.keep.payload"
+                [after]="group.merged"
+                [beforeLabel]="nowLabel(group.keep)"
+                afterLabel="After the merge"
+              />
+              @for (other of group.others; track other.factId; let at = $index) {
+                @let gone = lost(group.merged, other.payload);
+                <div data-test="double">
+                  @if (gone.length > 0) {
+                    <p>Not carried over from {{ doubleName(group, at) }}:</p>
+                    <ul>
+                      @for (field of gone; track field.name) {
+                        <li>{{ field.name }}: {{ field.values.join('; ') }}</li>
                       }
-                    </li>
+                    </ul>
+                  } @else {
+                    <p class="note">
+                      Everything {{ doubleName(group, at) }} states is in the result.
+                    </p>
                   }
-                </ul>
-              } @else {
-                <p class="note">The copies say the same.</p>
+                </div>
+              }
+              <p data-test="outcome">
+                @if (adds(group)) {
+                  The merge makes this change wait for your approval in your record. Until then,
+                  {{ group.keep.inUse ? 'what is in use now stays' : 'the fact isn’t used' }}.
+                } @else {
+                  The kept one doesn’t change;
+                  {{ group.others.length > 1 ? 'the doubles go' : 'the double goes' }}.
+                }
+              </p>
+              @if (moving(group); as count) {
+                <p data-test="moves">
+                  {{ count }} more {{ count === 1 ? 'fact' : 'facts' }} of the
+                  {{ group.others.length > 1 ? 'doubles' : 'double' }}
+                  {{ count === 1 ? 'moves' : 'move' }} under the kept one.
+                </p>
               }
               @if (failure()?.at === group.keep.factId) {
                 <p role="alert" class="error" data-test="failure" tabindex="-1">
@@ -242,15 +269,11 @@ function copiesOf({ keep, others }: Group): { label: string; states: string[] }[
     [data-test='done']:empty {
       margin: 0;
     }
-    ul {
-      padding: 0;
-      list-style: none;
+    [data-test='double'] p {
+      margin: 0 0 var(--space-1);
     }
-    li {
-      margin-bottom: var(--space-2);
-    }
-    li span {
-      display: block;
+    [data-test='double'] ul {
+      margin: 0 0 var(--space-2);
     }
     .mark {
       color: var(--quiet);
@@ -303,8 +326,9 @@ export class DoublesPage {
   private latest = Promise.resolve();
   private reading = false;
 
+  // another for other groups or other versions of them
   protected readonly mergeKey = computed(() =>
-    (this.data()?.merges ?? []).flatMap((group) => requestOf(group).basedOnRevisionIds).join(),
+    JSON.stringify((this.data()?.merges ?? []).map(requestOf)),
   );
   // offered once nothing is left to merge, while lines are not compared and none are being compared
   protected readonly offers = computed(() => {
@@ -324,7 +348,7 @@ export class DoublesPage {
   ];
   protected readonly key = pairKey;
   protected readonly version = versionOf;
-  protected readonly copies = copiesOf;
+  protected readonly lost = notCarried;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => (this.left = true));
@@ -371,6 +395,34 @@ export class DoublesPage {
     }
     const prefix = PREFIXES[keep.payload.kind];
     return prefix === undefined ? main : `${prefix}: ${main}`;
+  }
+
+  protected nowLabel(keep: DoubleFact): string {
+    return this.use(keep) === 'in use, with a change that waits'
+      ? 'Now, with a change that waits'
+      : 'Now';
+  }
+
+  protected doubleName({ others }: Group, at: number): string {
+    return others.length > 1 ? `double ${at + 1}` : 'the double';
+  }
+
+  // whether the merge proposes a change of the kept fact
+  protected adds({ keep, merged }: Group): boolean {
+    return !samePayload(keep.payload, merged);
+  }
+
+  // how many facts go under the kept job, project or school along with its doubles
+  protected moving({ keep, others }: Group): number {
+    if (!isHead(keep.payload.kind)) {
+      return 0;
+    }
+    const from = new Set(others.map(({ containerId }) => containerId));
+    from.delete(keep.containerId);
+    const merged = new Set([keep, ...others].map(({ factId }) => factId));
+    return this.record.facts.filter(
+      (fact) => from.has(fact.containerId) && !merged.has(fact.id) && isLive(fact),
+    ).length;
   }
 
   protected place({ containerId }: DoubleFact): string {
@@ -451,7 +503,11 @@ export class DoublesPage {
   }
 
   protected decide({ first, second }: Pair, keep: Keep): void {
-    const shown = ({ factId, basedOnRevisionId }: DoubleFact) => ({ factId, basedOnRevisionId });
+    const shown = ({ factId, basedOnRevisionId, shownRevisionId }: DoubleFact) => ({
+      factId,
+      basedOnRevisionId,
+      shownRevisionId,
+    });
     void this.act(pairKey({ first, second }), () =>
       this.api.decideLines({ first: shown(first), second: shown(second), keep }),
     );

@@ -162,6 +162,10 @@ The repo is `/srv/CodeServer/ResumeTailor`, an npm workspaces monorepo:
   - Approving the new revision (one transaction: add the decision event, then move the pointer) makes it
     current. Rejecting it leaves the current revision unchanged.
   - A fact that has never been approved has no current revision and isn't used anywhere.
+  - A waiting change is shown field by field before it is decided: what the fact says now beside what it will say,
+    with what is added, changed or removed marked in words. It is compared with the version in use, or where there is
+    none, with the version before it, unless that one was rejected. Rejecting a change of a fact that was never in use
+    drops the fact, and the page says so.
 - Facts are retired, never deleted, once any finalized version refers to them.
 - Containers (jobs, projects, schools) only group facts. Their dates come from `employment`, `project` and
   `education` revisions.

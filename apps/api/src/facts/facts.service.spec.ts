@@ -219,6 +219,52 @@ describe('revisions', () => {
   });
 });
 
+describe('what a waiting change is compared with', () => {
+  const beforeOf = async (factId: string) => (await viewOf(factId)).before;
+  async function inUseAs(name: string) {
+    const { factId, revisionId } = await facts.createFact(null, skill(name), manual);
+    await facts.decide(revisionId, 'approved');
+    return factId;
+  }
+
+  it('is nothing while the first version waits, and once it is decided', async () => {
+    const { factId, revisionId } = await facts.createFact(null, skill('Go'), manual);
+    expect(await beforeOf(factId)).toBeNull();
+    await facts.decide(revisionId, 'approved');
+    expect(await beforeOf(factId)).toBeNull();
+  });
+
+  it('is the version in use, also where the waiting one replaced another', async () => {
+    const factId = await inUseAs('Go');
+    await facts.proposeRevision(factId, skill('Golang'), manual);
+    expect(await beforeOf(factId)).toEqual(skill('Go'));
+    await facts.proposeRevision(factId, skill('Go 1.23'), manual);
+    expect(await beforeOf(factId)).toEqual(skill('Go'));
+  });
+
+  it('is the version just before the newest where nothing is in use', async () => {
+    const { factId } = await facts.createFact(null, skill('Go'), manual);
+    await facts.proposeRevision(factId, skill('Golang'), manual);
+    expect(await beforeOf(factId)).toEqual(skill('Go'));
+    await facts.proposeRevision(factId, skill('Go 1.23'), manual);
+    expect(await beforeOf(factId)).toEqual(skill('Golang'));
+  });
+
+  it('is nothing where nothing is in use and the version before was rejected', async () => {
+    const { factId, revisionId } = await facts.createFact(null, skill('Go'), manual);
+    await facts.decide(revisionId, 'rejected');
+    await facts.proposeRevision(factId, skill('Golang'), manual);
+    expect(await beforeOf(factId)).toBeNull();
+  });
+
+  it('is nothing once the change is rejected', async () => {
+    const factId = await inUseAs('Go');
+    const { revisionId } = await facts.proposeRevision(factId, skill('Golang'), manual);
+    await facts.decide(revisionId, 'rejected');
+    expect(await beforeOf(factId)).toBeNull();
+  });
+});
+
 describe('filling the gaps', () => {
   const bare = done({ action: null });
   const dismissedOf = async (factId: string) =>

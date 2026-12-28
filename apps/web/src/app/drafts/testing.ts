@@ -52,6 +52,7 @@ export const fact = (
     status: 'active',
     current: revision,
     newest: revision,
+    before: null,
   };
 };
 
