@@ -122,6 +122,7 @@ const fact = (
     status,
     current: approved ? revision : null,
     newest: revision,
+    before: null,
   };
 };
 const record = (facts = [fact('f1', 'r1')]): FactsResponse => ({

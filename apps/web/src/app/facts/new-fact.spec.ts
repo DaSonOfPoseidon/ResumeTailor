@@ -37,6 +37,7 @@ describe('placeName', () => {
       status: 'active',
       current: revision,
       newest: revision,
+      before: null,
       ...parts,
     };
   };

@@ -78,6 +78,7 @@ const factOf = (
     status: 'active',
     current: status === 'approved' ? revision : null,
     newest: revision,
+    before: null,
   };
 };
 const skillClaim = (id: string, skill: string): FactResponse =>

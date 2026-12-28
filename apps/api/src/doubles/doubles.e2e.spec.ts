@@ -449,6 +449,79 @@ describe('POST /api/facts/doubles/merge', () => {
   });
 });
 
+describe('what a merge is shown to end in', () => {
+  const school = (
+    fields: Partial<Kind<'education'>>,
+    period: Kind<'education'>['period'],
+  ): FactPayload => ({
+    kind: 'education',
+    schemaVersion: 1,
+    institution: 'Example University',
+    credential: 'Bachelor of Science',
+    field: null,
+    period,
+    ...fields,
+  });
+  const open = { start: '2020', end: null };
+  async function twoLines() {
+    const { containerId } = await held();
+    await approved(containerId, did('Same line'), resume);
+    await approved(
+      containerId,
+      did('Same line', { method: 'by hand', skills: ['Go'] }),
+      profilePdf,
+    );
+  }
+
+  it.each<[string, () => Promise<unknown>]>([
+    [
+      'a job',
+      async () => {
+        await held(job({ period: open }));
+        await held(job({ location: 'Springfield' }));
+      },
+    ],
+    [
+      'a school',
+      async () => {
+        const first = await container('school');
+        await approved(first, school({}, { start: '2019', end: null }));
+        const second = await container('school');
+        await approved(second, school({ field: 'Math' }, { start: null, end: '2019' }));
+      },
+    ],
+    ['a line', twoLines],
+    [
+      'three doubles',
+      async () => {
+        await held(job({ period: open }));
+        await held(job({ location: 'Springfield', period: { start: null, end: null } }));
+        await held(job({ period: { start: '2020', end: 'present' } }));
+      },
+    ],
+  ])('lists for %s what the merge then proposes', async (_, make) => {
+    await make();
+    const [group, ...more] = (await doubles()).merges;
+    expect(more).toEqual([]);
+
+    const { proposedRevisionId } = await merge(group!);
+
+    const { newest } = await factOf(group!.keep.factId);
+    expect(newest.id).toBe(proposedRevisionId);
+    expect(newest.payload).toEqual(group!.merged);
+    expect(group!.merged).not.toEqual(group!.keep.payload);
+  });
+
+  it('lists the kept one as it is where the double adds nothing', async () => {
+    await held();
+    await held();
+    const [group] = (await doubles()).merges;
+
+    expect(group!.merged).toEqual(group!.keep.payload);
+    expect(await merge(group!)).toEqual({ proposedRevisionId: null });
+  });
+});
+
 describe('a merge and an open draft', () => {
   const line = (text: string, revisionId: string) => ({
     origin: 'worded' as const,

@@ -27,8 +27,9 @@ export type DoubleFact = {
 export type DoublesResponse = {
   // the newest comparison of lines, if there was one
   run: Pick<RunResponse, 'id' | 'status'> | null;
-  // things that are in the record twice or more, each with the one that a merge keeps
-  merges: { keep: DoubleFact; others: DoubleFact[] }[];
+  // things that are in the record twice or more, each with the one that a merge keeps, and with what that one
+  // says after the merge and its approval, which is its own payload where nothing is added
+  merges: { keep: DoubleFact; others: DoubleFact[]; merged: FactPayload }[];
   // pairs of achievement lines that may say the same, the first being the one in use, or else the older
   lines: { first: DoubleFact; second: DoubleFact }[];
   // the jobs and projects with lines that are not compared yet

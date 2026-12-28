@@ -431,6 +431,7 @@ describe('liveFacts', () => {
     status: 'active',
     current: null,
     newest: revision(`r-${id}`, job(), 'pending'),
+    before: null,
     ...fields,
   });
 

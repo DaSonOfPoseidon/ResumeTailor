@@ -295,5 +295,8 @@ export type FactResponse = {
   // the approved revision in use, if there is one
   current: FactRevisionResponse | null;
   newest: FactRevisionResponse;
+  // what a waiting change is compared with: the version in use, or where nothing is in use, the one just before
+  // the newest, unless that one was rejected. Null where no change waits.
+  before: FactPayload | null;
 };
 export type FactsResponse = { containers: ContainerResponse[]; facts: FactResponse[] };

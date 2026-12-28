@@ -54,7 +54,15 @@ const factOf = (
   newest: FactRevisionResponse,
   current: FactRevisionResponse | null = null,
   status: FactResponse['status'] = 'active',
-): FactResponse => ({ id, kind: 'accomplishment', containerId: 'job', status, current, newest });
+): FactResponse => ({
+  id,
+  kind: 'accomplishment',
+  containerId: 'job',
+  status,
+  current,
+  newest,
+  before: null,
+});
 
 async function settle(fixture: ComponentFixture<unknown>): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve));

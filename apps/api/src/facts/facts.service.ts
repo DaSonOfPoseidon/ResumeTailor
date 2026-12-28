@@ -294,6 +294,22 @@ export class FactService {
     const byId = new Map(revisions.map((row) => [row.fact_revision.id, row]));
     const view = (row: (typeof revisions)[number], newestId: string) =>
       toRevision(row.fact_revision, row.fact_revision_decision, newestId);
+    const comparedWith = (
+      last: (typeof revisions)[number],
+      current: (typeof revisions)[number] | undefined,
+    ): FactPayload | null => {
+      const { number, previousRevisionId } = last.fact_revision;
+      if (last.fact_revision_decision !== null || number === 1) {
+        return null;
+      }
+      if (current) {
+        return current.fact_revision.payload;
+      }
+      const previous = byId.get(previousRevisionId!)!;
+      return previous.fact_revision_decision?.decision === 'rejected'
+        ? null
+        : previous.fact_revision.payload;
+    };
     return {
       containers,
       facts: facts.map((row): FactResponse => {
@@ -307,6 +323,7 @@ export class FactService {
           status: row.status,
           current: current ? view(current, last.fact_revision.id) : null,
           newest: view(last, last.fact_revision.id),
+          before: comparedWith(last, current),
         };
       }),
     };

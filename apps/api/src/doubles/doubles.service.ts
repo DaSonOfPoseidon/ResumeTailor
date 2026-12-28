@@ -71,6 +71,18 @@ function mergesOf(facts: RecordedFact[], canonical: Canonical): Group[] {
   });
 }
 
+// What the kept fact says with what the others add to it: its own payload, the very same, where they add nothing.
+// The list shows it and a merge proposes it.
+function mergedOf(keep: RecordedFact, others: RecordedFact[], canonical: Canonical): FactPayload {
+  // of each double its newest version only: what an older one says may be what the user corrected
+  return others
+    .map((other) => shownOf(other).payload)
+    .reduce(
+      (payload, other) => filled(payload, other, canonical) ?? payload,
+      shownOf(keep).payload,
+    );
+}
+
 const sameIds = (a: string[], b: string[]) =>
   a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
@@ -120,6 +132,7 @@ export class DoublesService implements OnModuleInit {
         merges: mergesOf(facts, canonical).map(({ keep, others }) => ({
           keep: view(keep),
           others: others.map(view),
+          merged: mergedOf(keep, others, canonical),
         })),
         lines: pairs.map(([first, second]) => ({
           first: asDouble(first),
@@ -235,12 +248,8 @@ export class DoublesService implements OnModuleInit {
     others: RecordedFact[],
     canonical: Canonical,
   ): Promise<string | null> {
-    const base: FactPayload = shownOf(keep).payload;
-    // of each double its newest version only: what an older one says may be what the user corrected
-    const merged = others
-      .map((other) => shownOf(other).payload)
-      .reduce((payload, other) => filled(payload, other, canonical) ?? payload, base);
-    if (merged === base) {
+    const merged = mergedOf(keep, others, canonical);
+    if (merged === shownOf(keep).payload) {
       return null;
     }
     const { revisionId } = await this.facts.proposeRevision(

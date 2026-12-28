@@ -53,14 +53,20 @@ const double = (
   ...parts,
 });
 
-const jobs = { keep: double('a', job(null)), others: [double('b', job('Springfield', '2020'))] };
+const jobs = {
+  keep: double('a', job(null)),
+  others: [double('b', job('Springfield', '2020'))],
+  merged: job('Springfield'),
+};
 const schools = {
   keep: double('c', school('Math')),
   others: [double('d', school('Math, Physics'))],
+  merged: school('Math'),
 };
 const skills = {
   keep: double('e', skill('Angular'), { containerId: null }),
   others: [double('f', skill('AngularJS'), { containerId: null })],
+  merged: skill('Angular'),
 };
 const pair = (first: string, second: string) => ({
   first: double(first, line(`Line ${first}`)),
@@ -222,7 +228,11 @@ describe('DoublesPage', () => {
   });
 
   it('says when the copies of a thing state the same', async () => {
-    const twice = { keep: double('a', job(null)), others: [double('b', job(null))] };
+    const twice = {
+      keep: double('a', job(null)),
+      others: [double('b', job(null))],
+      merged: job(null),
+    };
     const { text } = await open({ given: { merges: [twice] } });
     expect(text('[data-test="group"]')).toContain('The copies say the same.');
     expect(text('[data-test="copy"]')).toBe('');
@@ -232,6 +242,7 @@ describe('DoublesPage', () => {
     const twice = {
       keep: double('a', line('Sorted <b>mail</b>')),
       others: [double('b', line('Sorted <b>mail</b>'))],
+      merged: line('Sorted <b>mail</b>'),
     };
     const { text, root } = await open({ given: { merges: [twice] } });
     expect(text('h3')).toBe('Line in Example Works: Sorted <b>mail</b>');

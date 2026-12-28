@@ -22,6 +22,7 @@ const fact = (
   containerId,
   status: 'active',
   current: null,
+  before: null,
   newest: {
     id: `r-${id}`,
     number: 1,
