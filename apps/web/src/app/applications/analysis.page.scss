@@ -1,31 +1,80 @@
+@use '../shared/rows';
+
 // the posting, its link and what a model says of it may hold words longer than the screen
 :host {
   display: block;
   overflow-wrap: anywhere;
 }
 
+// what the posting is and how the applicant fits it, with the way to the resume at the right
+.top {
+  align-items: start;
+
+  > div {
+    flex: 1 1 20rem;
+    min-width: 0;
+  }
+}
+
 .company {
+  margin: var(--space-1) 0 0;
   color: var(--quiet);
 }
 
 // the page's main statement
 .statement {
+  margin: var(--space-2) 0 0;
   font-size: var(--step-2);
   font-weight: 650;
 }
 
-section {
-  padding-top: var(--space-3);
-  margin-top: var(--space-4);
-  border-top: 2px solid var(--ink);
+.before {
+  margin: var(--space-1) 0 0;
+}
 
-  > h2 {
-    margin-top: 0;
+// the button, or the button that has the resume written with where the facts go
+app-resume-link {
+  display: block;
+  max-width: 22rem;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 23rem);
+  column-gap: 2.5rem;
+  align-items: start;
+}
+
+section,
+app-run-status {
+  display: block;
+  margin-top: 2.25rem;
+}
+
+h2 {
+  margin: 0;
+}
+
+.main section > h2 {
+  @include rows.head;
+}
+
+// what is not a row starts where the text of the rows does
+.under {
+  padding-left: rows.$text-column;
+}
+
+// what an action did is said above the questions, where the focus goes when a settled one leaves
+[role='status'] {
+  margin: 0;
+
+  &:not(:empty) {
+    margin-top: 1.5rem;
   }
 }
 
-.flags {
-  border-top-color: var(--waiting);
+.failure {
+  margin: 1.5rem 0 0;
 }
 
 ul {
@@ -35,54 +84,90 @@ ul {
 }
 
 li {
-  margin-bottom: var(--space-3);
+  max-width: none;
 }
 
 blockquote {
-  padding-left: var(--space-3);
-  margin: 0 0 var(--space-2);
-  font-style: italic;
+  margin: 0;
   white-space: pre-line;
-}
+  quotes: '“' '”';
 
-.group {
-  margin-bottom: var(--space-4);
-}
-
-// The margin of the proof sheet, as on the record: solid for met, dashed for partly, dotted for the rest
-.item {
-  --mark: var(--quiet);
-
-  display: grid;
-  grid-template-columns: 7rem minmax(0, 60ch);
-  gap: var(--space-3);
-
-  > div {
-    padding-left: var(--space-3);
-    border-left: 4px dotted var(--mark);
+  &::before {
+    content: open-quote;
   }
 
+  &::after {
+    content: close-quote;
+  }
+}
+
+.flags > h2 {
+  border-bottom-color: var(--waiting);
+}
+
+.dropped > p {
+  margin: var(--space-3) 0 0;
+}
+
+.flags li,
+.dropped li {
+  padding: 0.7rem 0 0.7rem rows.$text-column;
+  border-bottom: 1px solid var(--line);
+
   p {
-    margin: 0 0 var(--space-1);
+    margin: 0;
+  }
+}
+
+// the note brings its own space above
+.changed {
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+h3 {
+  padding-top: var(--space-3);
+  padding-bottom: var(--space-2);
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+// what follows a choice is no side of it
+.choice {
+  margin-bottom: var(--space-3);
+}
+
+// The margin of the proof sheet, as on the record: solid for met, dashed for partly met and for an open
+// question, dotted for the rest
+.item,
+.ask {
+  --mark: var(--quiet);
+  --rule: var(--quiet);
+  border-bottom: 1px solid var(--line);
+  @include rows.row;
+
+  > div {
+    border-left-style: dotted;
   }
 }
 
 .mark {
-  color: var(--mark);
-  font-weight: 650;
-  text-align: right;
+  @include rows.mark;
 }
 
 .met {
   --mark: var(--in-use);
+  --rule: var(--in-use);
 
   > div {
     border-left-style: solid;
   }
 }
 
-.partial {
+.partial,
+.open {
   --mark: var(--waiting);
+  --rule: var(--waiting);
 
   > div {
     border-left-style: dashed;
@@ -91,34 +176,94 @@ blockquote {
 
 .not_met_confirmed {
   --mark: var(--problem);
+  --rule: var(--problem);
 }
 
 .term {
   font-weight: 650;
 }
 
+.source,
 .evidence {
-  margin-top: var(--space-2);
+  margin-top: var(--space-1);
+  color: var(--quiet);
+  font-size: var(--step--1);
+
+  blockquote {
+    display: inline;
+  }
 }
 
-pre {
-  max-height: 30rem;
-  overflow: auto;
-  padding: var(--space-2);
-  border-radius: 6px;
-  background: var(--raised);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+// The posting stays in view beside the rows, never taller than the window, and scrolls on its own
+.posting {
+  position: sticky;
+  top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-height: calc(100dvh - 2 * var(--space-3));
+
+  > * {
+    flex: none;
+  }
+
+  > p {
+    margin: var(--space-2) 0 0;
+  }
+
+  // a long address scrolls, and leaves room for the text. The padding keeps its focus ring whole.
+  > .link {
+    max-height: 7.5rem;
+    padding: 5px;
+    margin: 3px -5px -5px;
+    overflow-y: auto;
+  }
+
+  > pre {
+    flex: 0 1 auto;
+    min-height: 6rem;
+    padding: var(--space-3);
+    margin: var(--space-2) 0 0;
+    overflow: auto;
+    border-radius: 6px;
+    background: var(--raised);
+    font: inherit;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
 }
 
-@media (max-width: 48rem) {
-  .item {
+@media (max-width: 60rem) {
+  .columns {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0;
+  }
+
+  .posting {
+    position: static;
+    max-height: none;
+
+    > pre {
+      max-height: 30rem;
+    }
+  }
+}
+
+@media (max-width: 40rem) {
+  .main section > h2,
+  .flags li,
+  .dropped li,
+  .under {
+    padding-left: 0;
+  }
+
+  // the state stands above the text
+  .item,
+  .ask {
+    @include rows.narrow-row;
   }
 
   .mark {
-    padding-left: calc(var(--space-3) + 4px);
-    text-align: left;
+    @include rows.narrow-mark;
   }
 }

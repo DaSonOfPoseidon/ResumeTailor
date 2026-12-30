@@ -1,0 +1,50 @@
+// The margin of the proof sheet: the state of a row, then a rule, then what the row says. A row holds its
+// word in `--mark` and its rule in `--rule`.
+$mark: 7.5rem;
+$text-column: calc(#{$mark} + var(--space-3));
+
+// the line under the name of a list of rows, which stands over what they say
+@mixin head {
+  padding: 0 0 var(--space-2) $text-column;
+  border-bottom: 1px solid var(--ink);
+}
+
+@mixin row {
+  display: grid;
+  grid-template-columns: $mark minmax(0, 1fr);
+  column-gap: var(--space-3);
+
+  > div {
+    min-width: 0;
+    max-width: 70ch;
+    padding: 0.7rem 0 0.7rem var(--space-3);
+    border-left: 3px solid var(--rule);
+  }
+
+  p {
+    margin: 0;
+  }
+}
+
+@mixin mark {
+  padding-top: 0.75rem;
+  color: var(--mark);
+  font-size: var(--step--1);
+  font-weight: 600;
+  text-align: right;
+}
+
+// on a phone the word stands above the text
+@mixin narrow-row {
+  grid-template-columns: minmax(0, 1fr);
+
+  > div {
+    padding-top: 0.15rem;
+    padding-left: 0.75rem;
+  }
+}
+
+@mixin narrow-mark {
+  padding-top: 0.6rem;
+  text-align: left;
+}
