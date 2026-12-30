@@ -5,7 +5,6 @@ import {
   ElementRef,
   inject,
   input,
-  signal,
   viewChild,
 } from '@angular/core';
 import {
@@ -19,6 +18,7 @@ import {
 } from '@resumetailor/shared';
 import { factText, metricText } from '../facts/fact-text';
 import { ConfirmButton } from '../shared/confirm-button';
+import { RowMenu } from '../shared/row-menu';
 import { CHANGED, DraftStore, entriesOf, oneLine } from './draft-store';
 import { DraftsApi } from './drafts-api';
 
@@ -36,19 +36,29 @@ const accomplishmentOf = (fact: FactResponse) => {
 // One line of the resume, beside what stands against it
 @Component({
   selector: 'app-unit-card',
-  imports: [ConfirmButton],
+  imports: [ConfirmButton, RowMenu],
   template: `
-    <div class="mark">
+    <span class="mark">
       <span data-test="badge">{{ badge().word }}</span>
       @if (quoted()) {
         <span>Quoted as written</span>
       }
-    </div>
+      <!-- the margin has room under the word, so nothing below the line moves when a save starts -->
+      @if (!compact()) {
+        <span class="note" role="status" data-test="save-state">
+          @if (typed()?.state === 'saving') {
+            Saving…
+          } @else if (typed()?.state === 'failed') {
+            Not saved. {{ typed()!.message }}
+          }
+        </span>
+      }
+    </span>
     <div class="body">
       @if (compact()) {
         <p class="name">{{ unit().text }}</p>
         @for (problem of problems(); track $index) {
-          <p class="note why" data-test="problem">{{ problem.message }}</p>
+          <p class="note" data-test="problem">{{ problem.message }}</p>
         }
       } @else {
         <textarea
@@ -61,13 +71,6 @@ const accomplishmentOf = (fact: FactResponse) => {
           (blur)="store.save(unit().id)"
           (keydown.enter)="$event.preventDefault()"
         ></textarea>
-        <p class="note saving" role="status" data-test="save-state">
-          @if (typed()?.state === 'saving') {
-            Saving…
-          } @else if (typed()?.state === 'failed') {
-            Not saved. {{ typed()!.message }}
-          }
-        </p>
         @if (typed()?.state === 'conflict') {
           <div class="box" role="alert" data-test="conflict">
             <p>This line was changed somewhere else, so your text is not saved. It now says:</p>
@@ -93,7 +96,10 @@ const accomplishmentOf = (fact: FactResponse) => {
         @for (item of claims(); track item.at) {
           @if (item.claim.flagged) {
             <div class="box" data-test="claim">
-              <p>“{{ item.claim.text }}” {{ reasons[item.claim.status] }}.</p>
+              <p>
+                “<span class="highlight">{{ item.claim.text }}</span
+                >” {{ reasons[item.claim.status] }}.
+              </p>
               <p class="note">{{ item.claim.explanation }}</p>
               <details>
                 <summary>Point to the fact that backs it up</summary>
@@ -152,199 +158,78 @@ const accomplishmentOf = (fact: FactResponse) => {
             </div>
           </div>
         }
-        <details data-test="cited">
-          <summary>Facts it rests on ({{ cited().length }})</summary>
-          @for (fact of cited(); track $index) {
-            @if (fact) {
-              <p>{{ fact.line }}</p>
-              @for (result of fact.results; track result.id) {
-                <p class="note">Result: {{ result.text }}</p>
+        <div class="foot">
+          <details data-test="cited">
+            <summary>Facts it rests on ({{ cited().length }})</summary>
+            @for (fact of cited(); track $index) {
+              @if (fact) {
+                <p>{{ fact.line }}</p>
+                @for (result of fact.results; track result.id) {
+                  <p class="note">Result: {{ result.text }}</p>
+                }
+              } @else {
+                <p class="note">A fact that this line cites has changed or is no longer used.</p>
               }
-            } @else {
-              <p class="note">A fact that this line cites has changed or is no longer used.</p>
             }
-          }
-        </details>
-        @if (!quoted() && !store.writing() && wordings().length > 0) {
-          <details>
-            <summary>Insert a result</summary>
-            <div class="actions">
-              @for (words of wordings(); track words) {
-                <button type="button" data-test="insert" (click)="insert(words)">
-                  {{ words }}
-                </button>
-              }
-            </div>
           </details>
-        }
+          @if (!quoted() && !store.writing() && wordings().length > 0) {
+            <details>
+              <summary>Insert a result</summary>
+              <div class="actions">
+                @for (words of wordings(); track words) {
+                  <button type="button" data-test="insert" (click)="insert(words)">
+                    {{ words }}
+                  </button>
+                }
+              </div>
+            </details>
+          }
+        </div>
       }
-      <div class="actions">
-        @if (!truth().approvedAt && truth().problems.length === 0) {
-          <button
-            type="button"
-            class="primary"
-            data-test="approve"
-            [disabled]="locked()"
-            (click)="approve()"
-          >
-            Approve
-          </button>
-        }
-        @if (compact()) {
-          <button
-            type="button"
-            data-test="more"
-            [attr.aria-expanded]="open()"
-            [attr.aria-label]="'More: move or remove ' + unit().text"
-            (click)="open.set(!open())"
-          >
-            More
-          </button>
-        }
-        @if (!compact() || open()) {
-          <button
-            type="button"
-            data-test="up"
-            [disabled]="locked() || position() === 0"
-            (click)="move(-1)"
-          >
-            Move up
-          </button>
-          <button
-            type="button"
-            data-test="down"
-            [disabled]="locked() || position() === entry().units.length - 1"
-            (click)="move(1)"
-          >
-            Move down
-          </button>
-          <span data-test="remove">
-            <app-confirm-button
-              label="Remove"
-              question="Remove this line?"
-              [disabled]="locked()"
-              (confirmed)="remove()"
-            />
-          </span>
-        }
-      </div>
     </div>
+    <span class="tools">
+      @if (!truth().approvedAt && truth().problems.length === 0) {
+        <button
+          type="button"
+          class="primary"
+          data-test="approve"
+          [disabled]="locked()"
+          (click)="approve()"
+        >
+          Approve
+        </button>
+      }
+      <app-row-menu #menu [label]="'More actions for ' + menuName()">
+        <button
+          type="button"
+          data-test="up"
+          data-stay
+          [disabled]="locked() || position() === 0"
+          (click)="move(-1, menu)"
+        >
+          Move up
+        </button>
+        <button
+          type="button"
+          data-test="down"
+          data-stay
+          [disabled]="locked() || position() === entry().units.length - 1"
+          (click)="move(1, menu)"
+        >
+          Move down
+        </button>
+        <span data-test="remove">
+          <app-confirm-button
+            label="Remove"
+            question="Remove this line?"
+            [disabled]="locked()"
+            (confirmed)="remove()"
+          />
+        </span>
+      </app-row-menu>
+    </span>
   `,
-  // the margin of the proof sheet: how the line stands, in a word and in the kind of rule beside it
-  styles: `
-    :host {
-      --mark: var(--quiet);
-      display: grid;
-      grid-template-columns: 6rem minmax(0, 1fr);
-      gap: var(--space-3);
-      margin-bottom: var(--space-4);
-    }
-    .mark {
-      display: flex;
-      flex-direction: column;
-      color: var(--mark);
-      font-weight: 650;
-      text-align: right;
-    }
-    .body {
-      padding-left: var(--space-3);
-      border-left: 4px dotted var(--mark);
-    }
-    // a skill is one row of a list: its state, its name and what can be done
-    :host.compact {
-      margin-bottom: 0;
-    }
-    :host.compact .body {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-2) var(--space-3);
-      align-items: center;
-      padding-block: var(--space-1);
-    }
-    .name {
-      flex: 1 1 6rem;
-      margin: 0;
-      font-weight: 600;
-    }
-    // under the name and the buttons, which stay on one line
-    .why {
-      order: 1;
-      flex-basis: 100%;
-      margin: 0;
-    }
-    :host.approved {
-      --mark: var(--in-use);
-    }
-    :host.ready {
-      --mark: var(--action);
-    }
-    :host.look {
-      --mark: var(--waiting);
-    }
-    :host.approved .body {
-      border-left-style: solid;
-    }
-    :host.ready .body {
-      border-left: 6px double var(--mark);
-    }
-    :host.look .body {
-      border-left-style: dashed;
-    }
-    textarea {
-      field-sizing: content;
-      margin: 0;
-    }
-    textarea[readonly] {
-      border-style: dashed;
-      background: transparent;
-    }
-    p {
-      margin: 0 0 var(--space-2);
-      overflow-wrap: anywhere;
-    }
-    blockquote {
-      margin: 0 0 var(--space-2);
-      overflow-wrap: anywhere;
-    }
-    .problem {
-      color: var(--problem);
-    }
-    // holds its line, so that nothing below moves when a save starts
-    .saving {
-      min-height: 1.5em;
-    }
-    .box {
-      padding: var(--space-2) var(--space-3);
-      margin-bottom: var(--space-2);
-      border-radius: 6px;
-      background: var(--raised);
-    }
-    .choice {
-      padding-top: var(--space-2);
-      border-top: 1px solid var(--line);
-    }
-    details {
-      margin-bottom: var(--space-2);
-    }
-    .actions button {
-      text-align: left;
-    }
-    @media (max-width: 30rem) {
-      // the row of a skill keeps its mark beside it, in less room
-      :host.compact {
-        grid-template-columns: 5rem minmax(0, 1fr);
-      }
-      :host:not(.compact) {
-        grid-template-columns: minmax(0, 1fr);
-        gap: var(--space-1);
-      }
-      :host:not(.compact) .mark {
-        flex-direction: row;
-        gap: var(--space-3);
-        text-align: left;
-      }
-    }
-  `,
+  styleUrl: './unit-card.scss',
   host: {
     '[id]': "'unit-' + unit().id",
     '[class]': 'badge().state',
@@ -452,8 +337,9 @@ export class UnitCard {
   protected readonly compact = computed(
     () => this.skill() && this.badge().state !== 'look' && this.suggestions().length === 0,
   );
-  // whether the row of a skill shows its other buttons
-  protected readonly open = signal(false);
+  protected readonly menuName = computed(() =>
+    this.skill() ? `skill ${this.unit().text}` : this.label().replace('Line', 'line'),
+  );
 
   constructor() {
     // not a binding: a saved text comes back trimmed, which must not move the cursor of someone who types on
@@ -510,23 +396,20 @@ export class UnitCard {
     );
   }
 
-  // by one from where the line stands when this is sent, which a change before it may have shifted
-  protected move(by: -1 | 1): void {
+  // By one from where the line stands when this is sent, which a change before it may have shifted. The
+  // menu keeps the focus, so that the line can be moved on.
+  protected async move(by: -1 | 1, menu: RowMenu): Promise<void> {
     const { id } = this.unit();
-    void this.store.act(
-      `move:${id}`,
-      'Line moved.',
-      async (draft) => {
-        const units = entriesOf(draft.document).find((entry) =>
-          entry.units.some((one) => one.id === id),
-        )?.units;
-        const to = (units?.findIndex((one) => one.id === id) ?? 0) + by;
-        return units && to >= 0 && to < units.length
-          ? this.api.moveUnit(draft.id, id, draft.revision, to)
-          : CHANGED;
-      },
-      `unit-${id}`,
-    );
+    await this.store.act(`move:${id}`, 'Line moved.', async (draft) => {
+      const units = entriesOf(draft.document).find((entry) =>
+        entry.units.some((one) => one.id === id),
+      )?.units;
+      const to = (units?.findIndex((one) => one.id === id) ?? 0) + by;
+      return units && to >= 0 && to < units.length
+        ? this.api.moveUnit(draft.id, id, draft.revision, to)
+        : CHANGED;
+    });
+    menu.keep();
   }
 
   protected remove(): void {

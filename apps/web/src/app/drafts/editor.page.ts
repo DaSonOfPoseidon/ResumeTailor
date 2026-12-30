@@ -16,6 +16,7 @@ import { map } from 'rxjs';
 import { ModelNote } from '../applications/model-note';
 import { dateText, factText, periodText } from '../facts/fact-text';
 import { ConfirmButton } from '../shared/confirm-button';
+import { RowMenu } from '../shared/row-menu';
 import { RunStatus } from '../shared/run-status';
 import { VersionsList } from '../versions/versions-list';
 import { CHANGED, DraftStore, entriesOf, unitsOf } from './draft-store';
@@ -44,6 +45,7 @@ function headingPeriod(period: ResumeEntry['dates']): string {
     RunStatus,
     ModelNote,
     ConfirmButton,
+    RowMenu,
     Preview,
     TailorStart,
     UnitCard,
@@ -52,8 +54,85 @@ function headingPeriod(period: ResumeEntry['dates']): string {
   ],
   providers: [DraftStore],
   template: `
-    <a [routerLink]="['/applications', applicationId()]">Back to the application</a>
-    <h1>Your resume</h1>
+    <a class="back" [routerLink]="['/applications', applicationId()]">Back to the application</a>
+    <div class="top">
+      <div class="title">
+        <h1>Your resume</h1>
+        @if (store.draft()) {
+          <div class="count">
+            <p class="progress" role="status" data-test="progress">
+              {{ approved() }} of {{ store.units().length }} lines approved.
+            </p>
+            @if (store.openLines(); as open) {
+              <p class="note" data-test="open-lines">
+                {{ open === 1 ? '1 line is' : open + ' lines are' }} left to approve before you can
+                finalize.
+              </p>
+            }
+          </div>
+        }
+      </div>
+      @if (store.draft(); as draft) {
+        <!-- while the pages are large, the lines that these act on are not on the screen -->
+        <app-finalize [hidden]="large()" (tried)="tries.set(tries() + 1)">
+          <fieldset class="pages">
+            <legend>Fit on</legend>
+            @for (pages of [1, 2]; track pages) {
+              <label>
+                <input
+                  #radio
+                  type="radio"
+                  name="pages"
+                  [value]="pages"
+                  [checked]="draft.document.pageTarget === pages"
+                  [disabled]="locked()"
+                  (change)="setTarget(radio)"
+                />
+                {{ pages === 1 ? '1 page' : '2 pages' }}
+              </label>
+            }
+          </fieldset>
+          @if (store.unchecked() && !store.checking()) {
+            <button
+              type="button"
+              data-test="check"
+              [disabled]="locked() || !models.says('truth_check')"
+              (click)="store.check()"
+            >
+              Check the lines
+            </button>
+          }
+          <button
+            type="button"
+            data-test="approve-all"
+            [class.primary]="approvable()"
+            [disabled]="locked()"
+            (click)="approveAll()"
+          >
+            Approve all without problems
+          </button>
+          <app-row-menu label="More actions for your resume">
+            <span data-test="tailor-again">
+              <app-confirm-button
+                label="Tailor again"
+                question="Write the resume again? Lines that you wrote or changed stay, and new text is offered beside them."
+                [disabled]="locked() || !models.ready()"
+                (confirmed)="store.tailorAgain()"
+              />
+            </span>
+          </app-row-menu>
+        </app-finalize>
+        <div class="notes" [hidden]="large()">
+          <app-model-note #models [tasks]="['tailor_entry', 'truth_check']" />
+          @if (sameModel()) {
+            <p class="note" data-test="same-model">
+              The model that wrote these lines also checked them, so it may pass its own mistakes.
+              <a routerLink="/settings/tasks">Choose another model for the check</a>.
+            </p>
+          }
+        </div>
+      }
+    </div>
     @if (store.loadError()) {
       <p role="alert" class="error">{{ store.loadError() }}</p>
       <button type="button" (click)="store.load()">Load again</button>
@@ -83,59 +162,6 @@ function headingPeriod(period: ResumeEntry['dates']): string {
     @if (store.draft(); as draft) {
       <div class="columns" [class.large]="preview.large()">
         <div [hidden]="preview.large()">
-          <div class="finish">
-            <p class="progress" role="status" data-test="progress">
-              {{ approved() }} of {{ store.units().length }} lines approved.
-            </p>
-            <app-finalize (tried)="tries.set(tries() + 1)" />
-          </div>
-          <div class="actions">
-            <button
-              type="button"
-              class="primary"
-              data-test="approve-all"
-              [disabled]="locked()"
-              (click)="approveAll()"
-            >
-              Approve all without problems
-            </button>
-            @if (store.unchecked() && !store.checking()) {
-              <button
-                type="button"
-                data-test="check"
-                [disabled]="locked() || !models.says('truth_check')"
-                (click)="store.check()"
-              >
-                Check the lines
-              </button>
-            }
-            <span data-test="tailor-again">
-              <app-confirm-button
-                label="Tailor again"
-                question="Write the resume again? Lines that you wrote or changed stay, and new text is offered beside them."
-                [disabled]="locked() || !models.ready()"
-                (confirmed)="store.tailorAgain()"
-              />
-            </span>
-          </div>
-          <fieldset class="pages">
-            <legend>Fit on</legend>
-            @for (pages of [1, 2]; track pages) {
-              <label>
-                <input
-                  #radio
-                  type="radio"
-                  name="pages"
-                  [value]="pages"
-                  [checked]="draft.document.pageTarget === pages"
-                  [disabled]="locked()"
-                  (change)="setTarget(radio)"
-                />
-                {{ pages === 1 ? '1 page' : '2 pages' }}
-              </label>
-            }
-          </fieldset>
-          <app-model-note #models [tasks]="['tailor_entry', 'truth_check']" />
           @if (verifyShown(); as run) {
             <app-run-status [runId]="run" (ended)="store.ended('verify', $event)" />
             @if (store.verifyRun()?.status === 'failed') {
@@ -144,17 +170,11 @@ function headingPeriod(period: ResumeEntry['dates']): string {
               </p>
             }
           }
-          @if (sameModel()) {
-            <p class="note" data-test="same-model">
-              The model that wrote these lines also checked them, so it may pass its own mistakes.
-              <a routerLink="/settings/tasks">Choose another model for the check</a>.
-            </p>
-          }
           @if (headings().length > 0) {
-            <div data-test="headings">
+            <div class="headings" data-test="headings">
               <h2>Headings changed</h2>
               @for (item of headings(); track item.id) {
-                <div data-test="heading">
+                <div class="heading" data-test="heading">
                   <p>{{ item.name }}: {{ item.messages }}</p>
                   @if (!item.held) {
                     <p class="note">
@@ -187,48 +207,58 @@ function headingPeriod(period: ResumeEntry['dates']): string {
             <section data-test="section" [attr.aria-labelledby]="'section-' + section.id">
               <header>
                 <h2 [id]="'section-' + section.id" tabindex="-1">{{ section.heading }}</h2>
-                <div class="actions">
+                <app-row-menu #menu [label]="'More actions for ' + section.heading">
                   <button
                     type="button"
                     data-test="section-up"
+                    data-stay
                     [attr.aria-describedby]="'section-' + section.id"
                     [disabled]="locked() || $first"
-                    (click)="moveSection(section, -1)"
+                    (click)="moveSection(section, -1, menu)"
                   >
                     Move up
                   </button>
                   <button
                     type="button"
                     data-test="section-down"
+                    data-stay
                     [attr.aria-describedby]="'section-' + section.id"
                     [disabled]="locked() || $last"
-                    (click)="moveSection(section, 1)"
+                    (click)="moveSection(section, 1, menu)"
                   >
                     Move down
                   </button>
-                </div>
+                </app-row-menu>
               </header>
               @for (entry of section.entries; track entry.id) {
                 <div class="entry" data-test="entry" [id]="'entry-' + entry.id" tabindex="-1">
-                  @if (entry.title || entry.org) {
-                    <h3>{{ name(entry) }}</h3>
-                    <p class="note">{{ period(entry.dates) }}</p>
-                  }
-                  @if (headed(section)) {
-                    <span data-test="leave-out">
-                      @if (entry.units.length > 0) {
-                        <app-confirm-button
-                          label="Leave out"
-                          question="Leave this out and delete its lines?"
-                          [disabled]="locked()"
-                          (confirmed)="leaveOut(entry)"
-                        />
-                      } @else {
-                        <button type="button" [disabled]="locked()" (click)="leaveOut(entry)">
-                          Leave out
-                        </button>
+                  @if (entry.title || entry.org || headed(section)) {
+                    <div class="entry-head">
+                      <div>
+                        @if (entry.title || entry.org) {
+                          <h3>{{ name(entry) }}</h3>
+                          <p class="note">{{ period(entry.dates) }}</p>
+                        }
+                      </div>
+                      @if (headed(section)) {
+                        <app-row-menu [label]="'More actions for ' + (name(entry) || 'this entry')">
+                          <span data-test="leave-out">
+                            @if (entry.units.length > 0) {
+                              <app-confirm-button
+                                label="Leave out"
+                                question="Leave this out and delete its lines?"
+                                [disabled]="locked()"
+                                (confirmed)="leaveOut(entry)"
+                              />
+                            } @else {
+                              <button type="button" [disabled]="locked()" (click)="leaveOut(entry)">
+                                Leave out
+                              </button>
+                            }
+                          </span>
+                        </app-row-menu>
                       }
-                    </span>
+                    </div>
                   }
                   @if (section.heading === 'Skills') {
                     <ul class="skills" data-test="skills">
@@ -243,7 +273,7 @@ function headingPeriod(period: ResumeEntry['dates']): string {
                       <app-unit-card [unit]="unit" [entry]="entry" [position]="$index" />
                     }
                   }
-                  <details>
+                  <details class="add">
                     <summary>Add a line</summary>
                     @for (fact of unused().get(entry.id) ?? []; track fact.revisionId) {
                       <div class="unused" data-test="unused">
@@ -269,7 +299,7 @@ function headingPeriod(period: ResumeEntry['dates']): string {
             </section>
           }
           @if (leftOut().length > 0) {
-            <section data-test="left-out" aria-labelledby="left-out">
+            <section class="left-out" data-test="left-out" aria-labelledby="left-out">
               <h2 id="left-out">Left out</h2>
               @for (item of leftOut(); track item.id) {
                 <div class="unused">
@@ -317,6 +347,9 @@ export class EditorView implements OnInit {
   readonly applicationId = input.required<string>();
 
   private readonly note = viewChild(ModelNote);
+  private readonly pages = viewChild(Preview);
+  // whether the pages stand in place of the lines
+  protected readonly large = computed(() => this.pages()?.large() ?? false);
   // of finalizing, after each of which the list of the versions is read again
   protected readonly tries = signal(0);
 
@@ -341,6 +374,13 @@ export class EditorView implements OnInit {
       : null,
   );
   protected readonly approved = computed(() => this.store.units().length - this.store.openLines());
+  // whether approving all of them would approve any, which makes it the next step
+  protected readonly approvable = computed(() =>
+    this.store.units().some(({ id }) => {
+      const truth = this.store.draft()!.truth[id];
+      return truth && !truth.approvedAt && truth.problems.length === 0;
+    }),
+  );
   protected readonly sameModel = computed(() =>
     Object.values(this.store.draft()?.truth ?? {}).some((truth) => truth.sameModelAsWriter),
   );
@@ -488,22 +528,19 @@ export class EditorView implements OnInit {
     );
   }
 
-  // past the sections that aren't shown, which keep their places
-  protected moveSection(section: ResumeSection, by: -1 | 1): void {
+  // Past the sections that aren't shown, which keep their places. The menu keeps the focus, so that the
+  // section can be moved on.
+  protected async moveSection(section: ResumeSection, by: -1 | 1, menu: RowMenu): Promise<void> {
     const shown = this.sections();
     const other = shown[shown.findIndex(({ id }) => id === section.id) + by]!;
-    void this.store.act(
-      `section:${section.id}`,
-      'Section moved.',
-      (draft) => {
-        const ids = draft.document.sections.map(({ id }) => id);
-        const order = ids.map((id) =>
-          id === section.id ? other.id : id === other.id ? section.id : id,
-        );
-        return this.api.setSectionOrder(draft.id, draft.revision, order);
-      },
-      `section-${section.id}`,
-    );
+    await this.store.act(`section:${section.id}`, 'Section moved.', (draft) => {
+      const ids = draft.document.sections.map(({ id }) => id);
+      const order = ids.map((id) =>
+        id === section.id ? other.id : id === other.id ? section.id : id,
+      );
+      return this.api.setSectionOrder(draft.id, draft.revision, order);
+    });
+    menu.keep();
   }
 
   protected add(entry: ResumeEntry, { revisionId, kind, text }: Unused): void {

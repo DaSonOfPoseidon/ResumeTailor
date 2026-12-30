@@ -29,7 +29,7 @@ type Shown = Omit<DraftPreviewResponse, 'pages'> & { urls: string[] };
     <div class="head">
       <h2 id="preview">Preview</h2>
       @if (shown()) {
-        <button type="button" data-test="larger" #larger (click)="toggle(larger)">
+        <button type="button" class="plain" data-test="larger" #larger (click)="toggle(larger)">
           {{ large() ? 'Back to the lines' : 'Larger preview' }}
         </button>
       }
@@ -46,7 +46,11 @@ type Shown = Omit<DraftPreviewResponse, 'pages'> & { urls: string[] };
       </p>
       @if (p.overflow) {
         <div data-test="overflow">
-          <p>Your resume does not fit on {{ target() === 1 ? '1 page' : '2 pages' }}.</p>
+          <p>
+            <span class="highlight"
+              >Your resume does not fit on {{ target() === 1 ? '1 page' : '2 pages' }}.</span
+            >
+          </p>
           @if (p.overflow.unitIds.length > 0) {
             <p>These lines are past the end:</p>
             <ul>

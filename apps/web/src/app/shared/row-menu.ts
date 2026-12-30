@@ -2,6 +2,7 @@ import {
   afterNextRender,
   Component,
   contentChildren,
+  DestroyRef,
   ElementRef,
   inject,
   Injector,
@@ -16,7 +17,8 @@ const EDGE = 8;
 
 // A button that opens the rare actions of one row. It closes after an action, except for one marked
 // `data-stay` and while a question is asked in it. Where an action takes the focus from its button, the
-// menu gives it back to its own, as long as the page leaves the menu there.
+// menu gives it back to its own, as long as the page leaves the menu there. For an action that is answered
+// later, the page asks for that with `keep`.
 @Component({
   selector: 'app-row-menu',
   // the actions are the page's own buttons, so the look of one in the menu can't be scoped to this template
@@ -100,9 +102,12 @@ export class RowMenu {
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly injector = inject(Injector);
+  private readonly life = inject(DestroyRef);
   private readonly box = viewChild.required<ElementRef<HTMLDetailsElement>>('box');
   private readonly panel = viewChild.required<ElementRef<HTMLElement>>('panel');
   private readonly questions = contentChildren(ConfirmButton, { descendants: true });
+  // the button that was last used with the menu left open
+  private stayed: HTMLElement | null = null;
 
   // every way of closing passes here
   protected toggled(): void {
@@ -123,10 +128,27 @@ export class RowMenu {
       button.closest('app-confirm-button') !== null &&
       this.questions().some((question) => question.asking());
     if (asks || button.hasAttribute('data-stay')) {
+      if (!asks) {
+        this.stayed = button;
+      }
       this.repair(() => (asks ? this.keeper() : this.usable(button)));
     } else {
       this.close();
       this.repair(() => null);
+    }
+  }
+
+  // Once an action that keeps the menu open has been answered: the page may by then have moved the row, which
+  // drops the focus, or turned the button off. The focus goes back to it, or else to another that stays.
+  keep(): void {
+    const button = this.stayed;
+    // the answer may also come after the page was left, when nothing of the menu can be asked any more
+    if (!this.life.destroyed && button && this.box().nativeElement.open) {
+      this.repair(
+        () =>
+          this.usable(button) ??
+          this.panel().nativeElement.querySelector<HTMLElement>('[data-stay]:not(:disabled)'),
+      );
     }
   }
 
