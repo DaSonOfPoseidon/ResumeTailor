@@ -1,36 +1,66 @@
 nav,
 main {
-  max-width: 72rem;
-  padding: var(--space-3);
+  max-width: 76rem;
   margin: 0 auto;
 }
 
 nav {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  margin-bottom: var(--space-3);
+  gap: var(--space-2) 1.5rem;
+  align-items: center;
+  padding: 0.9rem 1.5rem;
+}
+
+// the sheet on the desk
+main {
+  margin-bottom: 3rem;
+  padding: 2.25rem 2.5rem 3rem;
+  background: var(--paper);
 }
 
 strong {
   margin-right: var(--space-3);
-  font-weight: 800;
-}
-
-// the settings stand apart from the work
-.gap {
-  flex: 1;
+  font-size: 1.1rem;
+  font-weight: 750;
+  font-variation-settings: 'FLAR' 100;
 }
 
 a {
-  color: var(--ink);
+  padding: 0.2rem 0;
+  color: var(--quiet);
+  font-weight: 550;
   text-decoration: none;
+  white-space: nowrap;
 
   &:hover {
-    text-decoration: underline;
+    color: var(--ink);
   }
 
   &.active {
-    box-shadow: 0 3px 0 var(--action);
+    color: var(--ink);
+    box-shadow: 0 2px 0 var(--action);
+  }
+}
+
+// the settings stand apart from the work
+a:last-child {
+  margin-left: auto;
+}
+
+@media (max-width: 40rem) {
+  nav {
+    gap: var(--space-2) 0.75rem;
+    padding: 0.75rem 1rem;
+    font-size: var(--step--1);
+  }
+
+  strong {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  main {
+    padding: 1.25rem 1rem 2rem;
   }
 }

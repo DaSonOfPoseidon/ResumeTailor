@@ -208,7 +208,7 @@ function rowsOf(before: FactPayload, after: FactPayload): Row[] {
       display: table;
       width: 100%;
       table-layout: fixed;
-      background: var(--paper);
+      background: var(--raised);
       font-size: var(--step--1);
       overflow-wrap: anywhere;
     }

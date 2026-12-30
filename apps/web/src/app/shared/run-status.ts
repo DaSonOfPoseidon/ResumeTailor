@@ -113,7 +113,8 @@ function modelIds(reason: AwaitingUserReason | null): string[] {
       max-height: 20rem;
       overflow: auto;
       padding: var(--space-2);
-      background: var(--paper);
+      border-radius: 6px;
+      background: var(--raised);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }

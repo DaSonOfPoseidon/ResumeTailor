@@ -102,7 +102,7 @@ type Shown = Omit<DraftPreviewResponse, 'pages'> & { urls: string[] };
     img {
       display: block;
       width: 100%;
-      background: var(--paper);
+      background: var(--print);
       border: 1px solid var(--line);
     }
     // on a narrow screen a large page would be no larger than before: it is kept wide enough to be read, and

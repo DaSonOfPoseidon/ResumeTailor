@@ -170,7 +170,8 @@ const linesOf = (text: string) =>
   styles: `
     form {
       padding: var(--space-3);
-      background: var(--paper);
+      border-radius: 6px;
+      background: var(--raised);
     }
     .pair {
       display: grid;

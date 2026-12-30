@@ -21,10 +21,11 @@ import { scoreParts } from './score-text';
       padding: 0 var(--space-2);
       margin-left: var(--space-1);
       border: 1px dashed var(--waiting);
-      border-radius: 2px;
+      border-radius: 6px;
       color: var(--waiting);
       font-size: var(--step--1);
       font-weight: 600;
+      white-space: nowrap;
     }
   `,
 })

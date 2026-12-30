@@ -73,6 +73,19 @@ describe('ApplicationsPage', () => {
     expect(rows()[0]).toContain('The last analysis did not work');
   });
 
+  it('highlights the state of a run that needs the user, and no other', async () => {
+    const { root } = await render([
+      summary('a', { run: { id: 'r', status: 'awaiting_user' } }),
+      summary('b', { score, run: { id: 'r', status: 'failed' } }),
+      summary('c', { run: { id: 'r', status: 'running' } }),
+      summary('d', { score, run: { id: 'r', status: 'cancelled' } }),
+      summary('e', { score }),
+    ]);
+    expect(
+      Array.from(root.querySelectorAll('.highlight'), (marked) => marked.textContent!.trim()),
+    ).toEqual(['Waits for your decision', 'The last analysis did not work']);
+  });
+
   it('leads to a new posting when there is none', async () => {
     const { root } = await render([]);
     expect(root.textContent).toContain('nothing here yet');
