@@ -46,6 +46,8 @@
 .mark {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
   @include rows.mark;
 }
 
@@ -129,6 +131,8 @@ blockquote {
   border-top: 1px solid var(--line);
 }
 
+// The facts and the results to insert, side by side until one is open. Nothing that comes and goes by itself
+// belongs here: it would take a line of its own under an open one.
 .foot {
   display: flex;
   flex-wrap: wrap;
@@ -173,7 +177,7 @@ summary {
   // the state stands above the text
   .mark {
     grid-column: 1 / -1;
-    flex-direction: row;
+    flex-flow: row wrap;
     gap: var(--space-3);
     @include rows.narrow-mark;
   }

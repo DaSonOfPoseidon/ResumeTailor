@@ -593,6 +593,17 @@ describe('EditorPage', () => {
     expect(card('u1').querySelector('[data-test="conflict"]')).toBeNull();
   });
 
+  it('says how a save stands in the margin, where it moves nothing below the line', async () => {
+    const { tick, type, card, text } = await open();
+
+    await type('u1', 'Built a store');
+    await tick(800);
+
+    // among the boxes and the facts under the text, it would take a line of its own and give it back
+    expect(text('.mark [data-test="save-state"]', card('u1'))).toBe('Saving…');
+    expect(card('u1').querySelector('.body [data-test="save-state"]')).toBeNull();
+  });
+
   it('does not save an empty line, and says why', async () => {
     const { tick, type, none, card, field, text } = await open();
 

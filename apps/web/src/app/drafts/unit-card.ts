@@ -43,6 +43,16 @@ const accomplishmentOf = (fact: FactResponse) => {
       @if (quoted()) {
         <span>Quoted as written</span>
       }
+      <!-- the margin has room under the word, so nothing below the line moves when a save starts -->
+      @if (!compact()) {
+        <span class="note" role="status" data-test="save-state">
+          @if (typed()?.state === 'saving') {
+            Saving…
+          } @else if (typed()?.state === 'failed') {
+            Not saved. {{ typed()!.message }}
+          }
+        </span>
+      }
     </span>
     <div class="body">
       @if (compact()) {
@@ -148,7 +158,6 @@ const accomplishmentOf = (fact: FactResponse) => {
             </div>
           </div>
         }
-        <!-- what a save says stands beside the facts, so that nothing below moves when one starts -->
         <div class="foot">
           <details data-test="cited">
             <summary>Facts it rests on ({{ cited().length }})</summary>
@@ -175,13 +184,6 @@ const accomplishmentOf = (fact: FactResponse) => {
               </div>
             </details>
           }
-          <p class="note" role="status" data-test="save-state">
-            @if (typed()?.state === 'saving') {
-              Saving…
-            } @else if (typed()?.state === 'failed') {
-              Not saved. {{ typed()!.message }}
-            }
-          </p>
         </div>
       }
     </div>

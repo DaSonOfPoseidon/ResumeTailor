@@ -106,6 +106,18 @@
     margin: 0;
     opacity: 0;
   }
+
+  // forced colours take the background and the shadow away, so the radios themselves show what is chosen
+  @media (forced-colors: active) {
+    input {
+      position: static;
+      display: inline-block;
+      width: auto;
+      height: auto;
+      margin-right: var(--space-1);
+      opacity: 1;
+    }
+  }
 }
 
 app-run-status {

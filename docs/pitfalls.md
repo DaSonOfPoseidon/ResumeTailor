@@ -359,3 +359,7 @@ new class.
   steps after it redacted with the saved ones only, so what only the new file held would have reached an external
   model. When a value is no longer always written, look at everything that reads it, and at what each reader took it to
   hold. Found by the gate on keeping the saved contact details (`apps/api/src/import/import.service.ts`).
+- **A state that only colour or shadow shows.** The page-size switch hid its radios and marked the chosen half with a
+  background and an inset shadow, which forced-colors mode replaces or removes, so both halves looked the same. Where
+  the native control is hidden, show it again under `@media (forced-colors: active)`, and look at the page with forced
+  colors emulated. Found by the gate on the resume editor (`apps/web/src/app/drafts/editor.page.scss`).
