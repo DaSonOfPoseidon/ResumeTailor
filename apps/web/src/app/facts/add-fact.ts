@@ -60,79 +60,83 @@ const isHead = (kind: FactKind) => kind === 'employment' || kind === 'project';
   },
   template: `
     @if (draft(); as d) {
-      @if (kinds().length > 1) {
-        <label>
-          What it is
-          <select name="what" (change)="setKind(what.value)" #what>
-            @for (kind of kinds(); track kind) {
-              <option [value]="kind" [selected]="kind === d.kind">{{ kindNames[kind] }}</option>
-            }
-          </select>
-        </label>
-      }
-      @if (d.kind === 'eligibility') {
-        <label>
-          What it is about
-          <select name="topic" (change)="setTopic(topic.value)" #topic>
-            @for (option of topics; track option[0]) {
-              <option [value]="option[0]" [selected]="option[0] === d.topic">
-                {{ option[1] }}
-              </option>
-            }
-          </select>
-        </label>
-      }
-      @if (!place()) {
-        @if (d.kind === 'employment') {
-          <p class="note">It is listed as a job of its own, under the employer’s name.</p>
-        } @else if (d.kind === 'accomplishment' || d.kind === 'education' || d.kind === 'project') {
+      <div class="fields">
+        @if (kinds().length > 1) {
           <label>
-            Listed under
-            <select name="where" (change)="setWhere(whereBox.value)" #whereBox>
-              @if (d.kind === 'accomplishment') {
-                <option value="">Choose one</option>
-                @for (group of groups(); track group.label) {
-                  <optgroup [label]="group.label">
-                    @for (option of group.places; track option.id) {
-                      <option [value]="option.id" [selected]="option.id === where()">
-                        {{ labels().get(option.id) }}
-                      </option>
-                    }
-                  </optgroup>
-                }
-                <option value="new:job" [selected]="where() === 'new:job'">A new job</option>
-                <option value="new:project" [selected]="where() === 'new:project'">
-                  A new project
-                </option>
-              } @else {
-                <option value="">
-                  {{
-                    d.kind === 'education'
-                      ? 'A new school, named under “School” below'
-                      : 'A new project, named under “Project name” below'
-                  }}
-                </option>
-                @for (option of offered(); track option.id) {
-                  <option [value]="option.id" [selected]="option.id === where()">
-                    {{ labels().get(option.id) }}
-                  </option>
-                }
+            What it is
+            <select name="what" (change)="setKind(what.value)" #what>
+              @for (kind of kinds(); track kind) {
+                <option [value]="kind" [selected]="kind === d.kind">{{ kindNames[kind] }}</option>
               }
             </select>
           </label>
-          @if (where() === 'new:job' || where() === 'new:project') {
+        }
+        @if (d.kind === 'eligibility') {
+          <label>
+            What it is about
+            <select name="topic" (change)="setTopic(topic.value)" #topic>
+              @for (option of topics; track option[0]) {
+                <option [value]="option[0]" [selected]="option[0] === d.topic">
+                  {{ option[1] }}
+                </option>
+              }
+            </select>
+          </label>
+        }
+        @if (!place()) {
+          @if (d.kind === 'employment') {
+            <p class="note wide">It is listed as a job of its own, under the employer’s name.</p>
+          } @else if (
+            d.kind === 'accomplishment' || d.kind === 'education' || d.kind === 'project'
+          ) {
             <label>
-              {{ where() === 'new:job' ? 'Name of the employer' : 'Name of the project' }}
-              <input
-                name="newName"
-                [value]="newName()"
-                (input)="newName.set(nameBox.value)"
-                #nameBox
-              />
+              Listed under
+              <select name="where" (change)="setWhere(whereBox.value)" #whereBox>
+                @if (d.kind === 'accomplishment') {
+                  <option value="">Choose one</option>
+                  @for (group of groups(); track group.label) {
+                    <optgroup [label]="group.label">
+                      @for (option of group.places; track option.id) {
+                        <option [value]="option.id" [selected]="option.id === where()">
+                          {{ labels().get(option.id) }}
+                        </option>
+                      }
+                    </optgroup>
+                  }
+                  <option value="new:job" [selected]="where() === 'new:job'">A new job</option>
+                  <option value="new:project" [selected]="where() === 'new:project'">
+                    A new project
+                  </option>
+                } @else {
+                  <option value="">
+                    {{
+                      d.kind === 'education'
+                        ? 'A new school, named under “School” below'
+                        : 'A new project, named under “Project name” below'
+                    }}
+                  </option>
+                  @for (option of offered(); track option.id) {
+                    <option [value]="option.id" [selected]="option.id === where()">
+                      {{ labels().get(option.id) }}
+                    </option>
+                  }
+                }
+              </select>
             </label>
+            @if (where() === 'new:job' || where() === 'new:project') {
+              <label>
+                {{ where() === 'new:job' ? 'Name of the employer' : 'Name of the project' }}
+                <input
+                  name="newName"
+                  [value]="newName()"
+                  (input)="newName.set(nameBox.value)"
+                  #nameBox
+                />
+              </label>
+            }
           }
         }
-      }
+      </div>
       <!-- another kind gets a form of its own, so nothing of the last one stays in it -->
       @for (kind of [d.kind]; track kind) {
         <app-fact-editor

@@ -15,7 +15,7 @@ type Draft = { primary: string; fallbacks: string[] };
     @for (task of tasks(); track task.taskName) {
       @let draft = draftOf(task.taskName);
       <form (submit)="save($event, task.taskName)">
-        <h2>{{ task.taskName }}</h2>
+        <h2 class="ruled">{{ task.taskName }}</h2>
         <label>
           Primary model
           <select name="primary" #primary (change)="setPrimary(task.taskName, primary.value)">
@@ -36,6 +36,7 @@ type Draft = { primary: string; fallbacks: string[] };
               {{ labelById(id) }}
               <button
                 type="button"
+                class="plain"
                 data-test="up"
                 [disabled]="i === 0"
                 (click)="move(task.taskName, i, -1)"
@@ -44,13 +45,19 @@ type Draft = { primary: string; fallbacks: string[] };
               </button>
               <button
                 type="button"
+                class="plain"
                 data-test="down"
                 [disabled]="last"
                 (click)="move(task.taskName, i, 1)"
               >
                 Down
               </button>
-              <button type="button" data-test="remove" (click)="removeFallback(task.taskName, i)">
+              <button
+                type="button"
+                class="plain"
+                data-test="remove"
+                (click)="removeFallback(task.taskName, i)"
+              >
                 Remove
               </button>
             </li>
@@ -81,6 +88,18 @@ type Draft = { primary: string; fallbacks: string[] };
       </form>
     } @empty {
       <p>No tasks.</p>
+    }
+  `,
+  styles: `
+    form {
+      margin-bottom: var(--space-4);
+    }
+    p {
+      margin: 0 0 var(--space-1);
+    }
+    ol {
+      padding-left: var(--space-3);
+      margin: 0 0 var(--space-3);
     }
   `,
 })

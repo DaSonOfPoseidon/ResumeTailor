@@ -38,7 +38,9 @@ function modelIds(reason: AwaitingUserReason | null): string[] {
       <p role="alert" class="error">{{ message }}</p>
     }
     @if (run(); as r) {
-      <p role="status" data-test="run-state" class="state">{{ stateText(r) }}</p>
+      <p role="status" data-test="run-state" class="state">
+        <span [class.highlight]="r.status === 'awaiting_user'">{{ stateText(r) }}</span>
+      </p>
       @if (r.status === 'awaiting_user' && r.awaiting; as reason) {
         <section class="ask" data-test="run-question">
           @if (reason.kind === 'external_fallback_approval') {
@@ -105,8 +107,9 @@ function modelIds(reason: AwaitingUserReason | null): string[] {
       font-size: var(--step-1);
       font-weight: 600;
     }
+    // a question that waits, ruled like a row that does
     .ask {
-      border-left: 4px dashed var(--waiting);
+      border-left: 3px dashed var(--waiting);
       padding-left: var(--space-3);
     }
     pre {

@@ -83,7 +83,7 @@ function countsText({ added, alreadyThere, toApprove }: ImportCounts): string {
       }
     } @else if (uploaded(); as file) {
       <form (submit)="start($event, file)">
-        <h2>Contact details in this file</h2>
+        <h2 class="ruled">Contact details in this file</h2>
         <p class="note">
           These are removed from the text before a model outside your network sees it. Check that
           everything from your resume is here. Put each one on its own line.
@@ -92,16 +92,18 @@ function countsText({ added, alreadyThere, toApprove }: ImportCounts): string {
           Name
           <input name="name" [value]="file.contact.name ?? ''" autocomplete="off" />
         </label>
-        @for (list of lists; track list.key) {
-          <label>
-            {{ list.label }}
-            <textarea
-              [name]="list.key"
-              rows="2"
-              [value]="(file.contact[list.key] ?? []).join('\\n')"
-            ></textarea>
-          </label>
-        }
+        <div class="fields">
+          @for (list of lists; track list.key) {
+            <label>
+              {{ list.label }}
+              <textarea
+                [name]="list.key"
+                rows="2"
+                [value]="(file.contact[list.key] ?? []).join('\\n')"
+              ></textarea>
+            </label>
+          }
+        </div>
         @if (file.savedContact; as saved) {
           <section data-test="saved-contact">
             <h3>On your resumes now</h3>
@@ -172,6 +174,31 @@ function countsText({ added, alreadyThere, toApprove }: ImportCounts): string {
     :host {
       display: block;
       max-width: 42rem;
+      overflow-wrap: anywhere;
+    }
+    // what is saved already, apart from what the file holds
+    [data-test='saved-contact'] {
+      padding: var(--space-3);
+      margin-bottom: var(--space-3);
+      border-radius: 6px;
+      background: var(--raised);
+    }
+    [data-test='saved-contact'] h3 {
+      margin-top: 0;
+    }
+    [data-test='saved-contact'] ul {
+      padding-left: var(--space-3);
+    }
+    [data-test='saved-contact'] label {
+      margin-bottom: 0;
+    }
+    details {
+      margin-bottom: var(--space-3);
+    }
+    summary {
+      width: fit-content;
+      color: var(--action);
+      cursor: pointer;
     }
     pre {
       max-height: 20rem;

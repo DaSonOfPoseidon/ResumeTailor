@@ -1,0 +1,40 @@
+@use '../shared/rows';
+
+// the versions may be named with words longer than the screen
+:host {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+section {
+  margin-top: 2.25rem;
+}
+
+// a section like those of the page it stands on
+h2 {
+  @include rows.head;
+  margin: 0;
+}
+
+ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+li {
+  max-width: none;
+  padding: var(--space-3) 0 var(--space-3) rows.$text-column;
+  border-bottom: 1px solid var(--line);
+}
+
+p {
+  margin: 0 0 var(--space-1);
+}
+
+@media (max-width: 40rem) {
+  h2,
+  li {
+    padding-left: 0;
+  }
+}
