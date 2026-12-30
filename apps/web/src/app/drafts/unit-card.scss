@@ -9,7 +9,8 @@
   // a line that is gone to stays clear of what the last action said, which sticks to the top
   scroll-margin-top: 3.5rem;
   @include rows.row;
-  grid-template-columns: rows.$mark minmax(0, 1fr) auto;
+  // the buttons keep their room, so the text doesn't move when "Approve" goes and returns around a save
+  grid-template-columns: rows.$mark minmax(0, 1fr) minmax(9rem, max-content);
 
   > div {
     border-left-style: dotted;
@@ -29,7 +30,9 @@
   --mark: var(--action);
   --rule: var(--action);
 
+  // the double rule is wider than the others, and takes that from the padding, so the text stays where it is
   > div {
+    padding-left: calc(var(--space-3) - 2px);
     border-left: 5px double var(--rule);
   }
 }
@@ -174,23 +177,29 @@ summary {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  // the state stands above the text
+  :host.ready > div {
+    padding-left: calc(0.75rem - 2px);
+  }
+
+  // the state stands above the text, with the buttons at its right. The text below has the whole width,
+  // whichever buttons there are. There is room for two lines, so "Saving…" moves nothing below.
   .mark {
-    grid-column: 1 / -1;
-    flex-flow: row wrap;
-    gap: var(--space-3);
-    @include rows.narrow-mark;
+    grid-area: 1 / 1;
+    justify-content: center;
+    min-height: 3rem;
+    padding-top: var(--space-1);
+    text-align: left;
   }
 
-  // level with the text
+  .body {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  // as tall with "Approve" as without it
   .tools {
-    padding-top: 0;
-  }
-
-  // a line that needs a look, or with a box to read, gets the whole width
-  :host.look .tools,
-  :host:has(.box) .tools {
-    grid-column: 1 / -1;
-    justify-content: flex-start;
+    grid-area: 1 / 2;
+    align-items: center;
+    min-height: 2.5rem;
+    padding: var(--space-1) 0 0;
   }
 }
