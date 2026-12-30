@@ -14,6 +14,7 @@ import { createLocalJWKSet } from 'jose';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { APP_ORIGIN, createTestApp, makeKey, mintToken, testEnv } from '../../test/support/app.js';
+import { importedFile } from '../../test/support/imports.js';
 import { seedModel, textReply } from '../../test/support/llm.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { createDb } from '../db/client.js';
@@ -474,9 +475,11 @@ describe('tailoring', () => {
   it('asks before an external model gets a job, once for each, with no contact details', async () => {
     await record();
     goodReplies();
+    // only an imported file has this link: the profile was kept
+    await importedFile(pg.db, { urls: ['https://workshop.example/7'] });
     await approved(
       (await facts.createContainer('project', 'Sample Site')).id,
-      did('Wrote a page for robin@example.com'),
+      did('Wrote a page for robin@example.com on workshop.example/7'),
     );
     const site = (await facts.list()).containers.at(-1)!.id;
     await approved(site, {
@@ -514,5 +517,7 @@ describe('tailoring', () => {
     expect(new Set(previews).size).toBe(3);
     expect(previews.join()).not.toContain('robin@example.com');
     expect(prompts.join()).not.toContain('robin@example.com');
+    expect(prompts.join()).toContain('Wrote a page for');
+    expect(previews.join() + prompts.join()).not.toContain('workshop.example');
   }, 90_000);
 });

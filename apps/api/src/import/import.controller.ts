@@ -49,7 +49,7 @@ export class ImportController {
 
   @Post('import')
   async start(@Body() body: unknown): Promise<RunStartedResponse> {
-    const { fileId, contact } = parseBody(ImportRequest, body);
-    return { runId: await this.imports.start(fileId, contact) };
+    const { fileId, contact, replaceContact } = parseBody(ImportRequest, body);
+    return { runId: await this.imports.start(fileId, contact, replaceContact) };
   }
 }

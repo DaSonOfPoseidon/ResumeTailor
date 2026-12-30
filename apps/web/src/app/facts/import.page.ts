@@ -2,6 +2,7 @@ import { Component, DestroyRef, effect, inject, signal, untracked } from '@angul
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type {
+  ConfirmedContact,
   ImportCounts,
   OpenImportsResponse,
   RunResponse,
@@ -18,6 +19,14 @@ const LISTS = [
   { key: 'addressLines', label: 'Address' },
   { key: 'urls', label: 'Profile links' },
 ] as const;
+
+const detailsOf = ({ name, emails, phones, addressLines, urls }: ConfirmedContact) => [
+  name,
+  ...emails,
+  ...phones,
+  ...addressLines,
+  ...urls,
+];
 
 const linesOf = (text: string) =>
   text
@@ -74,7 +83,7 @@ function countsText({ added, alreadyThere, toApprove }: ImportCounts): string {
       }
     } @else if (uploaded(); as file) {
       <form (submit)="start($event, file)">
-        <h2>Your contact details</h2>
+        <h2>Contact details in this file</h2>
         <p class="note">
           These are removed from the text before a model outside your network sees it. Check that
           everything from your resume is here. Put each one on its own line.
@@ -92,6 +101,21 @@ function countsText({ added, alreadyThere, toApprove }: ImportCounts): string {
               [value]="(file.contact[list.key] ?? []).join('\\n')"
             ></textarea>
           </label>
+        }
+        @if (file.savedContact; as saved) {
+          <section data-test="saved-contact">
+            <h3>On your resumes now</h3>
+            <ul>
+              @for (detail of detailsOf(saved); track $index) {
+                <li>{{ detail }}</li>
+              }
+            </ul>
+            <p class="note">These stay as they are, unless you replace them.</p>
+            <label class="check">
+              <input type="checkbox" name="replaceContact" />
+              Replace them with the details from this file
+            </label>
+          </section>
         }
         <details>
           <summary>Show the text that was read from the file</summary>
@@ -169,6 +193,7 @@ export class ImportPage {
   private readonly router = inject(Router);
 
   protected readonly lists = LISTS;
+  protected readonly detailsOf = detailsOf;
   // in the address, so a reload goes on following the run
   protected readonly runId = toSignal(
     inject(ActivatedRoute).queryParamMap.pipe(map((params) => params.get('run'))),
@@ -260,12 +285,16 @@ export class ImportPage {
     this.busy.set(true);
     this.error.set(null);
     try {
-      const { runId } = await this.api.startImport(file.fileId, {
-        name: text('name').trim(),
-        emails: linesOf(text('emails')),
-        phones: linesOf(text('phones')),
-        addressLines: linesOf(text('addressLines')),
-        urls: linesOf(text('urls')),
+      const { runId } = await this.api.startImport({
+        fileId: file.fileId,
+        contact: {
+          name: text('name').trim(),
+          emails: linesOf(text('emails')),
+          phones: linesOf(text('phones')),
+          addressLines: linesOf(text('addressLines')),
+          urls: linesOf(text('urls')),
+        },
+        replaceContact: data.has('replaceContact'),
       });
       this.reset();
       // someone who went elsewhere in the meantime is not pulled back

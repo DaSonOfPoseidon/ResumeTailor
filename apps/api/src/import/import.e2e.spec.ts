@@ -17,6 +17,7 @@ import { createLocalJWKSet } from 'jose';
 import request from 'supertest';
 import { APP_ORIGIN, createTestApp, makeKey, mintToken, testEnv } from '../../test/support/app.js';
 import { docx, pdf, RESUME_LINES } from '../../test/support/documents.js';
+import { importedFile } from '../../test/support/imports.js';
 import { seedModel, textReply } from '../../test/support/llm.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { createDb } from '../db/client.js';
@@ -242,7 +243,7 @@ describe('POST /api/import', () => {
     const fileId = await uploaded();
     const urls = ['linkedin.com/in/robin-sample', 'https://example.org/robin', 'robin@example.org'];
     const res = await send('import')
-      .send({ fileId, contact: { ...confirmed, urls } })
+      .send({ fileId, contact: { ...confirmed, urls }, replaceContact: true })
       .expect(201);
     await settled((res.body as { runId: string }).runId);
 
@@ -254,6 +255,41 @@ describe('POST /api/import', () => {
     expect((await pg.db.select().from(profile))[0]!.contact.urls).toEqual(linked);
     const [file] = await pg.db.select().from(storedFile).where(eq(storedFile.id, fileId));
     expect(file!.extraction!.contact).toMatchObject({ urls: linked });
+  });
+
+  it('keeps the saved contact details unless the user replaces them', async () => {
+    await seedModel(pg.db, TASK);
+    await pg.pool.query('DELETE FROM profile');
+    const saved = async () => (await pg.db.select().from(profile)).map(({ contact }) => contact);
+    const linked = { ...confirmed, urls: ['https://linkedin.com/in/robin-sample'] };
+    const other = { ...linked, emails: ['robin@example.com'], addressLines: [] };
+    const run = async (body: object) => {
+      const fileId = await uploaded();
+      const res = await send('import').send({ fileId, ...body });
+      expect(res.status).toBe(201);
+      await settled((res.body as { runId: string }).runId);
+      const [file] = await pg.db.select().from(storedFile).where(eq(storedFile.id, fileId));
+      return file!.extraction!.contact;
+    };
+    const shown = async () => {
+      const { body } = await upload(docx([...RESUME_LINES, 'Shown'])).expect(201);
+      return (body as UploadResponse).savedContact;
+    };
+
+    expect(await shown()).toBeNull();
+    // the first import has nothing to keep
+    await run({ contact: linked });
+    expect(await saved()).toEqual([linked]);
+    expect(await shown()).toEqual(linked);
+
+    // the details of the file are still the ones that are taken out of its text
+    expect(await run({ contact: other })).toEqual(other);
+    expect(await saved()).toEqual([linked]);
+    await run({ contact: other, replaceContact: false });
+    expect(await saved()).toEqual([linked]);
+
+    await run({ contact: other, replaceContact: true });
+    expect(await saved()).toEqual([other]);
   });
 
   it('creates only pending facts, grouped by where they belong', async () => {
@@ -311,6 +347,25 @@ describe('POST /api/import', () => {
     ]) {
       expect(sent, value).not.toContain(value);
     }
+  });
+
+  it('also removes the details of the profile and of the other imported files', async () => {
+    await seedModel(pg.db, TASK, { provider: { locality: 'external' } });
+    await pg.pool.query('DELETE FROM profile');
+    const none = { name: 'Alex Invented', emails: [], phones: [], addressLines: [], urls: [] };
+    await pg.db.insert(profile).values({ contact: { ...none, urls: ['https://saved.example/1'] } });
+    await importedFile(pg.db, { urls: ['https://earlier.example/2'] });
+    // nobody confirmed what an upload alone holds
+    await importedFile(pg.db, { urls: ['https://guessed.example/3'] }, false);
+    const lines = [
+      ...RESUME_LINES,
+      'As Alex Invented: saved.example/1 earlier.example/2 guessed.example/3',
+    ];
+    const { body } = await upload(docx(lines)).expect(201);
+    expect((await settled(await start((body as UploadResponse).fileId))).status).toBe('succeeded');
+    const sent = JSON.stringify(external.doGenerateCalls[0]!.prompt);
+    expect(sent).not.toMatch(/Robin|Alex|Invented|saved\.example|earlier\.example/);
+    expect(sent).toContain('guessed.example/3');
   });
 
   it('shows what an external fallback would get, and sends it only after approval', async () => {

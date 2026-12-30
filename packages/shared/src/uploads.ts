@@ -9,9 +9,17 @@ export type UploadResponse = {
   text: string;
   // a guess, for the user to correct
   contact: ContactInfo;
+  // what heads the user's resumes now; null before the first import
+  savedContact: ConfirmedContact | null;
 };
 
-export const ImportRequest = z.object({ fileId: z.uuid(), contact: ConfirmedContact });
+export const ImportRequest = z.object({
+  fileId: z.uuid(),
+  // what the file holds, and what is taken out of its text
+  contact: ConfirmedContact,
+  // whether it also takes the place of the saved contact details
+  replaceContact: z.boolean().default(false),
+});
 export type ImportRequest = z.infer<typeof ImportRequest>;
 export type RunStartedResponse = { runId: string };
 // the imports that still run or wait for the user, the newest first

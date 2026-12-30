@@ -937,6 +937,21 @@ describe('previewTask', () => {
     expect(preview.messages).toEqual({ system: system.content, prompt: userText(model) });
   });
 
+  it('takes out the other names the user goes by, and restores each as it was written', () => {
+    const both = { ...info, otherNames: ['Janet Q. Invented', 'jane doe'] };
+    const text = 'Jane Doe, once Janet Q. Invented. INVENTED spoke; see invented-janet.example/me';
+    const redacted = redactContacts(text, both);
+    expect(redacted.text).not.toMatch(/jane|doe|invented/i);
+    expect(redacted.text).toContain('[[CONTACT_NAME]], once');
+    expect(restoreContacts(redacted.text, redacted.map)).toBe(text);
+  });
+
+  it('puts a value back as it was given first, of two ways to write it', () => {
+    const twice = { emails: ['Jane@example.com', 'jane@example.com'] };
+    const { text, map } = redactContacts('JANE@example.com', twice);
+    expect(restoreContacts(text, map)).toBe('Jane@example.com');
+  });
+
   it('shows the real text for a local primary, since that is what it receives', async () => {
     const task = uniqueTask();
     const seeded = await seedModel(db, task.name);

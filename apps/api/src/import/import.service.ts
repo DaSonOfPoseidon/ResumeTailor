@@ -32,6 +32,7 @@ import { asLive, filled, lineKey, type LiveFact, liveFacts, matchesOf } from '..
 import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
+import { confirmedContacts } from '../llm/confirmed-contacts.js';
 import { PermanentTaskError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
 import { termIndex } from '../scoring/terms.js';
@@ -144,7 +145,8 @@ export class ImportService implements OnModuleInit {
         extraction: { text, contact },
       })
       .returning({ id: storedFile.id });
-    return { fileId: file!.id, text, contact };
+    const [saved] = await this.db.select({ contact: profile.contact }).from(profile);
+    return { fileId: file!.id, text, contact, savedContact: saved?.contact ?? null };
   }
 
   // The imports that are not finished, so the page finds them again after it was left
@@ -156,9 +158,10 @@ export class ImportService implements OnModuleInit {
       .orderBy(desc(workflowRun.createdAt));
   }
 
-  // Saves the confirmed contact details, in the profile and with the file, and starts the import in the same
-  // transaction. The run takes them from the file: they are what is removed from the text it sends.
-  async start(fileId: string, confirmed: ConfirmedContact): Promise<string> {
+  // Saves the confirmed contact details with the file, and starts the import in the same transaction. The run
+  // takes them from the file: they are what is removed from the text it sends. The profile, which heads the
+  // user's resumes, takes them when it has none yet or the user replaces it.
+  async start(fileId: string, confirmed: ConfirmedContact, replace: boolean): Promise<string> {
     const contact = { ...confirmed, urls: confirmed.urls.map(withScheme) };
     return this.db.transaction(async (tx) => {
       const [file] = await tx
@@ -185,10 +188,13 @@ export class ImportService implements OnModuleInit {
       if (earlier.length > 0) {
         throw new ConflictException('This file is already imported or being imported');
       }
-      await tx
-        .insert(profile)
-        .values({ contact })
-        .onConflictDoUpdate({ target: profile.id, set: { contact, updatedAt: sql`now()` } });
+      const first = tx.insert(profile).values({ contact });
+      await (replace
+        ? first.onConflictDoUpdate({
+            target: profile.id,
+            set: { contact, updatedAt: sql`now()` },
+          })
+        : first.onConflictDoNothing());
       await tx
         .update(storedFile)
         .set({ extraction: { text: file.extraction.text, contact } })
@@ -213,7 +219,7 @@ export class ImportService implements OnModuleInit {
         stepId: ctx.stepId,
         signal: ctx.signal,
         approvedExternalRevisionIds: ctx.approvedExternalRevisionIds,
-        redaction: contact,
+        redaction: await confirmedContacts(this.db, contact),
         // an answer whose facts could not be saved is in the cache too
         bypassCache: await this.failedBefore(file.sha256),
       },

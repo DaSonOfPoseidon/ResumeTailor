@@ -5,6 +5,9 @@ import { UNSPACED } from '../common/unspaced.js';
 // placeholder -> the original value
 export type ContactMap = Record<string, string>;
 
+// What is taken out of a text: the user's contact details, with every name they confirmed
+export type Redaction = ContactInfo & { otherNames?: string[] };
+
 // LITERAL is no contact detail: it stands for text that looked like a placeholder before anything was replaced
 type Kind = 'NAME' | 'NAME_PART' | 'EMAIL' | 'PHONE' | 'ADDRESS' | 'URL' | 'LITERAL';
 
@@ -411,9 +414,31 @@ function isWholeUrl(
   );
 }
 
+// The parts of a name that count on their own, and the halves of the hyphenated ones
+function partsOfName(name: string): { parts: string[]; halves: string[] } {
+  const parts = [
+    ...new Set(
+      name
+        .split(/\s+/)
+        // "Doe," in "Jane Doe, PhD" is the name part "Doe"
+        .map((part) => part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}\p{M}]+$/gu, ''))
+        .filter(
+          (part) => part.length >= 2 && !NAME_SUFFIXES.has(part.replaceAll('.', '').toLowerCase()),
+        ),
+    ),
+  ];
+  // each half of a hyphenated part is a name of its own. A short one ("Al", "El") is too often another word.
+  const halves = parts
+    .flatMap((part) =>
+      /[-\u00b7\u30fb]/.test(fold(part)) ? part.split(/[^\p{L}\p{M}\p{N}'\u2019]+/u) : [],
+    )
+    .filter((half) => half.length >= 3 && !parts.includes(half));
+  return { parts, halves };
+}
+
 // Swaps contact details for placeholders. One redactor keeps its numbering across several texts (the
 // system text and the prompt of one call), so the same value has the same placeholder in all of them.
-export function createRedactor(info: ContactInfo | null) {
+export function createRedactor(info: Redaction | null) {
   const known: Known[] = [];
   const add = (
     kind: Kind,
@@ -424,36 +449,26 @@ export function createRedactor(info: ContactInfo | null) {
   ) => known.push({ kind, key, value, patterns, accepts });
 
   const name = info?.name?.trim();
-  const nameParts = [
-    ...new Set(
-      (name ?? '')
-        .split(/\s+/)
-        // "Doe," in "Jane Doe, PhD" is the name part "Doe"
-        .map((part) => part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}\p{M}]+$/gu, ''))
-        .filter(
-          (part) => part.length >= 2 && !NAME_SUFFIXES.has(part.replaceAll('.', '').toLowerCase()),
-        ),
-    ),
-  ];
-  // each half of a hyphenated part is a name of its own. A short one ("Al", "El") is too often another word.
-  const nameHalves = nameParts
-    .flatMap((part) =>
-      /[-\u00b7\u30fb]/.test(fold(part)) ? part.split(/[^\p{L}\p{M}\p{N}'\u2019]+/u) : [],
-    )
-    .filter((half) => half.length >= 3 && !nameParts.includes(half));
-  const nameTokens = urlNameTokens(nameParts, nameHalves);
-  if (name) {
-    // the whole name (any case), then each part on its own placeholder, in the forms names are written in
-    add('NAME', 'name', name, [nameRegex(name)]);
-    for (const part of new Set([...nameParts, ...nameHalves])) {
-      add(
-        'NAME_PART',
-        part,
-        part,
-        [...new Set([fold(part), fold(transliterate(part))])].map((form) => nameRegex(form)),
-        (found) => isNameSpelling(found, part),
-      );
-    }
+  const names = [name, ...(info?.otherNames ?? []).map((other) => other.trim())].filter(
+    (one) => one !== undefined && one !== '',
+  ) as string[];
+  const nameTokens = names.flatMap((one) => {
+    const { parts, halves } = partsOfName(one);
+    return urlNameTokens(parts, halves);
+  });
+  // each whole name (any case), then each part on its own placeholder, in the forms names are written in
+  for (const one of names) {
+    add('NAME', one === name ? 'name' : `written:${one}`, one, [nameRegex(one)]);
+  }
+  const parts = names.map(partsOfName).flatMap(({ parts, halves }) => [...parts, ...halves]);
+  for (const part of new Set(parts)) {
+    add(
+      'NAME_PART',
+      part,
+      part,
+      [...new Set([fold(part), fold(transliterate(part))])].map((form) => nameRegex(form)),
+      (found) => isNameSpelling(found, part),
+    );
   }
   for (const email of info?.emails ?? []) {
     if (email.trim()) {
@@ -520,7 +535,8 @@ export function createRedactor(info: ContactInfo | null) {
 
   // the user's own values are numbered first, in the order given, and restore as the user wrote them
   for (const { kind, key, value } of known) {
-    if (value !== undefined) {
+    // of two ways to write one value, the first stays
+    if (value !== undefined && !canonical.has(placeholderFor(kind, key))) {
       canonical.set(placeholderFor(kind, key), value);
     }
   }
@@ -607,7 +623,7 @@ export function createRedactor(info: ContactInfo | null) {
 // The same value always gets the same placeholder. `map` holds only the placeholders in the returned text.
 export function redactContacts(
   text: string,
-  info: ContactInfo | null,
+  info: Redaction | null,
 ): { text: string; map: ContactMap } {
   const redactor = createRedactor(info);
   return { text: redactor.redact(text), map: redactor.map };

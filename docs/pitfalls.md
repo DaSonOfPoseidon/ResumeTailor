@@ -355,3 +355,7 @@ new class.
   more parts than the other, while a field that is filled in is never changed, so the README's "what the new file adds
   waits for your approval" no longer held. When more things count as the same, say for each extra thing what carries it
   over, or that nothing does. Found by the gate on merging doubles (`apps/api/src/facts/same.ts`).
+- **One record that was also another one's cover.** An import stopped overwriting the saved contact details, but the
+  steps after it redacted with the saved ones only, so what only the new file held would have reached an external
+  model. When a value is no longer always written, look at everything that reads it, and at what each reader took it to
+  hold. Found by the gate on keeping the saved contact details (`apps/api/src/import/import.service.ts`).

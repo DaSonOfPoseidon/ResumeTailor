@@ -31,7 +31,8 @@ Some of these name code that lands in later pull requests. Apply each one from t
   `stored_file`, where the trigger is the only guard. A change to one of these records is a new row.
 - **Local → external needs the user's click.** When a task's primary model is local, it never falls back to an external
   one by itself. The user sees what would be sent first, and the approval covers that one workflow step (its retries
-  included) and that one model. The profile's contact details are redacted from every external prompt.
+  included) and that one model. Every contact detail that the user confirmed, in the profile or
+  for an imported file (`confirmedContacts`), is redacted from every external prompt.
 - **Untrusted input.** Job postings, uploaded resumes and model output are untrusted. Prompts wrap them in delimiters
   and name them as data, models get no tools, every output is validated with Zod, and the UI shows them as text, never
   as HTML. Uploads are checked for size and type before they are parsed.

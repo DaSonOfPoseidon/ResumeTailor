@@ -16,6 +16,7 @@ import { FactService } from '../facts/facts.service.js';
 import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
+import { confirmedContacts } from '../llm/confirmed-contacts.js';
 import { LlmService } from '../llm/llm.module.js';
 import { hasAnswer } from '../llm/run-task.js';
 import { tailorEntryTask } from '../llm/tasks/tailor-entry.js';
@@ -160,12 +161,11 @@ export class TailorService implements OnModuleInit {
       .select({ id: documentDraft.id })
       .from(documentDraft)
       .where(eq(documentDraft.applicationId, applicationId));
-    const [person] = await this.db.select({ contact: profile.contact }).from(profile);
     const { output } = await this.llm.run(tailorEntryTask, input, {
       stepId: ctx.stepId,
       signal: ctx.signal,
       approvedExternalRevisionIds: ctx.approvedExternalRevisionIds,
-      redaction: person?.contact ?? null,
+      redaction: await confirmedContacts(this.db),
       // whoever has a draft asks for a new one. A retry of this step takes what it paid for from the cache.
       bypassCache: draft !== undefined && !(await hasAnswer(this.db, ctx.stepId)),
     });

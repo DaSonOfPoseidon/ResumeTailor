@@ -1,9 +1,4 @@
-import type {
-  AiCallError,
-  AwaitingUserReason,
-  ContactInfo,
-  PreviewMessages,
-} from '@resumetailor/shared';
+import type { AiCallError, AwaitingUserReason, PreviewMessages } from '@resumetailor/shared';
 import { Logger } from '@nestjs/common';
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import {
@@ -40,7 +35,7 @@ import {
 } from './providers.js';
 import { assertLocalityAtCall, type ResolveHost } from './locality.js';
 import { Slots } from './slots.js';
-import { createRedactor, restoreContacts, type ContactMap } from './redact.js';
+import { createRedactor, restoreContacts, type ContactMap, type Redaction } from './redact.js';
 import type { TaskDef } from './tasks.js';
 
 export type RunTaskDeps = {
@@ -68,7 +63,7 @@ export type RunTaskOptions = {
   // the applicant's contact details. Whatever they match, any email or phone number found in the text, and
   // any URL that looks like the applicant's (see redactContacts), is swapped for a placeholder before an
   // external model sees it, and put back in the output.
-  redaction?: ContactInfo | null;
+  redaction?: Redaction | null;
   // run on exactly this model config, with no fallbacks, instead of the task's assigned chain (Settings'
   // "Test connection")
   modelConfigId?: string;
@@ -229,7 +224,7 @@ function prepare<I, O extends z.ZodTypeAny>(
   task: TaskDef<I, O>,
   input: I,
   target: ModelTarget,
-  redaction: ContactInfo | null,
+  redaction: Redaction | null,
 ): Prepared {
   const { revision } = target;
   let prompt = task.buildPrompt(input);
@@ -465,7 +460,7 @@ function taskCacheKey<I, O extends z.ZodTypeAny>(
   task: TaskDef<I, O>,
   input: I,
   { provider, revision }: ModelTarget,
-  redaction: ContactInfo | null | undefined,
+  redaction: Redaction | null | undefined,
 ): string {
   return cacheKey({
     task: task.name,
