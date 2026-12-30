@@ -11,7 +11,12 @@ import { runText } from './score-text';
   selector: 'app-applications-page',
   imports: [RouterLink, ScoreLine],
   template: `
-    <h1>Applications</h1>
+    <div class="top">
+      <h1>Applications</h1>
+      @if (list()) {
+        <a routerLink="/applications/new" class="button primary">Add a posting</a>
+      }
+    </div>
     @if (error()) {
       <p role="alert" class="error">{{ error() }}</p>
     }
@@ -19,26 +24,32 @@ import { runText } from './score-text';
       @if (applications.length === 0) {
         <p>There is nothing here yet. Add a job posting to see how you fit it.</p>
       }
-      <a routerLink="/applications/new" class="button primary">Add a posting</a>
       <ul>
         @for (a of applications; track a.id) {
           <li data-test="application">
-            <h2>
-              <a [routerLink]="['/applications', a.id]">{{ a.title ?? 'Untitled posting' }}</a>
-            </h2>
-            <p class="note">
-              @if (a.company) {
-                {{ a.company }},
+            <div>
+              <h2>
+                <a [routerLink]="['/applications', a.id]">{{ a.title ?? 'Untitled posting' }}</a>
+              </h2>
+              <p class="note">
+                @if (a.company) {
+                  {{ a.company }},
+                }
+                added {{ date(a.createdAt) }}
+              </p>
+            </div>
+            <div class="standing">
+              @let state = a.run ? runText(a.run.status) : null;
+              @if (a.score || !state) {
+                <p><app-score-line [score]="a.score" /></p>
               }
-              added {{ date(a.createdAt) }}
-            </p>
-            @let state = a.run ? runText(a.run.status) : null;
-            @if (a.score || !state) {
-              <p><app-score-line [score]="a.score" /></p>
-            }
-            @if (state) {
-              <p>{{ state }}</p>
-            }
+              @if (state) {
+                @let needsUser = a.run!.status === 'awaiting_user' || a.run!.status === 'failed';
+                <p>
+                  <span [class.highlight]="needsUser">{{ state }}</span>
+                </p>
+              }
+            </div>
           </li>
         }
       </ul>
@@ -47,12 +58,22 @@ import { runText } from './score-text';
   styles: `
     ul {
       padding: 0;
+      margin: 0;
       list-style: none;
     }
+    // the posting at the left, and how the user stands to it at the right
     li {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) fit-content(60%);
+      gap: var(--space-2) var(--space-4);
+      align-items: center;
+      max-width: none;
       padding: var(--space-3) 0;
       border-bottom: 1px solid var(--line);
       overflow-wrap: anywhere;
+    }
+    li:first-child {
+      border-top: 1px solid var(--ink);
     }
     h2 {
       margin: 0;
@@ -60,6 +81,17 @@ import { runText } from './score-text';
     }
     p {
       margin: 0;
+    }
+    .standing {
+      text-align: right;
+    }
+    @media (max-width: 40rem) {
+      li {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .standing {
+        text-align: left;
+      }
     }
   `,
 })
