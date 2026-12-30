@@ -21,12 +21,13 @@ import {
 } from '@resumetailor/shared';
 import { ConfirmButton } from '../shared/confirm-button';
 import { errorText } from '../shared/error-text';
+import { RowMenu } from '../shared/row-menu';
 import { AddFact } from './add-fact';
 import { FactChanges } from './fact-changes';
 import { FactEditor } from './fact-editor';
 import { factText, STATUS_TEXT, uncoveredNote } from './fact-text';
 import { FactsApi, hasDoubles } from './facts-api';
-import { isLive } from './new-fact';
+import { isLive, KIND_NAMES } from './new-fact';
 
 // What stands in the margin beside a version of a fact
 type Mark = 'in-use' | 'waiting' | 'rejected' | 'retired';
@@ -91,9 +92,29 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
 // The master record: every fact with its state in the margin
 @Component({
   selector: 'app-facts-page',
-  imports: [RouterLink, ConfirmButton, FactEditor, AddFact, FactChanges],
+  imports: [RouterLink, ConfirmButton, RowMenu, FactEditor, AddFact, FactChanges],
   template: `
-    <h1>Your record</h1>
+    <div class="top">
+      <h1>Your record</h1>
+      @if (data(); as d) {
+        <div class="actions">
+          <button
+            type="button"
+            data-test="add-fact"
+            [class.primary]="d.facts.length > 0"
+            [attr.aria-expanded]="addingAtTop()"
+            [disabled]="adding() !== null"
+            (click)="openAdd(null, $event)"
+            #addButton
+          >
+            Add a fact
+          </button>
+          <a routerLink="/import" class="button" [class.primary]="d.facts.length === 0"
+            >Import a resume</a
+          >
+        </div>
+      }
+    </div>
     @if (error()) {
       <p role="alert" class="error">{{ error() }}</p>
     }
@@ -104,7 +125,25 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
           add them one at a time.
         </p>
       } @else {
-        <p role="status" data-test="summary" class="summary">{{ summary() }}</p>
+        <p role="status" data-test="summary" class="summary">
+          {{ tally().inUse }} in use,
+          <span [class.highlight]="tally().waiting > 0">{{ tally().waiting }} waiting for you</span
+          >. Only what you approve is used in an application.
+        </p>
+      }
+      <div class="tools">
+        <div class="actions">
+          @if (lacking() !== 0) {
+            <a routerLink="/facts/gaps" class="button" data-test="gaps">
+              {{ lacking() ? 'Fill the gaps (' + lacking() + ')' : 'Fill the gaps' }}
+            </a>
+          }
+          @if (doubled(); as doubles) {
+            <a routerLink="/facts/doubles" class="button" data-test="doubles">
+              {{ doubles.count ? 'Doubles (' + doubles.count + ')' : 'Doubles' }}
+            </a>
+          }
+        </div>
         @if (hidden() > 0) {
           <label class="check">
             <input
@@ -117,31 +156,6 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
             Show {{ hidden() }} rejected or retired
           </label>
         }
-      }
-      <div class="actions">
-        <a routerLink="/import" class="button" [class.primary]="d.facts.length === 0"
-          >Import a resume</a
-        >
-        @if (lacking() !== 0) {
-          <a routerLink="/facts/gaps" class="button" data-test="gaps">
-            {{ lacking() ? 'Fill the gaps (' + lacking() + ')' : 'Fill the gaps' }}
-          </a>
-        }
-        @if (doubled(); as doubles) {
-          <a routerLink="/facts/doubles" class="button" data-test="doubles">
-            {{ doubles.count ? 'Doubles (' + doubles.count + ')' : 'Doubles' }}
-          </a>
-        }
-        <button
-          type="button"
-          data-test="add-fact"
-          [attr.aria-expanded]="addingAtTop()"
-          [disabled]="adding() !== null"
-          (click)="openAdd(null, $event)"
-          #addButton
-        >
-          Add a fact
-        </button>
       </div>
       @if (addingAtTop()) {
         <app-add-fact
@@ -171,6 +185,7 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
               @if (group.place) {
                 <button
                   type="button"
+                  class="plain"
                   data-test="add-here"
                   [attr.aria-describedby]="'group-' + group.id"
                   [attr.aria-expanded]="adding()?.at === group.id"
@@ -182,66 +197,113 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
               }
             </div>
           </header>
-          <ul>
+          <ul [class.skills]="group.id === 'skills'">
             @for (row of group.rows; track row.fact.id) {
-              <li data-test="fact" [id]="'fact-' + row.fact.id" tabindex="-1">
-                @for (version of row.versions; track version.revision.id) {
-                  <div class="version" [class]="version.mark" data-test="version">
-                    <span class="mark">{{ version.label }}</span>
-                    @if (row.change; as change) {
+              @let open = row.fact.status === 'active' && editing()?.factId !== row.fact.id;
+              <li
+                class="fact"
+                [class.waiting-row]="row.waiting"
+                [class.compact]="compact(group, row)"
+                data-test="fact"
+                [id]="'fact-' + row.fact.id"
+                tabindex="-1"
+              >
+                <div class="body">
+                  @for (version of row.versions; track version.revision.id) {
+                    <div class="version" [class]="version.mark" data-test="version">
+                      <span class="mark">{{ version.label }}</span>
                       <div>
                         <div [id]="'text-' + version.revision.id">
-                          <p class="main">{{ text(version.revision).main }}</p>
+                          <p class="main">
+                            <span [class.highlight]="version.mark === 'waiting'">{{
+                              text(version.revision).main
+                            }}</span>
+                          </p>
+                          @if (!row.change) {
+                            @for (detail of text(version.revision).details; track $index) {
+                              <p class="detail">{{ detail }}</p>
+                            }
+                          }
                         </div>
-                        <app-fact-changes
-                          [before]="change.before"
-                          [after]="version.revision.payload"
-                          [beforeLabel]="change.label"
-                          afterLabel="After you approve"
-                        />
-                      </div>
-                    } @else {
-                      <div [id]="'text-' + version.revision.id">
-                        <p class="main">{{ text(version.revision).main }}</p>
-                        @for (detail of text(version.revision).details; track $index) {
-                          <p class="detail">{{ detail }}</p>
+                        @if (row.change; as change) {
+                          <app-fact-changes
+                            [before]="change.before"
+                            [after]="version.revision.payload"
+                            [beforeLabel]="change.label"
+                            afterLabel="After you approve"
+                          />
+                        }
+                        @if (open && $last) {
+                          @if (row.waiting) {
+                            @if (missing(row.fact.newest); as lacking) {
+                              <p class="note" data-test="missing">{{ lacking }}</p>
+                            }
+                            @for (number of uncovered(row.fact.newest); track number) {
+                              <p class="note" data-test="uncovered">{{ uncoveredNote(number) }}</p>
+                            }
+                          }
+                          @if (lacksEmployer(row)) {
+                            <p class="note" data-test="no-employer">This job has no employer.</p>
+                          }
+                          @if (row.change && !row.fact.current) {
+                            <p class="note" data-test="reject-drops">
+                              Rejecting drops this fact, not only the change.
+                            </p>
+                          }
                         }
                       </div>
-                    }
-                  </div>
-                }
-                @if (editing()?.factId === row.fact.id) {
-                  <app-fact-editor
-                    class="beside"
-                    [payload]="editing()!.payload"
-                    [busy]="busy()"
-                    [error]="editError()"
-                    (save)="revise($event)"
-                    (cancelled)="editing.set(null)"
-                  />
-                } @else if (row.fact.status === 'active') {
-                  @if (row.waiting) {
-                    @if (missing(row.fact.newest); as lacking) {
-                      <p class="note beside" data-test="missing">{{ lacking }}</p>
-                    }
-                    @for (number of uncovered(row.fact.newest); track number) {
-                      <p class="note beside" data-test="uncovered">{{ uncoveredNote(number) }}</p>
+                    </div>
+                  }
+                  @if (editing()?.factId === row.fact.id) {
+                    <app-fact-editor
+                      class="beside"
+                      [payload]="editing()!.payload"
+                      [busy]="busy()"
+                      [error]="editError()"
+                      (save)="revise($event)"
+                      (cancelled)="closeEdit(row.fact.id)"
+                    />
+                  }
+                  @if (history(); as h) {
+                    @if (h.factId === row.fact.id) {
+                      <ol class="history beside" data-test="history-list">
+                        @for (revision of h.revisions; track revision.id) {
+                          <li>
+                            <span class="note"
+                              >Version {{ revision.number }},
+                              {{ statusText[revision.status] }}</span
+                            >
+                            {{ text(revision).main }}
+                            @for (detail of text(revision).details; track $index) {
+                              <span class="detail">{{ detail }}</span>
+                            }
+                          </li>
+                        }
+                      </ol>
                     }
                   }
-                  @if (lacksEmployer(row)) {
-                    <p class="note beside" data-test="no-employer">This job has no employer.</p>
-                  }
-                  @if (row.change && !row.fact.current) {
-                    <p class="note beside" data-test="reject-drops">
-                      Rejecting drops this fact, not only the change.
-                    </p>
-                  }
-                  <div class="actions beside">
+                </div>
+                @if (open) {
+                  <!-- an edit that comes first stands in the row, and not in the menu -->
+                  @let editFirst = row.waiting && missing(row.fact.newest) !== null;
+                  <div class="actions">
                     @if (row.waiting) {
+                      @if (editFirst) {
+                        <button
+                          type="button"
+                          class="primary"
+                          data-test="edit"
+                          [attr.aria-describedby]="'text-' + row.versions.at(-1)!.revision.id"
+                          [disabled]="busy()"
+                          (click)="edit(row)"
+                        >
+                          Edit
+                        </button>
+                      }
                       <button
                         type="button"
-                        class="primary"
                         data-test="approve"
+                        [class.primary]="!editFirst"
                         [attr.aria-describedby]="'text-' + row.fact.newest.id"
                         [disabled]="busy()"
                         (click)="decide(row.fact, 'approved')"
@@ -250,6 +312,7 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
                       </button>
                       <button
                         type="button"
+                        class="plain"
                         data-test="reject"
                         [attr.aria-describedby]="'text-' + row.fact.newest.id"
                         [disabled]="busy()"
@@ -258,52 +321,41 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
                         Reject
                       </button>
                     }
-                    <button
-                      type="button"
-                      data-test="edit"
-                      [attr.aria-describedby]="'text-' + row.versions.at(-1)!.revision.id"
-                      [disabled]="busy()"
-                      (click)="edit(row)"
-                    >
-                      Edit
-                    </button>
-                    @if (row.fact.current) {
-                      <app-confirm-button
-                        label="Stop using"
-                        question="Stop using this fact?"
-                        [describedBy]="'text-' + row.versions[0]!.revision.id"
-                        [disabled]="busy()"
-                        (confirmed)="retire(row.fact)"
-                      />
-                    }
-                    @if (row.fact.newest.number > 1) {
-                      <button
-                        type="button"
-                        data-test="history"
-                        [attr.aria-expanded]="history()?.factId === row.fact.id"
-                        (click)="toggleHistory(row.fact.id)"
-                      >
-                        History
-                      </button>
+                    @if (!editFirst || row.fact.current || row.fact.newest.number > 1) {
+                      <app-row-menu [label]="'More actions for ' + nameOf(row)">
+                        @if (!editFirst) {
+                          <button
+                            type="button"
+                            data-test="edit"
+                            [attr.aria-describedby]="'text-' + row.versions.at(-1)!.revision.id"
+                            [disabled]="busy()"
+                            (click)="edit(row)"
+                          >
+                            Edit
+                          </button>
+                        }
+                        @if (row.fact.current) {
+                          <app-confirm-button
+                            label="Stop using"
+                            question="Stop using this fact?"
+                            [describedBy]="'text-' + row.versions[0]!.revision.id"
+                            [disabled]="busy()"
+                            (confirmed)="retire(row.fact)"
+                          />
+                        }
+                        @if (row.fact.newest.number > 1) {
+                          <button
+                            type="button"
+                            data-test="history"
+                            [attr.aria-expanded]="history()?.factId === row.fact.id"
+                            (click)="toggleHistory(row.fact.id)"
+                          >
+                            History
+                          </button>
+                        }
+                      </app-row-menu>
                     }
                   </div>
-                }
-                @if (history(); as h) {
-                  @if (h.factId === row.fact.id) {
-                    <ol class="history beside" data-test="history-list">
-                      @for (revision of h.revisions; track revision.id) {
-                        <li>
-                          <span class="note"
-                            >Version {{ revision.number }}, {{ statusText[revision.status] }}</span
-                          >
-                          {{ text(revision).main }}
-                          @for (detail of text(revision).details; track $index) {
-                            <span class="detail">{{ detail }}</span>
-                          }
-                        </li>
-                      }
-                    </ol>
-                  }
                 }
               </li>
             }
@@ -368,13 +420,11 @@ export class FactsPage {
     return (this.data()?.facts ?? []).map((fact) => rowOf(fact, refusedOver));
   });
   protected readonly hidden = computed(() => this.rows().filter(isSettledAway).length);
-  protected readonly summary = computed(() => {
-    const inUse = this.rows().filter(
-      ({ fact }) => fact.status === 'active' && fact.current !== null,
-    ).length;
-    const waiting = this.rows().filter((row) => row.waiting).length;
-    return `${inUse} in use, ${waiting} waiting for you. Only what you approve is used in an application.`;
-  });
+  protected readonly tally = computed(() => ({
+    inUse: this.rows().filter(({ fact }) => fact.status === 'active' && fact.current !== null)
+      .length,
+    waiting: this.rows().filter((row) => row.waiting).length,
+  }));
   protected readonly groups = computed((): Group[] => {
     // an open form stays, so that why it was refused can be read
     const edited = this.editing()?.factId;
@@ -438,6 +488,21 @@ export class FactsPage {
       : [];
   }
 
+  // what the menu of a row says it is for
+  protected nameOf({ fact, versions }: Row): string {
+    return this.text(versions[0]!.revision).main || KIND_NAMES[fact.kind];
+  }
+
+  // a skill is a word or two, until there is something to do or to read about it
+  protected compact(group: Group, { fact, waiting }: Row): boolean {
+    return (
+      group.id === 'skills' &&
+      !waiting &&
+      this.editing()?.factId !== fact.id &&
+      this.history()?.factId !== fact.id
+    );
+  }
+
   protected openAdd(at: string | null, event: Event): void {
     this.opener = event.currentTarget as HTMLElement;
     this.adding.set({ at });
@@ -464,6 +529,52 @@ export class FactsPage {
     });
   }
 
+  // Where the focus goes for a row that is in view: its edit where that stands in the row, else its
+  // menu, else the row itself
+  private rowTarget(id: string): HTMLElement | null {
+    const row = this.host.nativeElement.querySelector<HTMLElement>(`#${id}`);
+    return (
+      row &&
+      (row.querySelector<HTMLElement>('.actions > [data-test="edit"]') ??
+        row.querySelector('summary') ??
+        row)
+    );
+  }
+
+  // Notes where the focus is before the page changes around it, and gives back what puts it right once
+  // the change is shown. A button is off while its change is saved and can be gone afterwards, which
+  // leaves the focus on nothing: it goes back to the button, else to the row or to the one nearest.
+  private keepFocus(factId: string): () => void {
+    const from = document.activeElement as HTMLElement | null;
+    if (!from || !this.host.nativeElement.contains(from)) {
+      return () => undefined;
+    }
+    const ids = Array.from(
+      this.host.nativeElement.querySelectorAll('[data-test="fact"]'),
+      (row) => row.id,
+    );
+    const at = ids.indexOf(`fact-${factId}`);
+    // the row, then those after it, then those before it
+    const near = at === -1 ? [] : [...ids.slice(at), ...ids.slice(0, at).reverse()];
+    const usable = () =>
+      from.isConnected && !from.matches(':disabled') && !from.closest('details:not([open]) .panel');
+    return () =>
+      afterNextRender(
+        () => {
+          const { activeElement, body } = document;
+          // else it is where the user or the page has put it since
+          if (activeElement !== null && activeElement !== body) {
+            return;
+          }
+          const target = usable()
+            ? from
+            : near.map((id) => this.rowTarget(id)).find((found) => found !== null);
+          (target ?? this.addButton()?.nativeElement)?.focus();
+        },
+        { injector: this.injector },
+      );
+  }
+
   protected edit({ fact, versions }: Row): void {
     this.editError.set(null);
     this.editing.set({
@@ -471,15 +582,27 @@ export class FactsPage {
       basedOn: fact.newest.id,
       payload: versions.at(-1)!.revision.payload,
     });
+    // the button that was pressed goes with the other actions of the row
+    this.focusLater(() =>
+      this.host.nativeElement.querySelector<HTMLElement>(
+        `#fact-${fact.id} app-fact-editor :is(input, textarea)`,
+      ),
+    );
+  }
+
+  protected closeEdit(factId: string): void {
+    this.editing.set(null);
+    this.focusLater(() => this.rowTarget(`fact-${factId}`));
   }
 
   protected decide(fact: FactResponse, decision: 'approved' | 'rejected'): Promise<void> {
-    return this.change(() => this.api.decide(fact.newest.id, decision));
+    return this.change(fact.id, () => this.api.decide(fact.newest.id, decision));
   }
 
   // Approves exactly the versions on the screen: one that was changed since is refused by the API
   protected approveAll(group: Group): Promise<void> {
-    return this.change(async () => {
+    const first = group.rows.find(({ fact }) => fact.newest.id === group.waiting[0])!;
+    return this.change(first.fact.id, async () => {
       for (const revisionId of group.waiting) {
         await this.api.decide(revisionId, 'approved');
       }
@@ -487,7 +610,7 @@ export class FactsPage {
   }
 
   protected retire(fact: FactResponse): Promise<void> {
-    return this.change(() => this.api.retire(fact.id));
+    return this.change(fact.id, () => this.api.retire(fact.id));
   }
 
   protected async revise(payload: FactPayload): Promise<void> {
@@ -495,6 +618,7 @@ export class FactsPage {
     if (this.busy() || edited === null) {
       return;
     }
+    const restore = this.keepFocus(edited.factId);
     this.busy.set(true);
     this.editError.set(null);
     try {
@@ -517,6 +641,7 @@ export class FactsPage {
       }
     }
     this.busy.set(false);
+    restore();
   }
 
   protected async toggleHistory(factId: string): Promise<void> {
@@ -532,10 +657,11 @@ export class FactsPage {
   }
 
   // Makes a change and shows the result, also when only a part of it worked
-  private async change(action: () => Promise<unknown>): Promise<void> {
+  private async change(factId: string, action: () => Promise<unknown>): Promise<void> {
     if (this.busy()) {
       return;
     }
+    const restore = this.keepFocus(factId);
     this.busy.set(true);
     this.error.set(null);
     let failure: string | null = null;
@@ -549,6 +675,7 @@ export class FactsPage {
       this.error.set(failure);
     }
     this.busy.set(false);
+    restore();
   }
 
   private async load(): Promise<void> {

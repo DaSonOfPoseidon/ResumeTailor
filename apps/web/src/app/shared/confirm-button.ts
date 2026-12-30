@@ -15,7 +15,7 @@ import { Component, input, output, signal } from '@angular/core';
       >
         {{ label() }}
       </button>
-      <button type="button" data-test="keep" (click)="asking.set(false)">
+      <button type="button" data-test="keep" (click)="reset()">
         {{ keepLabel() }}
       </button>
     } @else {
@@ -24,7 +24,7 @@ import { Component, input, output, signal } from '@angular/core';
         data-test="retire"
         [attr.aria-describedby]="describedBy()"
         [disabled]="disabled()"
-        (click)="asking.set(true)"
+        (click)="ask()"
       >
         {{ label() }}
       </button>
@@ -48,10 +48,21 @@ export class ConfirmButton {
   readonly describedBy = input<string>();
   readonly confirmed = output<void>();
 
-  protected readonly asking = signal(false);
+  private readonly pending = signal(false);
+  // whether the question waits for an answer
+  readonly asking = this.pending.asReadonly();
+
+  // takes the question back, unanswered
+  reset(): void {
+    this.pending.set(false);
+  }
+
+  protected ask(): void {
+    this.pending.set(true);
+  }
 
   protected confirm(): void {
-    this.asking.set(false);
+    this.reset();
     this.confirmed.emit();
   }
 }

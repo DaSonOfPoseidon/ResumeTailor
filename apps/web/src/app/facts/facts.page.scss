@@ -1,24 +1,45 @@
+// The margin of the proof sheet: the state of a row, then a rule, then what the row says
+$mark: 7.5rem;
+$text-column: calc(#{$mark} + var(--space-3));
+$columns-gap: 1.5rem;
+
 .summary {
-  font-size: var(--step-1);
+  margin: 0;
 }
 
-// The heading stays in view beside its facts
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  margin-top: var(--space-3);
+
+  label {
+    margin: 0;
+    font-weight: 400;
+  }
+}
+
+app-add-fact.at-top {
+  margin-top: var(--space-3);
+}
+
 .group {
-  display: grid;
-  grid-template-columns: 14rem minmax(0, 1fr);
-  gap: var(--space-4);
-  padding-top: var(--space-4);
-  margin-top: var(--space-4);
-  border-top: 2px solid var(--ink);
+  margin-top: 2.25rem;
 }
 
 header {
-  position: sticky;
-  top: var(--space-3);
-  align-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 var(--space-2) $text-column;
+  border-bottom: 1px solid var(--ink);
 
   h2 {
-    margin: 0 0 var(--space-2);
+    min-width: 0;
+    margin: 0;
     overflow-wrap: anywhere;
   }
 }
@@ -30,22 +51,42 @@ ol {
   list-style: none;
 }
 
-ul > li {
-  margin-bottom: var(--space-4);
+li {
+  max-width: none;
 }
 
-// The margin of the proof sheet: a rule that is solid for what is in use and dashed for what waits
+.fact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  align-items: start;
+  border-bottom: 1px solid var(--line);
+
+  > .actions {
+    align-items: center;
+    justify-content: flex-end;
+    padding: var(--space-2) 0;
+  }
+}
+
+.body {
+  min-width: 0;
+}
+
+// the rule is solid for what is in use, dashed for what waits and dotted for what is out
 .version {
   --mark: var(--quiet);
+  --rule: var(--line);
 
   display: grid;
-  grid-template-columns: 5rem minmax(0, 60ch);
-  gap: var(--space-3);
-  margin-bottom: var(--space-2);
+  grid-template-columns: $mark minmax(0, 1fr);
+  column-gap: var(--space-3);
 
   > div {
-    padding-left: var(--space-3);
-    border-left: 4px solid var(--mark);
+    min-width: 0;
+    max-width: 70ch;
+    padding: 0.7rem 0 0.7rem var(--space-3);
+    border-left: 3px solid var(--rule);
   }
 
   p {
@@ -54,17 +95,16 @@ ul > li {
 }
 
 .mark {
+  padding-top: 0.75rem;
   color: var(--mark);
-  font-weight: 650;
+  font-size: var(--step--1);
+  font-weight: 600;
   text-align: right;
-}
-
-.in-use {
-  --mark: var(--in-use);
 }
 
 .waiting {
   --mark: var(--waiting);
+  --rule: var(--waiting);
 
   > div {
     border-left-style: dashed;
@@ -73,6 +113,8 @@ ul > li {
 
 .rejected,
 .retired {
+  --rule: var(--quiet);
+
   > div {
     border-left-style: dotted;
   }
@@ -97,52 +139,121 @@ ul > li {
 
 // under the text, not under the margin
 .beside {
-  display: flex;
-  margin-left: calc(5rem + var(--space-3) * 2 + 4px);
+  display: block;
+  margin-left: $text-column;
+  padding: 0 0 var(--space-3) calc(var(--space-3) + 3px);
 }
 
 app-fact-editor.beside,
 app-add-fact.beside {
-  display: block;
-  max-width: 60ch;
+  max-width: calc(60ch + var(--space-3) + 3px);
 }
 
-app-add-fact.at-top {
-  margin-top: var(--space-3);
+app-add-fact.beside {
+  padding-top: var(--space-3);
 }
 
-.history {
-  flex-direction: column;
-  gap: var(--space-2);
-  max-width: 60ch;
-  margin-top: var(--space-3);
+.history li {
+  max-width: 70ch;
+  padding-top: var(--space-2);
+  overflow-wrap: anywhere;
 
   .note {
     display: block;
   }
 }
 
-@media (max-width: 48rem) {
-  .group {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
+// skills are a word or two: up to three columns under the group's name
+.skills {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(max(15rem, calc((100% - 2 * #{$columns-gap}) / 3)), 1fr)
+  );
+  column-gap: $columns-gap;
+  align-items: start;
+  padding-left: $text-column;
+
+  // one that waits or is worked on stands like any other row
+  > .fact:not(.compact) {
+    grid-column: 1 / -1;
+    margin-left: calc(-1 * #{$text-column});
+  }
+}
+
+.compact {
+  column-gap: var(--space-2);
+  align-items: center;
+  align-self: stretch;
+
+  > .actions {
+    padding: 0;
   }
 
-  header {
-    position: static;
-  }
-
+  // the word of its state after the name
   .version {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-2);
+    align-items: baseline;
+
+    > div {
+      grid-area: 1 / 1;
+      padding: var(--space-2) 0;
+      border: 0;
+    }
   }
 
   .mark {
-    padding-left: calc(var(--space-3) + 4px);
+    grid-area: 1 / 2;
+    padding: 0;
+  }
+
+  .rejected > div,
+  .retired > div {
+    padding-left: var(--space-2);
+    border-left: 3px dotted var(--quiet);
+  }
+}
+
+@media (max-width: 40rem) {
+  header {
+    padding-left: 0;
+  }
+
+  .skills {
+    padding-left: 0;
+
+    > .fact:not(.compact) {
+      margin-left: 0;
+    }
+  }
+
+  // the state stands above the text
+  .version {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mark {
+    padding-top: 0.6rem;
     text-align: left;
   }
 
+  .version > div {
+    padding-top: 0.15rem;
+    padding-left: 0.75rem;
+  }
+
+  // the decisions go below the text, which needs the width
+  .fact.waiting-row {
+    grid-template-columns: minmax(0, 1fr);
+
+    > .actions {
+      justify-content: flex-start;
+      padding-top: 0;
+    }
+  }
+
   .beside {
-    margin-left: calc(var(--space-3) + 4px);
+    margin-left: 0;
   }
 }

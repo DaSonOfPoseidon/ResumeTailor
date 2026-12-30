@@ -169,6 +169,14 @@ button,
     }
   }
 
+  // the small ones: text alone
+  &.plain {
+    border-color: transparent;
+    background: none;
+    color: var(--action);
+    padding-inline: 0.4rem;
+  }
+
   &:disabled {
     opacity: 0.5;
     cursor: not-allowed;

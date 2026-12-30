@@ -199,7 +199,7 @@ function rowsOf(before: FactPayload, after: FactPayload): Row[] {
     :host {
       display: block;
       container-type: inline-size;
-      margin: var(--space-2) 0 var(--space-3);
+      margin: var(--space-2) 0;
     }
     p {
       margin: 0 0 var(--space-2);
@@ -208,16 +208,26 @@ function rowsOf(before: FactPayload, after: FactPayload): Row[] {
       display: table;
       width: 100%;
       table-layout: fixed;
+      border-collapse: separate;
+      border-spacing: 0;
+      border-radius: 6px;
       background: var(--raised);
       font-size: var(--step--1);
       overflow-wrap: anywhere;
     }
     th,
     td {
-      padding: var(--space-1) var(--space-2);
+      padding: var(--space-1) var(--space-3) var(--space-1) 0;
+    }
+    th:first-child,
+    td:first-child {
+      padding-left: var(--space-3);
+    }
+    tbody:last-child tr:last-child > * {
+      border-bottom: 0;
     }
     thead th:first-child {
-      width: 26%;
+      width: 24%;
     }
     .value,
     .change {
@@ -225,6 +235,13 @@ function rowsOf(before: FactPayload, after: FactPayload): Row[] {
     }
     .change {
       color: var(--waiting);
+      font-weight: 600;
+    }
+    strong {
+      color: var(--in-use);
+    }
+    .gone strong {
+      color: var(--problem);
     }
     .label {
       display: none;
@@ -259,11 +276,18 @@ function rowsOf(before: FactPayload, after: FactPayload): Row[] {
         white-space: nowrap;
       }
       tr {
-        padding: var(--space-1) 0;
+        padding: var(--space-1) var(--space-2);
         border-bottom: 1px solid var(--line);
       }
+      tbody:last-child tr:last-child {
+        border-bottom: 0;
+      }
       th,
-      td {
+      td,
+      th:first-child,
+      td:first-child {
+        padding-right: 0;
+        padding-left: 0;
         border: 0;
       }
       .label {
