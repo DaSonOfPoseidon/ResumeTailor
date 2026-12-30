@@ -43,6 +43,14 @@ a {
   }
 }
 
+// forced colors replace the colour and drop the shadow
+@media (forced-colors: active) {
+  a.active {
+    text-decoration: underline 2px;
+    text-underline-offset: 0.35em;
+  }
+}
+
 // the settings stand apart from the work
 a:last-child {
   margin-left: auto;
