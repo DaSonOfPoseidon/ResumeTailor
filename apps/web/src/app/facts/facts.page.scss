@@ -1,6 +1,6 @@
-// The margin of the proof sheet: the state of a row, then a rule, then what the row says
-$mark: 7.5rem;
-$text-column: calc(#{$mark} + var(--space-3));
+@use '../shared/rows';
+
+$text-column: rows.$text-column;
 $columns-gap: 1.5rem;
 
 .summary {
@@ -34,8 +34,7 @@ header {
   gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
-  padding: 0 0 var(--space-2) $text-column;
-  border-bottom: 1px solid var(--ink);
+  @include rows.head;
 
   h2 {
     min-width: 0;
@@ -78,28 +77,11 @@ li {
   --mark: var(--quiet);
   --rule: var(--line);
 
-  display: grid;
-  grid-template-columns: $mark minmax(0, 1fr);
-  column-gap: var(--space-3);
-
-  > div {
-    min-width: 0;
-    max-width: 70ch;
-    padding: 0.7rem 0 0.7rem var(--space-3);
-    border-left: 3px solid var(--rule);
-  }
-
-  p {
-    margin: 0;
-  }
+  @include rows.row;
 }
 
 .mark {
-  padding-top: 0.75rem;
-  color: var(--mark);
-  font-size: var(--step--1);
-  font-weight: 600;
-  text-align: right;
+  @include rows.mark;
 }
 
 .waiting {
@@ -230,17 +212,11 @@ app-add-fact.beside {
 
   // the state stands above the text
   .version {
-    grid-template-columns: minmax(0, 1fr);
+    @include rows.narrow-row;
   }
 
   .mark {
-    padding-top: 0.6rem;
-    text-align: left;
-  }
-
-  .version > div {
-    padding-top: 0.15rem;
-    padding-left: 0.75rem;
+    @include rows.narrow-mark;
   }
 
   // the decisions go below the text, which needs the width
