@@ -63,6 +63,7 @@ const uploaded = {
   fileId: 'file-1',
   text: 'Robin Sample <b>bold</b>',
   contact: { name: 'Robin Sample', emails: ['robin@example.org'], phones: [] },
+  savedContact: null,
 };
 
 describe('ImportPage', () => {
@@ -81,6 +82,8 @@ describe('ImportPage', () => {
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       await settle();
     };
+    // nothing is saved yet, so there is nothing to choose
+    expect(root.querySelector('[name="replaceContact"]')).toBeNull();
     const button = root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(button.disabled).toBe(true);
     await submit();
@@ -106,6 +109,7 @@ describe('ImportPage', () => {
         addressLines: [],
         urls: [],
       },
+      replaceContact: false,
     });
     start.flush({ runId: 'run-1' });
     await settle();
@@ -115,6 +119,49 @@ describe('ImportPage', () => {
     expect(root.querySelector('[data-test="review"]')!.getAttribute('href')).toBe('/facts');
     expect(root.querySelector('a[href="/facts/gaps"]')!.textContent).toBe('Fill the gaps');
   });
+
+  it.each([false, true])(
+    'shows the saved contact details, and replaces them only when told to: %s',
+    async (replace) => {
+      const { http, root, settle, choose } = await open();
+      await choose();
+      const savedContact = {
+        name: 'Robin Sample',
+        emails: ['robin@example.com'],
+        phones: ['(217) 555-0142'],
+        addressLines: [],
+        urls: ['https://example.org/<b>robin</b>'],
+      };
+      http.expectOne('/api/uploads').flush({ ...uploaded, savedContact });
+      await settle();
+      const saved = root.querySelector('[data-test="saved-contact"]')!;
+      expect([...saved.querySelectorAll('li')].map((item) => item.textContent!.trim())).toEqual([
+        'Robin Sample',
+        'robin@example.com',
+        '(217) 555-0142',
+        'https://example.org/<b>robin</b>',
+      ]);
+      const tick = async (name: string) => {
+        const box = root.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+        expect(box.checked).toBe(false);
+        box.checked = true;
+        box.dispatchEvent(new Event('change'));
+        await settle();
+      };
+      if (replace) {
+        await tick('replaceContact');
+      }
+      await tick('confirmed');
+      root
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      const start = http.expectOne({ method: 'POST', url: '/api/import' });
+      expect(start.request.body).toMatchObject({
+        contact: { emails: ['robin@example.org'] },
+        replaceContact: replace,
+      });
+    },
+  );
 
   it.each([
     ['starts', { runId: 'run-1' }, { status: 201, statusText: 'Created' }],

@@ -242,7 +242,7 @@ describe('POST /api/import', () => {
     const fileId = await uploaded();
     const urls = ['linkedin.com/in/robin-sample', 'https://example.org/robin', 'robin@example.org'];
     const res = await send('import')
-      .send({ fileId, contact: { ...confirmed, urls } })
+      .send({ fileId, contact: { ...confirmed, urls }, replaceContact: true })
       .expect(201);
     await settled((res.body as { runId: string }).runId);
 
@@ -254,6 +254,41 @@ describe('POST /api/import', () => {
     expect((await pg.db.select().from(profile))[0]!.contact.urls).toEqual(linked);
     const [file] = await pg.db.select().from(storedFile).where(eq(storedFile.id, fileId));
     expect(file!.extraction!.contact).toMatchObject({ urls: linked });
+  });
+
+  it('keeps the saved contact details unless the user replaces them', async () => {
+    await seedModel(pg.db, TASK);
+    await pg.pool.query('DELETE FROM profile');
+    const saved = async () => (await pg.db.select().from(profile)).map(({ contact }) => contact);
+    const linked = { ...confirmed, urls: ['https://linkedin.com/in/robin-sample'] };
+    const other = { ...linked, emails: ['robin@example.com'], addressLines: [] };
+    const run = async (body: object) => {
+      const fileId = await uploaded();
+      const res = await send('import').send({ fileId, ...body });
+      expect(res.status).toBe(201);
+      await settled((res.body as { runId: string }).runId);
+      const [file] = await pg.db.select().from(storedFile).where(eq(storedFile.id, fileId));
+      return file!.extraction!.contact;
+    };
+    const shown = async () => {
+      const { body } = await upload(docx([...RESUME_LINES, 'Shown'])).expect(201);
+      return (body as UploadResponse).savedContact;
+    };
+
+    expect(await shown()).toBeNull();
+    // the first import has nothing to keep
+    await run({ contact: linked });
+    expect(await saved()).toEqual([linked]);
+    expect(await shown()).toEqual(linked);
+
+    // the details of the file are still the ones that are taken out of its text
+    expect(await run({ contact: other })).toEqual(other);
+    expect(await saved()).toEqual([linked]);
+    await run({ contact: other, replaceContact: false });
+    expect(await saved()).toEqual([linked]);
+
+    await run({ contact: other, replaceContact: true });
+    expect(await saved()).toEqual([other]);
   });
 
   it('creates only pending facts, grouped by where they belong', async () => {

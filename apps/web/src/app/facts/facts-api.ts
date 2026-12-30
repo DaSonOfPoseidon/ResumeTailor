@@ -1,7 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type {
-  ConfirmedContact,
   CreateFactRequest,
   DecideLinesRequest,
   Decision,
@@ -13,6 +12,7 @@ import type {
   FillFactRequest,
   Gap,
   GapsResponse,
+  ImportRequest,
   ImportResultResponse,
   MergeDoublesRequest,
   MergeDoublesResponse,
@@ -38,8 +38,8 @@ export class FactsApi {
     return firstValueFrom(this.http.post<UploadResponse>('/api/uploads', body));
   };
   openImports = () => firstValueFrom(this.http.get<OpenImportsResponse>('/api/import'));
-  startImport = (fileId: string, contact: ConfirmedContact) =>
-    firstValueFrom(this.http.post<RunStartedResponse>('/api/import', { fileId, contact }));
+  startImport = (request: ImportRequest) =>
+    firstValueFrom(this.http.post<RunStartedResponse>('/api/import', request));
 
   importResult = (runId: string) =>
     firstValueFrom(this.http.get<ImportResultResponse>(`/api/import/${runId}`));

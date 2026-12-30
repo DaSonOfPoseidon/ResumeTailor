@@ -144,7 +144,8 @@ export class ImportService implements OnModuleInit {
         extraction: { text, contact },
       })
       .returning({ id: storedFile.id });
-    return { fileId: file!.id, text, contact };
+    const [saved] = await this.db.select({ contact: profile.contact }).from(profile);
+    return { fileId: file!.id, text, contact, savedContact: saved?.contact ?? null };
   }
 
   // The imports that are not finished, so the page finds them again after it was left
@@ -156,9 +157,10 @@ export class ImportService implements OnModuleInit {
       .orderBy(desc(workflowRun.createdAt));
   }
 
-  // Saves the confirmed contact details, in the profile and with the file, and starts the import in the same
-  // transaction. The run takes them from the file: they are what is removed from the text it sends.
-  async start(fileId: string, confirmed: ConfirmedContact): Promise<string> {
+  // Saves the confirmed contact details with the file, and starts the import in the same transaction. The run
+  // takes them from the file: they are what is removed from the text it sends. The profile, which heads the
+  // user's resumes, takes them when it has none yet or the user replaces it.
+  async start(fileId: string, confirmed: ConfirmedContact, replace: boolean): Promise<string> {
     const contact = { ...confirmed, urls: confirmed.urls.map(withScheme) };
     return this.db.transaction(async (tx) => {
       const [file] = await tx
@@ -185,10 +187,13 @@ export class ImportService implements OnModuleInit {
       if (earlier.length > 0) {
         throw new ConflictException('This file is already imported or being imported');
       }
-      await tx
-        .insert(profile)
-        .values({ contact })
-        .onConflictDoUpdate({ target: profile.id, set: { contact, updatedAt: sql`now()` } });
+      const first = tx.insert(profile).values({ contact });
+      await (replace
+        ? first.onConflictDoUpdate({
+            target: profile.id,
+            set: { contact, updatedAt: sql`now()` },
+          })
+        : first.onConflictDoNothing());
       await tx
         .update(storedFile)
         .set({ extraction: { text: file.extraction.text, contact } })
