@@ -1,0 +1,192 @@
+@use '../shared/rows';
+
+// The margin of the proof sheet, as on the record: how the line stands, in a word and in the kind of rule
+// beside it. Dotted until there is something to say.
+:host {
+  --mark: var(--quiet);
+  --rule: var(--quiet);
+  border-bottom: 1px solid var(--line);
+  // a line that is gone to stays clear of what the last action said, which sticks to the top
+  scroll-margin-top: 3.5rem;
+  @include rows.row;
+  grid-template-columns: rows.$mark minmax(0, 1fr) auto;
+
+  > div {
+    border-left-style: dotted;
+  }
+}
+
+:host.approved {
+  --mark: var(--in-use);
+  --rule: var(--in-use);
+
+  > div {
+    border-left-style: solid;
+  }
+}
+
+:host.ready {
+  --mark: var(--action);
+  --rule: var(--action);
+
+  > div {
+    border-left: 5px double var(--rule);
+  }
+}
+
+:host.look {
+  --mark: var(--waiting);
+  --rule: var(--waiting);
+
+  > div {
+    border-left-style: dashed;
+  }
+}
+
+.mark {
+  display: flex;
+  flex-direction: column;
+  @include rows.mark;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+// The field reads as the text of the row until it is used. Its border always takes its room, so nothing
+// moves when it shows.
+textarea {
+  field-sizing: content;
+  width: auto;
+  padding: 0.15rem var(--space-2);
+  margin: -0.15rem calc(-1 * var(--space-2) - 1px);
+  border-color: transparent;
+  background: transparent;
+
+  &:hover {
+    border-color: var(--line);
+  }
+
+  &:focus {
+    border-color: var(--field);
+    background: var(--paper);
+  }
+
+  // what can't be typed over says so
+  &[readonly] {
+    border-style: dashed;
+    border-color: var(--line);
+    background: transparent;
+  }
+}
+
+// the field is as tall as its text, where the browser can do that. Elsewhere it can be pulled taller.
+@supports (field-sizing: content) {
+  textarea {
+    resize: none;
+  }
+}
+
+// without a pointer that hovers, the field has to show itself
+@media (hover: none) {
+  textarea {
+    border-color: var(--line);
+  }
+}
+
+.name {
+  font-weight: 600;
+}
+
+blockquote {
+  margin: 0;
+}
+
+.problem {
+  color: var(--problem);
+}
+
+// close to the quotes that stand around it
+.box .highlight {
+  padding-inline: 0.1rem;
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  margin-block: var(--space-1);
+  border-radius: 6px;
+  background: var(--raised);
+}
+
+.choice {
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+
+  details[open] {
+    flex-basis: 100%;
+  }
+}
+
+summary {
+  width: fit-content;
+  color: var(--action);
+  font-size: var(--step--1);
+  cursor: pointer;
+}
+
+.actions button {
+  text-align: left;
+}
+
+.tools {
+  display: flex;
+  gap: var(--space-1);
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: var(--space-2) 0;
+}
+
+// a button that the focus comes back to stays clear of what sticks to the top
+.tools button {
+  scroll-margin-top: 3.5rem;
+}
+
+@media (max-width: 40rem) {
+  :host {
+    @include rows.narrow-row;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  // the state stands above the text
+  .mark {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    gap: var(--space-3);
+    @include rows.narrow-mark;
+  }
+
+  // level with the text
+  .tools {
+    padding-top: 0;
+  }
+
+  // a line that needs a look, or with a box to read, gets the whole width
+  :host.look .tools,
+  :host:has(.box) .tools {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}

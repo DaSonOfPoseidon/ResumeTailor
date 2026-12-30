@@ -1,7 +1,116 @@
+@use '../shared/rows';
+
 // the lines and the facts may hold words longer than the screen
 :host {
   display: block;
   overflow-wrap: anywhere;
+}
+
+.back {
+  font-size: var(--step--1);
+}
+
+// The head of the sheet: the title and the count, the controls at the right, and under them what they bring
+.top {
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: 0;
+}
+
+.title {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.count p {
+  display: inline;
+  margin-right: var(--space-2);
+}
+
+.progress {
+  font-weight: 650;
+}
+
+// what is sent where, in quiet lines under the head
+.notes {
+  flex-basis: 100%;
+  margin-top: var(--space-2);
+
+  p,
+  app-model-note ::ng-deep p {
+    max-width: none;
+    margin: 0;
+  }
+
+  app-model-note {
+    margin: 0;
+  }
+}
+
+// the page target as a switch of two parts
+.pages {
+  display: flex;
+  align-items: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+
+  legend {
+    float: left;
+    padding: 0;
+    margin-right: var(--space-2);
+    color: var(--quiet);
+    font-size: var(--step--1);
+    font-weight: 400;
+  }
+
+  label {
+    position: relative;
+    padding: 0.35rem 0.8rem;
+    margin: 0;
+    border: 1px solid var(--line);
+    font-size: 0.95rem;
+    line-height: 1.4;
+    cursor: pointer;
+
+    &:first-of-type {
+      border-radius: 6px 0 0 6px;
+    }
+
+    &:last-of-type {
+      border-left: 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    &:has(input:checked) {
+      background: var(--raised);
+      box-shadow: inset 0 -2px var(--action);
+    }
+
+    &:has(input:focus-visible) {
+      outline: 3px solid var(--action);
+      outline-offset: 2px;
+    }
+
+    &:has(input:disabled) {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+
+  // the part itself is the button, which shows what is chosen
+  input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+  }
+}
+
+app-run-status {
+  display: block;
+  margin-bottom: 1.5rem;
 }
 
 // what the last action did stays in view, wherever its line stands
@@ -11,7 +120,7 @@
   z-index: 1;
   background: var(--paper);
 
-  // holds its line, so that the cards don't move under the pointer with every action
+  // holds its line, so that the rows don't move under the pointer with every action
   p {
     min-height: 2em;
     margin: 0;
@@ -21,15 +130,15 @@
 
 .columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
-  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 23rem);
+  column-gap: 2.5rem;
   align-items: start;
 }
 
 // beside the pages the bar keeps to the column of the lines, so that it covers nothing of them
 @media (min-width: 60.001rem) {
   .said {
-    margin-right: calc(24rem + var(--space-4));
+    margin-right: calc(23rem + 2.5rem);
   }
 }
 
@@ -55,80 +164,84 @@ app-preview {
   }
 }
 
-// the count of approved lines, with the button that needs them all
-.finish {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-3);
-  align-items: center;
+.headings,
+section {
+  margin-bottom: 2.25rem;
 }
 
-.progress {
-  font-size: var(--step-2);
-  font-weight: 650;
+header,
+.left-out h2,
+.headings h2 {
+  @include rows.head;
+  margin: 0;
 }
 
-.pages {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  width: fit-content;
-  margin-top: var(--space-3);
+.heading {
+  padding: 0.7rem 0 0.7rem rows.$text-column;
+  border-bottom: 1px solid var(--line);
 
-  label {
+  p {
     margin: 0;
   }
-
-  input {
-    display: inline-block;
-    width: auto;
-    margin: 0 var(--space-1) 0 0;
-  }
 }
 
-section {
-  padding-top: var(--space-3);
-  margin-top: var(--space-4);
-  border-top: 2px solid var(--ink);
+.headings > button {
+  margin: var(--space-2) 0 0 rows.$text-column;
 }
 
 header {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
+  gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--space-3);
 
   h2 {
+    min-width: 0;
     margin: 0;
   }
 }
 
-.entry {
-  margin-bottom: var(--space-4);
+// where an action takes the focus, it stays clear of what sticks to the top
+.entry,
+h2[tabindex] {
+  scroll-margin-top: 3.5rem;
+}
 
-  h3 {
+.entry-head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 0.9rem 0 var(--space-2) rows.$text-column;
+
+  > div {
+    min-width: 0;
+  }
+
+  h3,
+  p {
     margin: 0;
   }
+}
 
-  h3 + .note {
-    margin: 0 0 var(--space-2);
-  }
+.skills {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
 
-  app-unit-card {
-    margin-top: var(--space-3);
-  }
+li {
+  max-width: none;
+}
 
-  // the skills stand close together, as one list
-  .skills {
-    padding: 0;
-    margin: 0 0 var(--space-3);
-    list-style: none;
+.add {
+  padding: var(--space-2) 0 0 rows.$text-column;
 
-    app-unit-card {
-      margin-top: var(--space-1);
-    }
+  summary {
+    width: fit-content;
+    color: var(--action);
+    font-weight: 600;
+    cursor: pointer;
   }
 }
 
@@ -141,6 +254,10 @@ header {
   }
 }
 
+.left-out .unused {
+  padding-left: rows.$text-column;
+}
+
 @media (max-width: 60rem) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
@@ -149,5 +266,26 @@ header {
   app-preview {
     position: static;
     max-height: none;
+  }
+}
+
+@media (max-width: 40rem) {
+  header,
+  .left-out h2,
+  .headings h2,
+  .heading,
+  .entry-head,
+  .add,
+  .left-out .unused {
+    padding-left: 0;
+  }
+
+  .headings > button {
+    margin-left: 0;
+  }
+
+  // less room for each of the head's buttons, so that fewer wrap
+  app-finalize button {
+    padding-inline: 0.6rem;
   }
 }

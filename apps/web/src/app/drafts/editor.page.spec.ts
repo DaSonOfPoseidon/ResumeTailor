@@ -230,9 +230,9 @@ describe('EditorPage', () => {
     expect(card('s1').classList).toContain('compact');
     expect(card('s1').querySelector('textarea')).toBeNull();
     expect(card('s1').getAttribute('aria-label')).toBe('Skill Go');
-    // what is read out begins with what is written on the button
-    expect(card('s1').querySelector('[data-test="more"]')!.getAttribute('aria-label')).toMatch(
-      /^More/,
+    // the menu says which row it is for
+    expect(card('s1').querySelector('app-row-menu summary')!.getAttribute('aria-label')).toBe(
+      'More actions for skill Go',
     );
     expect(text('.name', card('s1'))).toBe('Go');
     expect(text('[data-test="badge"]', card('s1'))).toBe('Ready');
@@ -246,18 +246,15 @@ describe('EditorPage', () => {
     expect(root.querySelector('img[src="x"]')).toBeNull();
   });
 
-  it('keeps a skill’s move and remove behind a button, and approves it from its row', async () => {
+  it('keeps a skill’s move and remove in its menu, and approves it from its row', async () => {
     const { answer, card, click, all } = await open(withSkills(), SKILLS());
-    const hidden = () =>
-      all('[data-test="up"], [data-test="down"], [data-test="remove"]', card('s1'));
-    const more = () => card('s1').querySelector('[data-test="more"]')!;
+    const menu = () => card('s1').querySelector('app-row-menu')!;
 
-    expect(hidden()).toEqual([]);
-    expect(more().getAttribute('aria-expanded')).toBe('false');
-    expect(more().getAttribute('aria-label')).toBe('More: move or remove Go');
-    await click('more', card('s1'));
-    expect(hidden()).toHaveLength(3);
-    expect(more().getAttribute('aria-expanded')).toBe('true');
+    expect(menu().querySelector('details')!.open).toBe(false);
+    expect(all('[data-test="up"], [data-test="down"], [data-test="remove"]', menu())).toHaveLength(
+      3,
+    );
+    expect(menu().querySelector('[data-test="approve"]')).toBeNull();
 
     await click('down', card('s1'));
     await answer('POST', 'drafts/d1/units/s1/move', withSkills());
@@ -276,8 +273,7 @@ describe('EditorPage', () => {
     expect(text('[data-test="claim"]', card('s2'))).toContain('No fact says');
     expect(card('s2').querySelector('textarea')!.value).toBe(MARKUP);
     expect(card('s2').querySelector('textarea')!.readOnly).toBe(true);
-    expect(card('s2').querySelector('[data-test="more"]')).toBeNull();
-    expect(card('s2').querySelector('[data-test="remove"]')).not.toBeNull();
+    expect(card('s2').querySelector('app-row-menu [data-test="remove"]')).not.toBeNull();
     expect(card('s2').querySelector('[data-test="back-fact"]')).not.toBeNull();
   });
 
@@ -1240,6 +1236,295 @@ describe('EditorPage', () => {
 
     await answer('POST', 'drafts/d1/verify', { runId: 'v1' });
     expect(text('[role="alert"]')).toContain('Built the store');
+  });
+
+  it('puts move and remove of a line in its menu, and leaves Approve beside it', async () => {
+    const { card, all } = await open();
+    const inMenu = (id: string) =>
+      all<HTMLButtonElement>('app-row-menu button', card(id)).map((b) => [
+        b.textContent!.trim(),
+        b.disabled,
+      ]);
+
+    expect(card('u1').querySelector('app-row-menu summary')!.getAttribute('aria-label')).toBe(
+      'More actions for line 1 of Engineer',
+    );
+    expect(inMenu('u1')).toEqual([
+      ['Move up', true],
+      ['Move down', false],
+      ['Remove', false],
+    ]);
+    expect(inMenu('u3')).toEqual([
+      ['Move up', false],
+      ['Move down', true],
+      ['Remove', false],
+    ]);
+    expect(card('u2').querySelector('[data-test="approve"]')).not.toBeNull();
+    expect(card('u2').querySelector('app-row-menu [data-test="approve"]')).toBeNull();
+  });
+
+  it('puts what is rare for a section, an entry and the resume in their menus', async () => {
+    const { all, root } = await open();
+    const menus = (selector: string, within: Element) =>
+      all(`app-row-menu ${selector}`, within).length;
+
+    const work = all('[data-test="section"]')[0]!;
+    const header = work.querySelector('header')!;
+    expect(header.querySelector('app-row-menu summary')!.getAttribute('aria-label')).toBe(
+      'More actions for Work experience',
+    );
+    expect(menus('[data-test="section-up"], app-row-menu [data-test="section-down"]', header)).toBe(
+      2,
+    );
+    const entry = work.querySelector('[data-test="entry"]')!;
+    expect(menus('[data-test="leave-out"]', entry)).toBe(1);
+    expect(entry.querySelector('[data-test="leave-out"]')!.textContent).toContain('Leave out');
+    // nothing to leave out of the skills
+    const skills = all('[data-test="section"]').at(-1)!;
+    expect(skills.querySelector('[data-test="entry"] app-row-menu')).toBeNull();
+    expect(menus('[data-test="tailor-again"]', root)).toBe(1);
+  });
+
+  it.each([
+    ['a line can be approved', ['ready', 'ready'], [true, false]],
+    ['every line is approved', ['approved', 'approved'], [false, true]],
+    ['every open line has a problem', ['flagged', 'approved'], [false, false]],
+  ])('fills the button of the next step where %s', async (_, states, filled) => {
+    const data = draft();
+    const made = {
+      ready: () => truth(),
+      approved: () => truth({ approvedAt: '2026-01-03T00:00:00Z' }),
+      flagged: () => flagged('in Go'),
+    };
+    data.truth['u2'] = made[states[0] as keyof typeof made]();
+    data.truth['u3'] = made[states[1] as keyof typeof made]();
+    const { root } = await open(data);
+
+    expect(
+      ['approve-all', 'finalize'].map((name) =>
+        root.querySelector(`[data-test="${name}"]`)!.classList.contains('primary'),
+      ),
+    ).toEqual(filled);
+  });
+
+  // as a browser does it: what is clicked has the focus
+  const press = async (page: Awaited<ReturnType<typeof open>>, element: HTMLElement) => {
+    element.focus();
+    element.click();
+    await page.tick();
+  };
+  const moved = (order: number[], revision: number) =>
+    draft(
+      { revision },
+      order.map((at) => units()[at]!),
+    );
+
+  it('keeps a line’s menu open and the focus on its button while it moves several places', async () => {
+    const page = await open();
+    const { card, answer } = page;
+    const menu = () => card('u1').querySelector<HTMLDetailsElement>('app-row-menu details')!;
+    const button = (name: string) =>
+      card('u1').querySelector<HTMLButtonElement>(`[data-test="${name}"]`)!;
+    const order = () => page.all('[data-test="unit"]').map(({ id }) => id);
+    await press(page, menu().querySelector<HTMLElement>('summary')!);
+
+    await press(page, button('down'));
+    await answer('POST', 'drafts/d1/units/u1/move', moved([1, 0, 2], 6));
+    expect(order()).toEqual(['unit-u2', 'unit-u1', 'unit-u3']);
+    expect(menu().open).toBe(true);
+    expect(document.activeElement).toBe(button('down'));
+
+    // at the end the button goes off, and the other direction takes the focus
+    await press(page, button('down'));
+    await answer('POST', 'drafts/d1/units/u1/move', moved([1, 2, 0], 7));
+    expect(order()).toEqual(['unit-u2', 'unit-u3', 'unit-u1']);
+    expect(button('down').disabled).toBe(true);
+    expect(menu().open).toBe(true);
+    expect(document.activeElement).toBe(button('up'));
+
+    await press(page, button('up'));
+    await answer('POST', 'drafts/d1/units/u1/move', moved([1, 0, 2], 8));
+    expect(order()).toEqual(['unit-u2', 'unit-u1', 'unit-u3']);
+    expect(menu().open).toBe(true);
+    expect(document.activeElement).toBe(button('up'));
+  });
+
+  it('keeps a section’s menu open and the focus on its button while it moves several places', async () => {
+    const page = await open();
+    const { all, answer } = page;
+    const headings = () => all('[data-test="section"] h2').map((h) => h.textContent!.trim());
+    const work = () =>
+      all('[data-test="section"]').find((s) =>
+        s.querySelector('h2')!.textContent!.includes('Work'),
+      )!;
+    const menu = () => work().querySelector<HTMLDetailsElement>('header app-row-menu details')!;
+    const button = (name: string) =>
+      work().querySelector<HTMLButtonElement>(`[data-test="${name}"]`)!;
+    const ordered = (ids: string[], revision: number) => {
+      const next = draft({ revision });
+      next.document.sections = ids.map((id) => next.document.sections.find((s) => s.id === id)!);
+      return next;
+    };
+    await press(page, menu().querySelector<HTMLElement>('summary')!);
+
+    await press(page, button('section-down'));
+    await answer(
+      'PUT',
+      'drafts/d1/section-order',
+      ordered(['education', 'projects', 'work', 'skills'], 6),
+    );
+    expect(headings()).toEqual(['Education', 'Work experience', 'Skills']);
+    expect(menu().open).toBe(true);
+    expect(document.activeElement).toBe(button('section-down'));
+
+    await press(page, button('section-down'));
+    await answer(
+      'PUT',
+      'drafts/d1/section-order',
+      ordered(['education', 'projects', 'skills', 'work'], 7),
+    );
+    expect(headings()).toEqual(['Education', 'Skills', 'Work experience']);
+    expect(menu().open).toBe(true);
+    expect(document.activeElement).toBe(button('section-up'));
+  });
+
+  it('keeps the focus where the user took it while a move was on its way', async () => {
+    const page = await open();
+    const { card, field, answer } = page;
+    await press(page, card('u1').querySelector('app-row-menu summary')!);
+    await press(page, card('u1').querySelector<HTMLElement>('[data-test="down"]')!);
+
+    field('u3').focus();
+    await page.tick();
+    await answer('POST', 'drafts/d1/units/u1/move', moved([1, 0, 2], 6));
+
+    expect(card('u1').querySelector<HTMLDetailsElement>('app-row-menu details')!.open).toBe(false);
+    expect(document.activeElement).toBe(field('u3'));
+  });
+
+  it('moves no focus for a line that is gone by the time its move is answered', async () => {
+    const page = await open();
+    const { card, answer, text } = page;
+    await press(page, card('u2').querySelector<HTMLElement>('app-row-menu summary')!);
+    await press(page, card('u2').querySelector<HTMLElement>('[data-test="down"]')!);
+    const logged = vi.spyOn(console, 'error');
+
+    await answer('POST', 'drafts/d1/units/u2/move', { message: 'No text u2' }, 404);
+    await answer('GET', 'facts', facts());
+    await answer('GET', 'applications/a1/draft', draft({ revision: 6 }, units().slice(0, 1)));
+
+    expect(card('u2')).toBeNull();
+    expect(text('[data-test="action-error"]')).toContain('No text u2');
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
+  it.each(['line', 'section'])(
+    'ends a %s’s move quietly when the page is left before its answer',
+    async (what) => {
+      const page = await open();
+      const { root, card, answer } = page;
+      const row = what === 'line' ? card('u2') : root.querySelector<HTMLElement>('section header')!;
+      const name = what === 'line' ? 'down' : 'section-down';
+      await press(page, row.querySelector<HTMLElement>('app-row-menu summary')!);
+      await press(page, row.querySelector<HTMLElement>(`[data-test="${name}"]`)!);
+      const logged = vi.spyOn(console, 'error');
+
+      const left = TestBed.inject(Router).navigateByUrl('/applications');
+      await page.tick();
+      // the page waits for the move before it goes
+      await answer(
+        what === 'line' ? 'POST' : 'PUT',
+        what === 'line' ? 'drafts/d1/units/u2/move' : 'drafts/d1/section-order',
+        draft({ revision: 6 }),
+      );
+      expect(await left).toBe(true);
+      await page.tick();
+
+      expect(logged).not.toHaveBeenCalled();
+      logged.mockRestore();
+    },
+  );
+
+  // the page waits for the move that is sent, but not for the read that follows a refusal
+  it.each(['line', 'section'])(
+    'ends a refused %s move quietly when the page is left before the draft is read again',
+    async (what) => {
+      const page = await open();
+      const { root, card, answer } = page;
+      const row = what === 'line' ? card('u2') : root.querySelector<HTMLElement>('section header')!;
+      const name = what === 'line' ? 'down' : 'section-down';
+      await press(page, row.querySelector<HTMLElement>('app-row-menu summary')!);
+      await press(page, row.querySelector<HTMLElement>(`[data-test="${name}"]`)!);
+      const logged = vi.spyOn(console, 'error');
+
+      const left = TestBed.inject(Router).navigateByUrl('/applications');
+      await page.tick();
+      await answer(
+        what === 'line' ? 'POST' : 'PUT',
+        what === 'line' ? 'drafts/d1/units/u2/move' : 'drafts/d1/section-order',
+        { message: 'The draft was changed' },
+        409,
+      );
+      expect(await left).toBe(true);
+      await page.tick();
+      await answer('GET', 'facts', facts());
+      await answer('GET', 'applications/a1/draft', draft({ revision: 6 }));
+
+      expect(logged).not.toHaveBeenCalled();
+      logged.mockRestore();
+    },
+  );
+
+  it('saves a typed line first when a menu moves it, and keeps its words', async () => {
+    const { card, field, type, click, answer, none } = await open();
+    await type('u1', 'Built a store');
+    const summary = card('u1').querySelector<HTMLElement>('app-row-menu summary')!;
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    summary.dispatchEvent(down);
+    // so the field keeps the focus, and no save takes the menu away under the pointer
+    expect(down.defaultPrevented).toBe(true);
+    summary.click();
+
+    await click('down', card('u1'));
+    none('POST', 'drafts/d1/units/u1/move');
+    await answer('PATCH', 'drafts/d1/units/u1', saved('u1', 'Built a store'));
+    const next = saved('u1', 'Built a store');
+    const lines = next.document.sections[0]!.entries[0]!.units;
+    lines.splice(0, 2, lines[1]!, lines[0]!);
+    await answer('POST', 'drafts/d1/units/u1/move', next);
+    await answer('POST', 'drafts/d1/verify', { runId: 'v1' });
+
+    expect(field('u1').value).toBe('Built a store');
+  });
+
+  it('highlights the claim that needs a look', async () => {
+    const data = draft();
+    data.truth['u3'] = flagged('alerts');
+    const { card, text } = await open(data);
+
+    expect(text('[data-test="claim"] .highlight', card('u3'))).toBe('alerts');
+    expect(text('[data-test="claim"]', card('u3'))).toContain(
+      '“alerts” is not shown by the facts.',
+    );
+  });
+
+  it('puts the controls of the lines away while the preview is large', async () => {
+    const { root, tick, answer, click } = await open();
+    await tick(600);
+    await answer('GET', 'drafts/d1/preview', {
+      revision: 5,
+      pages: ['<svg/>'],
+      pageCount: 1,
+      overflow: null,
+    });
+    const controls = () => root.querySelector<HTMLElement>('app-finalize')!;
+    expect(controls().hidden).toBe(false);
+
+    await click('larger');
+    expect(controls().hidden).toBe(true);
+    await click('larger');
+    expect(controls().hidden).toBe(false);
   });
 });
 

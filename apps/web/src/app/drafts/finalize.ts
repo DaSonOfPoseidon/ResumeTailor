@@ -26,26 +26,25 @@ const NO_CONTACT = 'Your name or a contact detail is not in the PDF as written.'
 @Component({
   selector: 'app-finalize',
   imports: [DownloadButton],
+  // the other controls of the resume stand around the button, and what it brings under them all
   template: `
-    <button
-      type="button"
-      class="primary"
-      data-test="finalize"
-      [disabled]="off()"
-      (click)="finalize()"
-    >
-      {{ busy() ? 'Finalizing…' : 'Finalize' }}
-    </button>
+    <div class="controls">
+      <ng-content />
+      <button
+        type="button"
+        data-test="finalize"
+        [class.primary]="open() === 0"
+        [disabled]="off()"
+        (click)="finalize()"
+      >
+        {{ busy() ? 'Finalizing…' : 'Finalize' }}
+      </button>
+      <ng-content select="app-row-menu" />
+    </div>
     <div class="outcome">
-      @if (open() > 0) {
-        <p class="note" data-test="open-lines">
-          {{ open() === 1 ? '1 line is' : open() + ' lines are' }} left to approve before you can
-          finalize.
-        </p>
-      }
       <div role="status">
         @if (made(); as version) {
-          <div data-test="ready">
+          <div class="ready" data-test="ready">
             <p>Version {{ version.number }} is ready.</p>
             @if (version.warnings.length > 0) {
               <ul>
@@ -77,16 +76,48 @@ const NO_CONTACT = 'Your name or a contact detail is not in the PDF as written.'
       }
     </div>
   `,
-  // the button stands in the row of the count, and what it brings on a row of its own
   styles: `
     :host {
       display: contents;
     }
+    :host([hidden]) {
+      display: none;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      align-items: center;
+    }
     .outcome {
       flex-basis: 100%;
     }
+    // less room for each of the head's buttons, so that fewer wrap on a narrow screen
+    @media (max-width: 40rem) {
+      .controls {
+        gap: var(--space-1);
+      }
+      .controls > button {
+        padding-inline: 0.6rem;
+      }
+    }
+    .ready {
+      padding: var(--space-2) var(--space-3);
+      margin-top: var(--space-2);
+      border-left: 4px solid var(--in-use);
+      border-radius: 0 6px 6px 0;
+      background: var(--raised);
+    }
+    .ready > p {
+      margin: 0 0 var(--space-2);
+      font-weight: 650;
+    }
+    .error {
+      margin: var(--space-2) 0 0;
+    }
     ul {
       padding: 0;
+      margin: 0 0 var(--space-2);
       list-style: none;
     }
     li {
