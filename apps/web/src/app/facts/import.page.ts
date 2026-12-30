@@ -177,14 +177,16 @@ function countsText({ added, alreadyThere, toApprove }: ImportCounts): string {
       max-height: 20rem;
       overflow: auto;
       padding: var(--space-2);
-      background: var(--paper);
+      border-radius: 6px;
+      background: var(--raised);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
     .file {
       padding: var(--space-4) var(--space-3);
-      background: var(--paper);
-      border: 2px dashed var(--line);
+      border: 2px dashed var(--field);
+      border-radius: 6px;
+      background: var(--raised);
     }
   `,
 })

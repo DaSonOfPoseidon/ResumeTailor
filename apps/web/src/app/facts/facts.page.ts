@@ -145,7 +145,7 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
       </div>
       @if (addingAtTop()) {
         <app-add-fact
-          class="top"
+          class="at-top"
           [containers]="d.containers"
           [facts]="d.facts"
           [reload]="reload"

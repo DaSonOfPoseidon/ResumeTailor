@@ -316,7 +316,8 @@ const accomplishmentOf = (fact: FactResponse) => {
     .box {
       padding: var(--space-2) var(--space-3);
       margin-bottom: var(--space-2);
-      background: var(--paper);
+      border-radius: 6px;
+      background: var(--raised);
     }
     .choice {
       padding-top: var(--space-2);

@@ -1,20 +1,30 @@
-// The look of the whole app: a proof sheet. Colour means state or action, never decoration.
-@use '@fontsource-variable/commissioner/index.css';
+// The look of the whole app: a proof sheet on a desk. Colour means state or action, never decoration.
+// The `flar` files have the flare axis, which gives the headings their cut-letter shape.
+@use '@fontsource-variable/commissioner/flar.css';
 
 :root {
-  --sheet: #edf1f4;
-  --paper: #fff;
-  --ink: #14283a;
-  --quiet: #4c6072;
-  --line: #b9c6d0;
-  --action: #2f46c8;
-  --in-use: #1c7348;
-  --waiting: #935600;
-  --problem: #a62639;
+  // each colour is a pair, and the device says which of the two is used
+  color-scheme: light dark;
+
+  --desk: light-dark(#dfe6ec, #0d151d);
+  --paper: light-dark(#fff, #16212c);
+  --raised: light-dark(#f3f6f9, #1f2c39);
+  --ink: light-dark(#14283a, #e3eaf0);
+  --quiet: light-dark(#4c6072, #a3b4c3);
+  --line: light-dark(#d2dbe3, #2f3f4e);
+  --field: light-dark(#75889a, #6f8396);
+  --action: light-dark(#2f46c8, #a3b5ff);
+  --on-action: light-dark(#fff, #0d151d);
+  --in-use: light-dark(#1c7348, #70cf9d);
+  --waiting: light-dark(#8a4f00, #f0b660);
+  --waiting-wash: light-dark(#fff3d6, #4a3608);
+  --problem: light-dark(#a62639, #ff98a4);
+  // the pages of the resume are printed on white, whatever the theme
+  --print: #fff;
 
   --step--1: 0.9rem;
   --step-1: 1.15rem;
-  --step-2: 1.4rem;
+  --step-2: 1.3rem;
   --step-3: 2.1rem;
 
   --space-1: 0.25rem;
@@ -31,7 +41,7 @@
 
 body {
   margin: 0;
-  background: var(--sheet);
+  background: var(--desk);
   color: var(--ink);
   font-family: 'Commissioner Variable', 'Segoe UI', sans-serif;
   line-height: 1.5;
@@ -41,14 +51,15 @@ h1,
 h2,
 h3 {
   line-height: 1.2;
+  font-variation-settings: 'FLAR' 100;
   text-wrap: balance;
 }
 
 h1 {
   margin: 0 0 var(--space-3);
   font-size: var(--step-3);
-  font-weight: 750;
-  letter-spacing: -0.02em;
+  font-weight: 700;
+  letter-spacing: -0.015em;
 }
 
 h2 {
@@ -57,7 +68,7 @@ h2 {
 }
 
 h3 {
-  font-size: 1rem;
+  font-size: 1.05rem;
   font-weight: 650;
 }
 
@@ -92,18 +103,23 @@ textarea {
   width: 100%;
   padding: var(--space-2);
   margin-top: var(--space-1);
-  border: 1px solid var(--quiet);
-  border-radius: 2px;
+  border: 1px solid var(--field);
+  border-radius: 6px;
   background: var(--paper);
   color: inherit;
   font: inherit;
   font-weight: 400;
 }
 
+::placeholder {
+  color: var(--quiet);
+}
+
 input[type='checkbox'] {
   display: inline-block;
   width: auto;
   margin: 0 var(--space-1) 0 0;
+  accent-color: var(--action);
 }
 
 form,
@@ -114,35 +130,42 @@ fieldset {
 fieldset {
   margin: 0 0 var(--space-3);
   border: 1px solid var(--line);
+  border-radius: 6px;
 }
 
 legend {
   font-weight: 650;
 }
 
+// neutral, but for the one filled button that is the next step
 button,
 .button {
   display: inline-block;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--action);
-  border-radius: 2px;
-  background: transparent;
-  color: var(--action);
+  padding: 0.35rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
   font: inherit;
+  font-size: 0.95rem;
   font-weight: 600;
+  line-height: 1.4;
   text-decoration: none;
   cursor: pointer;
 
-  &:hover {
-    background: rgb(47 70 200 / 10%);
+  &:not(:disabled):hover {
+    border-color: var(--field);
+    background: color-mix(in srgb, var(--ink) 7%, var(--paper));
   }
 
   &.primary {
+    border-color: var(--action);
     background: var(--action);
-    color: var(--paper);
+    color: var(--on-action);
 
-    &:hover {
-      background: #2436a0;
+    &:not(:disabled):hover {
+      border-color: color-mix(in srgb, var(--action) 85%, var(--ink));
+      background: color-mix(in srgb, var(--action) 85%, var(--ink));
     }
   }
 
@@ -158,16 +181,39 @@ button,
   gap: var(--space-2);
 }
 
+// a page's title at the left, and its actions at the right
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+
+  h1 {
+    margin: 0;
+  }
+}
+
 .note {
   color: var(--quiet);
   font-size: var(--step--1);
   font-weight: 400;
 }
 
+// the highlighter: only what needs the user
+.highlight {
+  padding: 0.05rem 0.25rem;
+  border-radius: 2px;
+  background: var(--waiting-wash);
+  box-decoration-break: clone;
+}
+
 .error {
   padding: var(--space-2) var(--space-3);
   border-left: 4px solid var(--problem);
-  background: var(--paper);
+  border-radius: 0 6px 6px 0;
+  background: var(--raised);
   color: var(--problem);
   overflow-wrap: anywhere;
   // the API lists one problem per line
@@ -187,4 +233,21 @@ td {
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
+}
+
+thead th {
+  color: var(--quiet);
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+// buttons that follow each other outside `.actions` would touch
+:is(td, li, form) > button + :is(button, app-confirm-button) {
+  margin-left: var(--space-1);
+}
+
+@media (max-width: 40rem) {
+  :root {
+    --step-3: 1.7rem;
+  }
 }
