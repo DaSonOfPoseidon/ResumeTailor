@@ -101,7 +101,8 @@ blockquote {
   }
 }
 
-.flags > h2 {
+// more specific than the line under every section's name, which would win
+.main .flags > h2 {
   border-bottom-color: var(--waiting);
 }
 
