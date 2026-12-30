@@ -58,9 +58,11 @@ Text keeps at least 4.5:1 on every background it stands on, and form borders at 
 
 ## Rows
 
-A list of things that have a state is a list of rows (`shared/_rows.scss`): the state as a word in a 7.5rem margin, a
-rule beside the text, the text, and the actions at the right. Hairlines stand between rows, and a 1px ink line under the
-name of the list, which starts where the text does. Below 40rem the word moves above the text.
+The lists that are read line by line and decided about (the record, the analysis and the resume editor) are rows
+(`shared/_rows.scss`): the state as a word in a 7.5rem margin, a rule beside the text, the text, and the actions at the
+right. Hairlines stand between rows, and a 1px ink line under the name of the list, which starts where the text does.
+Below 40rem the word moves above the text. The list of applications is a plain one, with each posting's state at its
+right.
 
 **Status is never colour alone:** the word and the kind of rule stay.
 
@@ -76,27 +78,31 @@ the actions keeps its width for the same reason, and on a phone the actions stan
 ## The highlighter
 
 `.highlight` puts `--waiting-wash` behind a few words: the line of a fact that waits, the count of them, a posting that
-asks for a decision or failed, a claim that the facts don't show, "This needs your decision". It is never used for
-emphasis, headings or what is done.
+asks for a decision or failed, a claim that the facts don't show, "This needs your decision", and the preview's warning
+that the resume does not fit. It is never used for emphasis, headings or what is done.
 
 ## Buttons and menus
 
-- **One filled button** for the next step. Neutral bordered ones for the rest, text alone (`.plain`) for small ones.
+- **A filled button** marks the next step, of the page or of a row that waits. Neutral bordered ones for the rest, text
+  alone (`.plain`) for small ones.
 - **Visible on the row:** the decisions that a row waits for (Approve, Reject, the Edit that must come first).
-- **In the `⋯` menu** (`app-row-menu`): what is rarely done to a settled row (Edit, History, Stop using, Move, Remove,
-  Leave out, Tailor again). What can't be undone asks first (`app-confirm-button`).
-- **Never in a menu or behind a click:** states, problems, warnings, what a model gets and which model gets it, and the
-  button that sends something outside the network.
+- **In the `⋯` menu** (`app-row-menu`): what is rarely done to a settled row or to the resume as a whole (such as Edit,
+  History, Stop using, Move, Remove, Leave out, Tailor again). Stopping the use of a fact, removing a line and retiring a
+  model ask first (`app-confirm-button`).
+- **Never in a menu or folded away:** a row's state, what is wrong with it, warnings, the note that says which model gets
+  what (`app-model-note`), and the question that asks to send something to an outside model, with its buttons.
 - In a table that scrolls, such as the models, the row's actions stay visible as text buttons: a menu would be cut off.
 
 ## Other pages
 
 - **Forms:** short fields that belong together stand side by side (`.fields`), long hints are quiet text below, and
-  groups are a hairline with their name (`fieldset`). On a phone everything is one column.
+  groups are a hairline with their name (`fieldset`). On a phone the fields stand in one column; only short ones, such as
+  From and To or those of a result, may stay side by side.
 - **Fill the gaps:** one task at a time: where you are, the fact as it stands, the fields, one filled button.
 - **Doubles:** one block for each group: what changes, what is not carried over, what happens, then Merge.
-- **Before anything goes to an outside model:** the question shows every word of the prompts and names the model, on the
-  button too. Nothing of it moves into a menu.
+- **When a model on the network cannot do a task and an outside one could:** the question shows all that the outside
+  model would get and names it, on the button too. Nothing of it moves into a menu. A task whose own model is an outside
+  one, as chosen under Settings, runs without a question; the model note says which outside model gets what.
 
 ## Forced colors
 
