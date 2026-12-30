@@ -107,6 +107,8 @@ async function render(facts: FactResponse[]) {
   };
   await answer();
   const root = fixture.nativeElement as HTMLElement;
+  // focus moves only in the document
+  document.body.append(root);
   const click = async (name: string, index = 0) => {
     root.querySelectorAll<HTMLButtonElement>(`[data-test="${name}"]`)[index]!.click();
     await settle(fixture);
@@ -120,7 +122,10 @@ async function render(facts: FactResponse[]) {
 }
 
 describe('FactsPage', () => {
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    TestBed.inject(HttpTestingController).verify();
+    document.body.replaceChildren();
+  });
 
   it('links to filling the gaps with how many facts lack something', async () => {
     const { root, answer, click, http, fixture } = await render([
@@ -713,5 +718,279 @@ describe('FactsPage', () => {
     expect(link.textContent!.trim()).toBe('Import a resume');
     // the next step is no longer the import
     expect(link.classList).not.toContain('primary');
+  });
+
+  describe('rows', () => {
+    const rowsOf = (root: HTMLElement) => Array.from(root.querySelectorAll('[data-test="fact"]'));
+    const actions = (row: Element) => ({
+      shown: Array.from(
+        row.querySelectorAll('.actions > button, .actions > app-confirm-button button'),
+        squeezed,
+      ),
+      menu: Array.from(row.querySelectorAll('app-row-menu .panel button'), squeezed),
+    });
+    const filled = (row: Element) =>
+      Array.from(row.querySelectorAll('.actions > button.primary'), squeezed);
+    const inUse = (id: string, number = 1) => {
+      const current = revision(id, 'Text', 'approved', number);
+      return factOf(id, current, current);
+    };
+    const showAll = async (fixture: ComponentFixture<unknown>, root: HTMLElement) => {
+      const box = root.querySelector<HTMLInputElement>('input[name="all"]')!;
+      box.checked = true;
+      box.dispatchEvent(new Event('change'));
+      await settle(fixture);
+    };
+
+    it.each([
+      [
+        'a fact that waits for the first time',
+        factOf('f', revision('r1', 'Text', 'pending')),
+        ['Approve', 'Reject'],
+        ['Edit'],
+        ['Approve'],
+      ],
+      [
+        'a change of a fact in use',
+        factOf('f', revision('r2', 'New', 'pending', 2), revision('r1', 'Old', 'approved')),
+        ['Approve', 'Reject'],
+        ['Edit', 'Stop using', 'History'],
+        ['Approve'],
+      ],
+      ['a fact in use', inUse('a'), [], ['Edit', 'Stop using'], []],
+      ['a fact in use with a history', inUse('a', 2), [], ['Edit', 'Stop using', 'History'], []],
+    ])(
+      'shows of %s what comes next, and the rest in its menu',
+      async (_, fact, shown, menu, next) => {
+        const { root } = await render([fact]);
+        const [row] = rowsOf(root);
+        expect(actions(row!)).toEqual({ shown, menu });
+        expect(filled(row!)).toEqual(next);
+      },
+    );
+
+    const unsplit = (id: string, current: FactRevisionResponse | null = null) => {
+      const made = revision(`r-${id}`, 'Unsplit line', 'pending', current ? 2 : 1);
+      const payload = { ...(made.payload as Accomplishment), action: null, object: null };
+      return factOf(id, { ...made, payload }, current);
+    };
+
+    it.each([
+      ['that was never in use', unsplit('f'), []],
+      [
+        'that is in use as it was',
+        unsplit('f', revision('r1', 'Old', 'approved')),
+        ['Stop using', 'History'],
+      ],
+    ])('offers the edit first for a waiting fact %s and lacks parts', async (_, fact, menu) => {
+      const { root } = await render([fact]);
+      const [row] = rowsOf(root);
+      expect(actions(row!)).toEqual({ shown: ['Edit', 'Approve', 'Reject'], menu });
+      expect(filled(row!)).toEqual(['Edit']);
+      // a row with nothing rare has no menu
+      expect(row!.querySelector('app-row-menu') !== null).toBe(menu.length > 0);
+    });
+
+    it('has the edit of a rejected fact in its menu, and no menu for a retired one', async () => {
+      const old = revision('r9', 'Gone', 'approved', 2);
+      const { root, fixture } = await render([
+        factOf('a', revision('r1', 'No', 'rejected')),
+        factOf('b', old, old, 'retired'),
+      ]);
+      await showAll(fixture, root);
+      const [rejected, retired] = rowsOf(root);
+      expect(actions(rejected!)).toEqual({ shown: [], menu: ['Edit'] });
+      expect(actions(retired!)).toEqual({ shown: [], menu: [] });
+      expect(retired!.querySelector('app-row-menu')).toBeNull();
+    });
+
+    it('names each menu by its fact', async () => {
+      const { root } = await render([inUse('a')]);
+      expect(root.querySelector('summary')!.getAttribute('aria-label')).toBe(
+        'More actions for Text',
+      );
+    });
+
+    it('highlights what waits, in its row and in the summary', async () => {
+      const { root } = await render([factOf('w', revision('r1', 'Waits', 'pending')), inUse('a')]);
+      expect(Array.from(root.querySelectorAll('.highlight'), squeezed)).toEqual([
+        '1 waiting for you',
+        'Waits',
+      ]);
+    });
+
+    it('highlights nothing when nothing waits', async () => {
+      const { root } = await render([inUse('a')]);
+      expect(root.querySelector('.highlight')).toBeNull();
+      expect(root.querySelector('[data-test="summary"]')!.textContent).toContain(
+        '1 in use, 0 waiting for you',
+      );
+    });
+
+    it('fills the addition of a fact where there is a record', async () => {
+      const { root } = await render([inUse('a')]);
+      expect(root.querySelector('[data-test="add-fact"]')!.classList).toContain('primary');
+    });
+
+    it('doesn’t fill the addition of a fact where there is no record', async () => {
+      const { root } = await render([]);
+      expect(root.querySelector('[data-test="add-fact"]')!.classList).not.toContain('primary');
+    });
+
+    const skill = (id: string, status: 'approved' | 'pending', number = 1): FactResponse => {
+      const version: FactRevisionResponse = {
+        ...revision(`r-${id}`, '', status, number),
+        payload: { kind: 'skill_claim', schemaVersion: 1, skill: id, detail: null },
+      };
+      return {
+        ...factOf(id, version, status === 'approved' ? version : null),
+        kind: 'skill_claim',
+        containerId: null,
+      };
+    };
+
+    it('keeps a skill small until it waits, is edited or shows its history', async () => {
+      const { root, fixture, http, click } = await render([
+        skill('Go', 'approved', 2),
+        skill('Rust', 'approved'),
+        skill('Zig', 'pending'),
+      ]);
+      const small = () => rowsOf(root).map((row) => row.classList.contains('compact'));
+      expect(root.querySelector('ul')!.classList).toContain('skills');
+      expect(small()).toEqual([true, true, false]);
+      await click('edit', 1);
+      expect(small()).toEqual([true, false, false]);
+      await click('history');
+      http.expectOne('/api/facts/Go/revisions').flush([]);
+      await settle(fixture);
+      expect(small()).toEqual([false, false, false]);
+    });
+  });
+
+  describe('focus', () => {
+    const inClosedMenu = () => document.activeElement!.closest('details:not([open]) .panel');
+    const press = async (fixture: ComponentFixture<unknown>, element: HTMLElement) => {
+      element.focus();
+      element.click();
+      await settle(fixture);
+    };
+    const rowOf = (root: HTMLElement, id: string) =>
+      root.querySelector<HTMLElement>(`#fact-${id}`)!;
+    const button = (root: HTMLElement, id: string, name: string) =>
+      rowOf(root, id).querySelector<HTMLElement>(`[data-test="${name}"]`)!;
+    const menuOf = (root: HTMLElement, id: string) => rowOf(root, id).querySelector('summary')!;
+    const approved = (id: string, number = 1) => {
+      const current = revision(`r-${id}`, id, 'approved', number);
+      return factOf(id, current, current);
+    };
+    const submit = async (fixture: ComponentFixture<unknown>, root: HTMLElement) => {
+      root
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await settle(fixture);
+    };
+
+    it('goes into the form that the menu opens, and back to the menu’s button', async () => {
+      const { root, fixture } = await render([approved('a')]);
+      await press(fixture, menuOf(root, 'a'));
+      await press(fixture, button(root, 'a', 'edit'));
+      expect(document.activeElement).toBe(root.querySelector('textarea[name="text"]'));
+      await press(fixture, root.querySelector<HTMLElement>('[data-test="discard"]')!);
+      expect(document.activeElement).toBe(menuOf(root, 'a'));
+      expect(inClosedMenu()).toBeNull();
+    });
+
+    it('goes back to the edit that is in view', async () => {
+      const made = revision('r1', 'Unsplit line', 'pending');
+      const payload = { ...(made.payload as Accomplishment), action: null, object: null };
+      const { root, fixture } = await render([factOf('a', { ...made, payload })]);
+      await press(fixture, button(root, 'a', 'edit'));
+      await press(fixture, root.querySelector<HTMLElement>('[data-test="discard"]')!);
+      expect(document.activeElement).toBe(button(root, 'a', 'edit'));
+    });
+
+    it('goes back to the row’s menu once a change is saved', async () => {
+      const { root, fixture, http, answer } = await render([approved('a')]);
+      await press(fixture, button(root, 'a', 'edit'));
+      root.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus();
+      await submit(fixture, root);
+      http.expectOne('/api/facts/a/revisions').flush({ revisionId: 'r2' });
+      await settle(fixture);
+      await answer([approved('a', 2)]);
+      expect(document.activeElement).toBe(menuOf(root, 'a'));
+    });
+
+    it('stays on the menu’s button when the history is asked for', async () => {
+      const { root, fixture, http } = await render([approved('a', 2)]);
+      await press(fixture, menuOf(root, 'a'));
+      await press(fixture, button(root, 'a', 'history'));
+      http.expectOne('/api/facts/a/revisions').flush([]);
+      await settle(fixture);
+      expect(rowOf(root, 'a').querySelector('details')!.open).toBe(false);
+      expect(document.activeElement).toBe(menuOf(root, 'a'));
+      expect(inClosedMenu()).toBeNull();
+    });
+
+    it('stays on the row that was approved', async () => {
+      const { root, fixture, http, answer } = await render([
+        factOf('a', revision('r-a', 'a', 'pending')),
+      ]);
+      await press(fixture, button(root, 'a', 'approve'));
+      http.expectOne('/api/facts/revisions/r-a/decision').flush(null);
+      await settle(fixture);
+      await answer([approved('a')]);
+      expect(document.activeElement).toBe(menuOf(root, 'a'));
+    });
+
+    it('goes back to the button of a decision that was refused', async () => {
+      const facts = [factOf('a', revision('r-a', 'a', 'pending'))];
+      const { root, fixture, http, answer } = await render(facts);
+      await press(fixture, button(root, 'a', 'approve'));
+      http
+        .expectOne('/api/facts/revisions/r-a/decision')
+        .flush({ message: 'No' }, { status: 409, statusText: 'Conflict' });
+      // as a browser does with a button that is off while the decision is saved
+      (document.activeElement as HTMLElement).blur();
+      await settle(fixture);
+      await answer(facts);
+      expect(document.activeElement).toBe(button(root, 'a', 'approve'));
+    });
+
+    it.each([
+      ['the row after it', ['a', 'b', 'c'], 'b', 'c'],
+      ['the row before it, for the last one', ['a', 'b', 'c'], 'c', 'b'],
+    ])('moves from a row that is gone to %s', async (_, ids, stopped, next) => {
+      const { root, fixture, http, answer } = await render(ids.map((id) => approved(id)));
+      await press(fixture, menuOf(root, stopped));
+      await press(fixture, button(root, stopped, 'retire'));
+      await press(fixture, button(root, stopped, 'confirm'));
+      http.expectOne(`/api/facts/${stopped}/retire`).flush(null);
+      await settle(fixture);
+      await answer(ids.filter((id) => id !== stopped).map((id) => approved(id)));
+      expect(document.activeElement).toBe(menuOf(root, next));
+    });
+
+    it('moves to adding a fact when no row is left', async () => {
+      const { root, fixture, http, answer } = await render([approved('a')]);
+      await press(fixture, button(root, 'a', 'retire'));
+      await press(fixture, button(root, 'a', 'confirm'));
+      http.expectOne('/api/facts/a/retire').flush(null);
+      await settle(fixture);
+      await answer([]);
+      expect(document.activeElement).toBe(root.querySelector('[data-test="add-fact"]'));
+    });
+
+    it('is left where the user put it while a decision was saved', async () => {
+      const { root, fixture, http, answer } = await render([
+        factOf('a', revision('r-a', 'a', 'pending')),
+      ]);
+      await press(fixture, button(root, 'a', 'approve'));
+      const link = root.querySelector<HTMLElement>('a[href="/import"]')!;
+      link.focus();
+      http.expectOne('/api/facts/revisions/r-a/decision').flush(null);
+      await settle(fixture);
+      await answer([approved('a')]);
+      expect(document.activeElement).toBe(link);
+    });
   });
 });
