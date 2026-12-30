@@ -119,9 +119,9 @@ const isSettledAway = (row: Row) => !isLive(row.fact);
         }
       }
       <div class="actions">
-        @if (d.facts.length === 0) {
-          <a routerLink="/import" class="button primary">Import a resume</a>
-        }
+        <a routerLink="/import" class="button" [class.primary]="d.facts.length === 0"
+          >Import a resume</a
+        >
         @if (lacking() !== 0) {
           <a routerLink="/facts/gaps" class="button" data-test="gaps">
             {{ lacking() ? 'Fill the gaps (' + lacking() + ')' : 'Fill the gaps' }}

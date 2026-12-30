@@ -2,16 +2,12 @@ import { Routes } from '@angular/router';
 import { AnalysisPage } from './applications/analysis.page';
 import { ApplicationsPage } from './applications/applications.page';
 import { NewApplicationPage } from './applications/new.page';
-import { BackupsPage } from './backups/backups.page';
 import { EditorPage, leaveGuard } from './drafts/editor.page';
 import { FactsPage } from './facts/facts.page';
 import { ImportPage } from './facts/import.page';
-import { ModelsPage } from './settings/models.page';
-import { ProvidersPage } from './settings/providers.page';
-import { TasksPage } from './settings/tasks.page';
 
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: 'facts' },
+  { path: '', pathMatch: 'full', redirectTo: 'applications' },
   { path: 'facts', title: 'Your record', component: FactsPage },
   // loaded when it is opened, as the first load is near its budget
   {
@@ -34,8 +30,31 @@ export const routes: Routes = [
     component: EditorPage,
     canDeactivate: [leaveGuard],
   },
-  { path: 'settings/providers', title: 'Providers', component: ProvidersPage },
-  { path: 'settings/models', title: 'Models', component: ModelsPage },
-  { path: 'settings/tasks', title: 'Tasks', component: TasksPage },
-  { path: 'backups', title: 'Backups', component: BackupsPage },
+  // the settings pages, under the links between them. They are seldom opened, so they load then.
+  {
+    path: '',
+    loadComponent: () => import('./settings/settings.shell').then((m) => m.SettingsShell),
+    children: [
+      {
+        path: 'settings/providers',
+        title: 'Providers',
+        loadComponent: () => import('./settings/providers.page').then((m) => m.ProvidersPage),
+      },
+      {
+        path: 'settings/models',
+        title: 'Models',
+        loadComponent: () => import('./settings/models.page').then((m) => m.ModelsPage),
+      },
+      {
+        path: 'settings/tasks',
+        title: 'Tasks',
+        loadComponent: () => import('./settings/tasks.page').then((m) => m.TasksPage),
+      },
+      {
+        path: 'backups',
+        title: 'Backups',
+        loadComponent: () => import('./backups/backups.page').then((m) => m.BackupsPage),
+      },
+    ],
+  },
 ];

@@ -702,6 +702,16 @@ describe('FactsPage', () => {
 
   it('leads to the import when there is nothing yet', async () => {
     const { root } = await render([]);
-    expect(root.querySelector('a.button')!.getAttribute('href')).toBe('/import');
+    const link = root.querySelector('.actions a[href="/import"]')!;
+    expect(link).toBe(root.querySelector('a.button'));
+    expect(link.classList).toContain('primary');
+  });
+
+  it('keeps the link to the import among the actions of a record with facts', async () => {
+    const { root } = await render([factOf('f', revision('r1', 'Text', 'approved'))]);
+    const link = root.querySelector('.actions a[href="/import"]')!;
+    expect(link.textContent!.trim()).toBe('Import a resume');
+    // the next step is no longer the import
+    expect(link.classList).not.toContain('primary');
   });
 });

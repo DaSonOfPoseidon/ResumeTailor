@@ -103,14 +103,16 @@ and `memswap_limit` of `ollama`.
 
 Open the app at its address. It needs models before it can import a resume or read a posting.
 
-1. **Models.** Add a provider on the Providers page (a paid one needs its key on the server, see **Provider keys** above,
-   and the variable's name in the form), then its models on the Models page. **Test connection** there checks one. A model with a price also needs a
-   **Max cost per call** and a **Monthly budget**, or no call is made. On the Tasks page choose a model for each task:
+1. **Models.** Under **Settings**, add a provider on the Providers page (a paid one needs its key on the server, see
+   **Provider keys** above, and the variable's name in the form), then its models on the Models page.
+   **Test connection** there checks one. A model with a price also needs a **Max cost per call** and a **Monthly
+   budget**, or no call is made. On the Tasks page choose a model for each task:
    `import_resume`, `posting_analysis`, `fit_assessment`, `tailor_entry`, `truth_check`, `find_details` and
    `find_doubles`. The last two read your own lines, `find_details` for results and skills that they name and
    `find_doubles` for two that describe the same work. Both run only on a model on your network, with no outside
    fallback. For the app's own Ollama, follow [Local models](#local-models) instead.
-2. **Import your resume** on the Import page: a PDF or Word document (`.docx`) of up to 10 MB. A scan holds no text and is
+2. **Import your resume** (on **Your record**, choose **Import a resume**): a PDF or Word document (`.docx`) of up to
+   10 MB. A scan holds no text and is
    refused. Check the contact details that it shows: those of your first import head your resumes, and all that you
    confirm, for any file, are taken out of the text before a model outside your network sees it. A later import keeps
    the saved ones unless you tick the box to replace them. A further resume, such as a profile saved as a PDF, adds
