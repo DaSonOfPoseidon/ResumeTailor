@@ -12,6 +12,7 @@ import { RowMenu } from './row-menu';
           <button type="button" data-test="plain" (click)="ran.push('plain')">Plain</button>
         }
         <button type="button" data-stay data-test="stay" (click)="ran.push('stay')">Up</button>
+        <button type="button" data-stay data-test="other" (click)="ran.push('other')">Down</button>
         <button type="button" data-test="remove" (click)="gone.set(true)">Remove</button>
         <button type="button" data-test="vanish" [disabled]="gone()" (click)="gone.set(true)">
           Disable
@@ -45,6 +46,7 @@ class Host {
   readonly gone = signal(false);
   readonly ran: string[] = [];
   readonly elsewhere = viewChild.required<ElementRef<HTMLButtonElement>>('out');
+  readonly menu = viewChild.required(RowMenu);
 }
 
 async function render() {
@@ -243,6 +245,44 @@ describe('RowMenu', () => {
     await press(find('retire'));
     await open();
     expect(root.textContent).not.toContain('cannot be undone');
+  });
+
+  it.each([
+    ['the row was moved', false, 'stay'],
+    ['its button went off', true, 'other'],
+  ])('gives the focus back after an answer that came later, where %s', async (_, off, target) => {
+    const { fixture, find, press, open } = await render();
+    await open();
+    await press(find('stay'));
+    // what the answer then does to the page
+    (document.activeElement as HTMLElement).blur();
+    (find('stay') as HTMLButtonElement).disabled = off;
+    fixture.componentInstance.menu().keep();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(find(target));
+  });
+
+  it('takes no focus back after an answer, once the menu is closed', async () => {
+    const { fixture, menus, find, press, open } = await render();
+    await open();
+    await press(find('stay'));
+    await press(find('outside'));
+    (document.activeElement as HTMLElement).blur();
+    fixture.componentInstance.menu().keep();
+    await fixture.whenStable();
+    expect(menus()[0]!.open).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('does nothing for an answer that comes after it is gone', async () => {
+    const { fixture, find, press, open } = await render();
+    await open();
+    await press(find('stay'));
+    const menu = fixture.componentInstance.menu();
+
+    fixture.destroy();
+
+    expect(() => menu.keep()).not.toThrow();
   });
 
   it('has one menu open at a time', async () => {
