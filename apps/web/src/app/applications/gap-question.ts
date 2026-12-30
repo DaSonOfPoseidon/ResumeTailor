@@ -140,18 +140,46 @@ type Draft = { answer: 'met' | 'partial'; payload: FactPayload; containerId: str
       <p role="alert" class="error">{{ error() }}</p>
     }
   `,
+  // The buttons stand beside the question where there is room for both. What an answer brings goes
+  // below, over the whole width.
   styles: `
     :host {
-      display: block;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: var(--space-3);
+      align-items: start;
+      container-type: inline-size;
       overflow-wrap: anywhere;
     }
+    :host > * {
+      grid-column: 1 / -1;
+    }
+    p {
+      margin: var(--space-2) 0 0;
+    }
     .question {
+      grid-column: 1;
+      margin: 0;
       font-weight: 600;
+    }
+    .actions {
+      grid-area: 1 / 2;
+      margin-top: -0.3rem;
     }
     label,
     app-fact-editor {
       display: block;
       max-width: 42rem;
+      margin-top: var(--space-3);
+    }
+    label {
+      margin-bottom: 0;
+    }
+    @container (max-width: 30rem) {
+      .actions {
+        grid-area: auto / 1 / auto / -1;
+        margin-top: var(--space-2);
+      }
     }
   `,
 })

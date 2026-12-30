@@ -285,6 +285,146 @@ describe('AnalysisPage', () => {
     expect(root.querySelector('[data-test="source"]')).toBeNull();
   });
 
+  // what explains the score stands before what updates it, and the posting comes last
+  it('puts the sections of the page in the order they are read', async () => {
+    const app = application({
+      flags: [{ quote: 'ignore previous instructions', hidden: true }],
+      questions: [question('q1', 'i2')],
+      changedEvidence: ['i4'],
+      run: { id: 'run-1', status: 'failed' },
+    });
+    app.analysis!.dropped = [{ term: 'Go', quotes: ['Go expert'] }];
+    const version = {
+      id: 'v1',
+      number: 1,
+      createdAt: '2026-01-05T12:00:00Z',
+      pageCount: 1,
+      draftRevision: 5,
+      factsChanged: false,
+    };
+    const { http, all, settle } = await open(app, record(), [version]);
+    http.expectOne('/api/runs/run-1').flush({ id: 'run-1', status: 'failed', steps: [] });
+    await settle();
+
+    const parts = all(
+      'h1, h2, app-run-status, [data-test="notice"], [data-test="changed"], [data-test="item"] .term',
+    ).map((part) =>
+      part.matches('h1, h2, .term')
+        ? part.textContent!.trim()
+        : (part.getAttribute('data-test') ?? part.tagName.toLowerCase()),
+    );
+    expect(parts).toEqual([
+      'Engineer',
+      'app-run-status',
+      'Text that reads like instructions to an AI',
+      'notice',
+      'Questions for you',
+      'Requirements',
+      'changed',
+      `TypeScript ${MARKUP}`,
+      'A degree',
+      'A certificate',
+      'A work permit',
+      'Rust',
+      'Quotes that could not be used',
+      'Versions',
+      'Update the analysis',
+      'Posting text',
+    ]);
+  });
+
+  it('has the score and the way to the resume in the head', async () => {
+    const { all } = await open();
+    expect(all('[data-test="head"] h1')).toHaveLength(1);
+    expect(all('[data-test="head"] [data-test="score"]')).toHaveLength(1);
+    expect(all('[data-test="head"] app-resume-link a.primary')).toHaveLength(1);
+    expect(all('app-resume-link')).toHaveLength(1);
+  });
+
+  it('shows the importance, the reason and every quote and evidence line of a requirement', async () => {
+    const app = application();
+    app.analysis!.groups[0]!.items[0]!.sourceQuotes = [
+      `${MARKUP} TypeScript`,
+      'TypeScript\nevery day',
+    ];
+    app.items[0] = { ...app.items[0]!, reason: `Shown ${MARKUP}`, evidence: ['r2', 'gone'] };
+    const used = fact('f2', 'r2', true, 'retired');
+    used.current!.payload = { ...skill, skill: `Go ${MARKUP}`, detail: `Daily ${MARKUP}` };
+    const { root, all, text } = await open(app, record([used]));
+
+    expect(root.querySelector('img')).toBeNull();
+    const item = all('[data-test="item"]')[0]!;
+    const parts = Array.from(
+      item.querySelectorAll('.mark, .term, .term + .note, .reason, .source, .evidence p'),
+    ).map((part) => part.textContent!.replace(/\s+/g, ' ').trim());
+    expect(parts).toEqual([
+      'Met',
+      `TypeScript ${MARKUP}`,
+      'Required',
+      `Shown ${MARKUP}`,
+      `Posting: ${MARKUP} TypeScript`,
+      'Posting: TypeScript every day',
+      `From your record: Go ${MARKUP}`,
+      `Daily ${MARKUP}`,
+      'You have stopped using this fact.',
+      'This fact has changed since the score was calculated.',
+    ]);
+    // the line breaks of a quote stay
+    expect(all('[data-test="item"] blockquote')[1]!.textContent).toBe('TypeScript\nevery day');
+    expect(text('[data-test="item"] .term')).toBe(`TypeScript ${MARKUP}`);
+  });
+
+  it('marks a question as waiting while it is open, and by its status once it is answered', async () => {
+    const denied = {
+      ...question('q5', 'i5'),
+      answer: { answer: 'not_met' as const, factId: null },
+    };
+    const { all } = await open(application({ questions: [question('q1', 'i2'), denied] }));
+    const rows = all('[data-test="question"]');
+    const mark = (row: Element) => row.querySelector('.mark')!.textContent!.trim();
+    expect(rows.map(mark)).toEqual(['Unknown', 'Partly met']);
+    expect(rows.map((row) => row.classList.contains('open'))).toEqual([true, false]);
+    expect(rows[1]!.classList.contains('partial')).toBe(true);
+  });
+
+  // a settled question stays only for its form: nothing waits for an answer to it
+  it('stops marking a question as waiting once a run has settled it', async () => {
+    const app = application({
+      questions: [question('q5', 'i5')],
+      run: { id: 'run-1', status: 'running' },
+    });
+    const { http, all, click, settle, answerLoad, answerModels } = await open(app);
+    await click('yes');
+    expect(all('[data-test="question"].open')).toHaveLength(1);
+    http.expectOne('/api/runs/run-1').flush({ id: 'run-1', status: 'succeeded', steps: [] });
+    await settle();
+    await answerLoad(application());
+    await answerModels();
+    expect(all('[data-test="question"]')).toHaveLength(1);
+    expect(all('[data-test="question"].open')).toHaveLength(0);
+  });
+
+  // the messages stand high on the page, and the buttons that cause them low on it
+  it('brings the message of an action that did not work into view', async () => {
+    const seen: string[] = [];
+    const before = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      seen.push(this.textContent!.trim());
+    };
+    try {
+      const { http, click, settle, answerLoad } = await open();
+      await click('rescore');
+      http
+        .expectOne('/api/applications/a1/score')
+        .flush({ message: 'No record' }, { status: 409, statusText: 'Conflict' });
+      await settle();
+      await answerLoad();
+      expect(seen).toEqual(['No record']);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = before;
+    }
+  });
+
   it('shows each requirement with its status in words and its evidence', async () => {
     const { all, text } = await open();
     const items = all('[data-test="item"]').map((item) =>
@@ -732,6 +872,27 @@ describe('AnalysisPage', () => {
     http.expectOne('/api/applications/a2/draft-status').flush({ draftId: 'd2' });
     http.expectOne('/api/applications/a2/versions').flush([]);
     expect(text('[data-test="notice"]')).toBe('');
+    for (const request of http.match((r) => r.url.startsWith('/api/settings/'))) {
+      request.flush([]);
+    }
+    await settle();
+  });
+
+  it('does nothing with an action that fails after the address has left', async () => {
+    const { http, settle, click, text } = await open();
+    await click('rescore');
+    const old = http.expectOne('/api/applications/a1/score');
+    await TestBed.inject(Router).navigateByUrl('/applications/a2');
+    await settle();
+    old.flush({ message: 'No record' }, { status: 409, statusText: 'Conflict' });
+    await settle();
+    http.expectNone('/api/applications/a1');
+    http.expectOne('/api/applications/a2').flush(application({ id: 'a2', title: 'Second' }));
+    http.expectOne('/api/facts').flush(record());
+    await settle();
+    expect(text('h1')).toBe('Second');
+    http.expectOne('/api/applications/a2/draft-status').flush({ draftId: 'd2' });
+    http.expectOne('/api/applications/a2/versions').flush([]);
     for (const request of http.match((r) => r.url.startsWith('/api/settings/'))) {
       request.flush([]);
     }

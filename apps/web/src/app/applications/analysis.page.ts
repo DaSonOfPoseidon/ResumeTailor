@@ -48,194 +48,219 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
       </div>
     }
     @if (data(); as d) {
-      <h1 tabindex="-1" #title>{{ d.title ?? (d.analysis ? 'Untitled posting' : 'Posting') }}</h1>
-      @if (d.company) {
-        <p class="company">{{ d.company }}</p>
-      }
-      @if (d.run && d.run.status !== 'succeeded') {
-        <app-run-status [runId]="d.run.id" (ended)="ended($event)" />
-      }
-      <p class="statement" data-test="score"><app-score-line [score]="d.score" /></p>
-      @if (change(); as c) {
-        <p data-test="before">Before: {{ c.before }}. {{ c.cause }}</p>
-      }
-
-      @if (d.flags.length > 0) {
-        <section class="flags" data-test="flags" aria-labelledby="flags">
-          <h2 id="flags">Text that reads like instructions to an AI</h2>
-          <ul>
-            @for (flag of d.flags; track $index) {
-              <li>
-                <blockquote>{{ flag.quote }}</blockquote>
-                @if (flag.hidden) {
-                  <p class="note">This was hidden on the page, and was removed from the text.</p>
-                }
-              </li>
-            }
-          </ul>
-        </section>
-      }
-
-      @if (d.analysis && !running()) {
-        <section aria-labelledby="resume">
-          <h2 id="resume">Resume</h2>
+      <div class="top" data-test="head">
+        <div>
+          <h1 tabindex="-1" #title>
+            {{ d.title ?? (d.analysis ? 'Untitled posting' : 'Posting') }}
+          </h1>
+          @if (d.company) {
+            <p class="company">{{ d.company }}</p>
+          }
+          <p class="statement" data-test="score"><app-score-line [score]="d.score" /></p>
+          @if (change(); as c) {
+            <p class="before note" data-test="before">Before: {{ c.before }}. {{ c.cause }}</p>
+          }
+        </div>
+        @if (d.analysis && !running()) {
           <app-resume-link [applicationId]="applicationId()" />
-        </section>
-      }
-      <app-versions-list [applicationId]="applicationId()" />
+        }
+      </div>
 
-      @if (!running()) {
-        <section aria-labelledby="update">
-          <h2 id="update">Update the analysis</h2>
-          @if (d.score) {
-            <p>
-              Calculating the score again uses no model. It counts the facts that you have approved
-              for your answers. After other changes to your record, analyze again.
-            </p>
+      <div class="columns">
+        <div class="main">
+          @if (d.run && d.run.status !== 'succeeded') {
+            <app-run-status [runId]="d.run.id" (ended)="ended($event)" />
           }
-          <app-model-note #models [tasks]="tasks()" />
-          <div class="actions">
-            @if (d.score) {
-              <button type="button" data-test="rescore" [disabled]="busy()" (click)="rescore()">
-                Calculate score again
-              </button>
-            }
-            <button
-              type="button"
-              data-test="analyze"
-              [disabled]="busy() || !models.ready()"
-              (click)="analyze()"
-            >
-              Analyze again
-            </button>
-          </div>
-        </section>
-      }
-      @if (actionError()) {
-        <p role="alert" class="error">{{ actionError() }}</p>
-      }
-      <p role="status" data-test="notice" tabindex="-1" #done>{{ notice() }}</p>
 
-      @if (questions().length > 0 && facts(); as record) {
-        <section aria-labelledby="questions">
-          <h2 id="questions">Questions for you</h2>
-          <ul>
-            @for (q of questions(); track q.id) {
-              <li data-test="question">
-                <app-gap-question
-                  [question]="q"
-                  [requirement]="kindOf(q)"
-                  [containers]="record.containers"
-                  [fact]="answeringFact(q)"
-                  [reload]="reload"
-                  [keep]="keep"
-                />
-              </li>
-            }
-          </ul>
-        </section>
-      }
-
-      @if (groups().length > 0) {
-        <section data-test="requirements" aria-labelledby="requirements">
-          <h2 id="requirements">Requirements</h2>
-          @if (d.changedEvidence.length > 0) {
-            <div data-test="changed">
-              <app-model-note #changedModels [tasks]="tasks()" />
-              <div class="actions">
-                <button
-                  type="button"
-                  data-test="analyze-changed"
-                  [disabled]="busy() || running() || !changedModels.ready()"
-                  (click)="analyze()"
-                >
-                  Analyze again
-                </button>
-              </div>
-            </div>
-          }
-          @for (group of groups(); track group.id) {
-            <div class="group">
-              @if (group.choice) {
-                <h3>One of these</h3>
-              }
+          @if (d.flags.length > 0) {
+            <section class="flags" data-test="flags" aria-labelledby="flags">
+              <h2 id="flags">Text that reads like instructions to an AI</h2>
               <ul>
-                @for (item of group.items; track item.id) {
-                  <li class="item" [class]="item.status ?? 'none'" data-test="item">
-                    <span class="mark">{{
-                      item.status ? statusWords[item.status] : 'Not compared yet'
-                    }}</span>
+                @for (flag of d.flags; track $index) {
+                  <li>
+                    <blockquote>{{ flag.quote }}</blockquote>
+                    @if (flag.hidden) {
+                      <p class="note">
+                        This was hidden on the page, and was removed from the text.
+                      </p>
+                    }
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+
+          @if (actionError()) {
+            <p role="alert" class="error failure" #failure>{{ actionError() }}</p>
+          }
+          <p role="status" data-test="notice" tabindex="-1" #done>{{ notice() }}</p>
+
+          @if (questions().length > 0 && facts(); as record) {
+            <section aria-labelledby="questions">
+              <h2 id="questions">Questions for you</h2>
+              <ul>
+                @for (q of questions(); track q.id) {
+                  @let row = rowOf(q);
+                  <li class="ask" [class]="row.state" data-test="question">
+                    <span class="mark">{{ row.word }}</span>
                     <div>
-                      <p class="term">{{ item.term }}</p>
-                      <p class="note">{{ item.asked }}</p>
-                      @for (quote of item.quotes; track $index) {
-                        <blockquote>{{ quote }}</blockquote>
-                      }
-                      @if (item.changed) {
-                        <p>
-                          A fact that showed this has changed since the analysis. Analyze again to
-                          compare the new wording.
-                        </p>
-                      } @else if (item.reason) {
-                        <p>{{ item.reason }}</p>
-                      }
-                      @for (evidence of item.evidence; track evidence.id) {
-                        <div class="evidence">
-                          @if (evidence.text; as text) {
-                            <p>From your record: {{ text.main }}</p>
-                            @for (detail of text.details; track $index) {
-                              <p class="note">{{ detail }}</p>
-                            }
-                            @if (evidence.retired) {
-                              <p class="note">You have stopped using this fact.</p>
-                            }
-                          } @else {
-                            <p class="note">
-                              This fact has changed since the score was calculated.
-                            </p>
-                          }
-                        </div>
-                      }
+                      <app-gap-question
+                        [question]="q"
+                        [requirement]="kindOf(q)"
+                        [containers]="record.containers"
+                        [fact]="answeringFact(q)"
+                        [reload]="reload"
+                        [keep]="keep"
+                      />
                     </div>
                   </li>
                 }
               </ul>
-            </div>
+            </section>
           }
-        </section>
-      }
 
-      @if (d.analysis && d.analysis.dropped.length > 0) {
-        <section data-test="dropped" aria-labelledby="dropped">
-          <h2 id="dropped">Quotes that could not be used</h2>
-          <p>
-            The analysis asked for these, but the posting does not have the words of its quote, or
-            no quote of it was kept. Nothing is counted from them.
-          </p>
-          <ul>
-            @for (dropped of d.analysis.dropped; track $index) {
-              <li>
-                {{ dropped.term }}
-                @for (quote of dropped.quotes; track $index) {
-                  <blockquote>{{ quote }}</blockquote>
+          @if (groups().length > 0) {
+            <section data-test="requirements" aria-labelledby="requirements">
+              <h2 id="requirements">Requirements</h2>
+              @if (d.changedEvidence.length > 0) {
+                <div class="changed under" data-test="changed">
+                  <app-model-note #changedModels [tasks]="tasks()" />
+                  <div class="actions">
+                    <button
+                      type="button"
+                      data-test="analyze-changed"
+                      [disabled]="busy() || running() || !changedModels.ready()"
+                      (click)="analyze()"
+                    >
+                      Analyze again
+                    </button>
+                  </div>
+                </div>
+              }
+              @for (group of groups(); track group.id) {
+                <div class="group" [class.choice]="group.choice">
+                  @if (group.choice) {
+                    <h3 class="under">One of these</h3>
+                  }
+                  <ul>
+                    @for (item of group.items; track item.id) {
+                      <li class="item" [class]="item.status ?? 'none'" data-test="item">
+                        <span class="mark">{{
+                          item.status ? statusWords[item.status] : 'Not compared yet'
+                        }}</span>
+                        <div>
+                          <p>
+                            <span class="term">{{ item.term }}</span>&ngsp;
+                            <span class="note">{{ item.asked }}</span>
+                          </p>
+                          @if (item.changed) {
+                            <p class="reason">
+                              A fact that showed this has changed since the analysis. Analyze again
+                              to compare the new wording.
+                            </p>
+                          } @else if (item.reason) {
+                            <p class="reason">{{ item.reason }}</p>
+                          }
+                          @for (quote of item.quotes; track $index) {
+                            <div class="source">
+                              Posting:
+                              <blockquote>{{ quote }}</blockquote>
+                            </div>
+                          }
+                          @for (evidence of item.evidence; track evidence.id) {
+                            <div class="evidence">
+                              @if (evidence.text; as text) {
+                                <p>From your record: {{ text.main }}</p>
+                                @for (detail of text.details; track $index) {
+                                  <p>{{ detail }}</p>
+                                }
+                                @if (evidence.retired) {
+                                  <p>You have stopped using this fact.</p>
+                                }
+                              } @else {
+                                <p>This fact has changed since the score was calculated.</p>
+                              }
+                            </div>
+                          }
+                        </div>
+                      </li>
+                    }
+                  </ul>
+                </div>
+              }
+            </section>
+          }
+
+          @if (d.analysis && d.analysis.dropped.length > 0) {
+            <section class="dropped" data-test="dropped" aria-labelledby="dropped">
+              <h2 id="dropped">Quotes that could not be used</h2>
+              <p class="under">
+                The analysis asked for these, but the posting does not have the words of its quote,
+                or no quote of it was kept. Nothing is counted from them.
+              </p>
+              <ul>
+                @for (dropped of d.analysis.dropped; track $index) {
+                  <li>
+                    {{ dropped.term }}
+                    @for (quote of dropped.quotes; track $index) {
+                      <blockquote>{{ quote }}</blockquote>
+                    }
+                  </li>
                 }
-              </li>
-            }
-          </ul>
-        </section>
-      }
+              </ul>
+            </section>
+          }
 
-      <section aria-labelledby="posting">
-        <h2 id="posting">Posting text</h2>
-        @if (link(); as href) {
-          <p>
-            <a data-test="source" [href]="href" rel="noopener noreferrer">{{ href }}</a>
-          </p>
-        }
-        <p class="note">As cleaned up for the analysis.</p>
-        <!-- one line: whitespace inside pre is shown -->
-        <pre data-test="posting" tabindex="0">{{ d.text }}</pre>
-      </section>
+          <app-versions-list [applicationId]="applicationId()" />
+
+          @if (!running()) {
+            <section aria-labelledby="update">
+              <h2 id="update">Update the analysis</h2>
+              <div class="update under">
+                @if (d.score) {
+                  <p>
+                    Calculating the score again uses no model. It counts the facts that you have
+                    approved for your answers. After other changes to your record, analyze again.
+                  </p>
+                }
+                <app-model-note #models [tasks]="tasks()" />
+                <div class="actions">
+                  @if (d.score) {
+                    <button
+                      type="button"
+                      data-test="rescore"
+                      [disabled]="busy()"
+                      (click)="rescore()"
+                    >
+                      Calculate score again
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    data-test="analyze"
+                    [disabled]="busy() || !models.ready()"
+                    (click)="analyze()"
+                  >
+                    Analyze again
+                  </button>
+                </div>
+              </div>
+            </section>
+          }
+        </div>
+
+        <section class="posting" aria-labelledby="posting">
+          <h2 id="posting">Posting text</h2>
+          @if (link(); as href) {
+            <p class="link">
+              <a data-test="source" [href]="href" rel="noopener noreferrer">{{ href }}</a>
+            </p>
+          }
+          <p class="note">As cleaned up for the analysis.</p>
+          <!-- one line: whitespace inside pre is shown -->
+          <pre data-test="posting" tabindex="0">{{ d.text }}</pre>
+        </section>
+      </div>
     }
   `,
   styleUrl: './analysis.page.scss',
@@ -256,6 +281,7 @@ export class AnalysisView implements OnInit {
   protected readonly statusWords = STATUS_WORDS;
   private readonly title = viewChild<ElementRef<HTMLElement>>('title');
   private readonly done = viewChild<ElementRef<HTMLElement>>('done');
+  private readonly failure = viewChild<ElementRef<HTMLElement>>('failure');
   // counts the loads, so that the answer to an older one changes nothing
   private turn = 0;
   private left = false;
@@ -352,6 +378,17 @@ export class AnalysisView implements OnInit {
     }
   };
 
+  // A question that is still asked and has no answer waits for the user. Any other row says how its
+  // requirement stands.
+  protected rowOf({ id, itemId }: GapQuestionResponse) {
+    const status = this.data()?.items.find((item) => item.itemId === itemId)?.status ?? null;
+    const open = this.data()?.questions.some((asked) => asked.id === id && !asked.answer);
+    return {
+      state: open ? 'open' : (status ?? 'none'),
+      word: status ? STATUS_WORDS[status] : '',
+    };
+  }
+
   protected kindOf({ itemId }: GapQuestionResponse): RequirementKind {
     const items = this.data()?.analysis?.groups.flatMap((group) => group.items) ?? [];
     return items.find(({ id }) => id === itemId)?.kind ?? 'other';
@@ -446,6 +483,13 @@ export class AnalysisView implements OnInit {
       // shows what the server has now, for example a run that is already going
       await this.load();
       this.actionError.set(errorText(error));
+      // the message stands above the rows, and the button may be far below it
+      if (!this.left) {
+        afterNextRender(
+          () => this.failure()?.nativeElement.scrollIntoView?.({ block: 'nearest' }),
+          { injector: this.injector },
+        );
+      }
     }
     this.busy.set(false);
   }
