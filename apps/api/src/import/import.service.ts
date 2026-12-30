@@ -32,6 +32,7 @@ import { asLive, filled, lineKey, type LiveFact, liveFacts, matchesOf } from '..
 import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
+import { confirmedContacts } from '../llm/confirmed-contacts.js';
 import { PermanentTaskError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
 import { termIndex } from '../scoring/terms.js';
@@ -218,7 +219,7 @@ export class ImportService implements OnModuleInit {
         stepId: ctx.stepId,
         signal: ctx.signal,
         approvedExternalRevisionIds: ctx.approvedExternalRevisionIds,
-        redaction: contact,
+        redaction: await confirmedContacts(this.db, contact),
         // an answer whose facts could not be saved is in the cache too
         bypassCache: await this.failedBefore(file.sha256),
       },

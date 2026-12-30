@@ -111,11 +111,11 @@ Open the app at its address. It needs models before it can import a resume or re
    `find_doubles` for two that describe the same work. Both run only on a model on your network, with no outside
    fallback. For the app's own Ollama, follow [Local models](#local-models) instead.
 2. **Import your resume** on the Import page: a PDF or Word document (`.docx`) of up to 10 MB. A scan holds no text and is
-   refused. Check the contact details that it shows: those of your first import head your resumes, and those of each
-   file are taken out of its text before a model outside your network sees it. A later import keeps the saved ones
-   unless you tick the box to replace them. A further resume, such as a profile saved as a PDF, adds what your record
-   doesn't hold. A job, school, project, skill or certification that is there already isn't added again, where both say
-   enough to tell: a job its employer and title, a school its name, and its degree if either names one. Nor is a line that
+   refused. Check the contact details that it shows: those of your first import head your resumes, and all that you
+   confirm, for any file, are taken out of the text before a model outside your network sees it. A later import keeps
+   the saved ones unless you tick the box to replace them. A further resume, such as a profile saved as a PDF, adds
+   what your record doesn't hold. A job, school, project, skill or certification that is there already isn't added
+   again, where both say enough to tell: a job its employer and title, a school its name, and its degree if either names one. Nor is a line that
    you dropped as a double. Where the new file gives something that one you approved lacks, such as a start date, that
    waits for your approval, unless a change to it is waiting already or you rejected the last one. A value that is filled
    in stays as it is, so a further field of study isn't added to a field that names one. A line's skills are added to,

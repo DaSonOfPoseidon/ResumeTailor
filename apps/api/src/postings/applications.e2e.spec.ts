@@ -10,6 +10,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { createLocalJWKSet } from 'jose';
 import request from 'supertest';
 import { APP_ORIGIN, createTestApp, makeKey, mintToken, testEnv } from '../../test/support/app.js';
+import { importedFile } from '../../test/support/imports.js';
 import { seedModel, textReply } from '../../test/support/llm.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { createDb } from '../db/client.js';
@@ -210,6 +211,26 @@ const claim = (skill: string): FactPayload => ({
 });
 
 describe('applications', () => {
+  it('takes the contact details of every imported file out of what an external model gets', async () => {
+    await importedFile(pg.db, { urls: ['https://workshop.example/7'] });
+    const { id } = await facts.createContainer('project', 'Sample Shop');
+    await approved(id, {
+      kind: 'accomplishment',
+      text: 'Built the shop on workshop.example/7 in Go',
+      use: 'free',
+      action: 'built',
+      object: 'the shop',
+      method: 'in Go',
+      context: null,
+      skills: ['Go'],
+      period: null,
+      metrics: [],
+    });
+    await analyzed(`${POSTING}\nBuilt in Go, as on workshop.example/7.`);
+    expect(prompts.join()).toContain('Built in Go, as on');
+    expect(prompts.join()).not.toContain('workshop.example');
+  });
+
   it('reads a posting, compares the approved facts and scores the result', async () => {
     await goJob('2020-01');
     await facts.createFact(null, claim('Pending skill'), { kind: 'manual' });

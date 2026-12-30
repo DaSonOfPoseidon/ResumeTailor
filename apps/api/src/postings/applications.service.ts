@@ -14,14 +14,13 @@ import {
   type ApplicationResponse,
   type ApplicationStartedResponse,
   type ApplicationSummary,
-  type ContactInfo,
   type GapAnswerRequest,
   type Requirement,
 } from '@resumetailor/shared';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
-import { fact, factRevision, factRevisionDecision, profile, skill } from '../db/schema/facts.js';
+import { fact, factRevision, factRevisionDecision, skill } from '../db/schema/facts.js';
 import {
   application,
   gapQuestion,
@@ -36,6 +35,7 @@ import { FactService } from '../facts/facts.service.js';
 import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
+import { confirmedContacts } from '../llm/confirmed-contacts.js';
 import { LlmService } from '../llm/llm.module.js';
 import { hasAnswer } from '../llm/run-task.js';
 import { type AssessedFit, fitAssessmentTask } from '../llm/tasks/fit-assessment.js';
@@ -518,13 +518,11 @@ export class ApplicationsService implements OnModuleInit {
   }
 
   private async options(ctx: StepContext) {
-    const [row] = await this.db.select({ contact: profile.contact }).from(profile);
-    const redaction: ContactInfo | null = row?.contact ?? null;
     return {
       stepId: ctx.stepId,
       signal: ctx.signal,
       approvedExternalRevisionIds: ctx.approvedExternalRevisionIds,
-      redaction,
+      redaction: await confirmedContacts(this.db),
     };
   }
 

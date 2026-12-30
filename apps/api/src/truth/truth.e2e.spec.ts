@@ -20,6 +20,7 @@ import { createLocalJWKSet } from 'jose';
 import { Pool } from 'pg';
 import request from 'supertest';
 import { APP_ORIGIN, createTestApp, makeKey, mintToken, testEnv } from '../../test/support/app.js';
+import { importedFile } from '../../test/support/imports.js';
 import { seedModel, textReply } from '../../test/support/llm.js';
 import { startTestDb, type TestDb } from '../../test/support/pg.js';
 import { createDb } from '../db/client.js';
@@ -596,10 +597,15 @@ describe('the verify step', () => {
   });
 
   it('asks before an external model, showing all that it would get, without contact details', async () => {
+    // only an imported file has this link: the profile was kept
+    await importedFile(pg.db, { urls: ['https://workshop.example/7'] });
     const { draft, entryId, done } = await withUnits('Robin Sample wrote a sample tool');
-    const at = await add(draft, entryId, 'Wrote a tool, ask robin.sample@example.org', [
-      done.revisionId,
-    ]);
+    const at = await add(
+      draft,
+      entryId,
+      'Wrote a tool, ask robin.sample@example.org or workshop.example/7',
+      [done.revisionId],
+    );
     const external = await withExternalFallback();
     localDown = true;
 
@@ -615,14 +621,14 @@ describe('the verify step', () => {
     expect(shown).toContain('Wrote a tool, ask');
     expect(shown).not.toContain('Robin Sample');
     expect(shown).not.toContain('robin.sample@');
+    expect(shown).not.toContain('workshop.example');
     expect(asked).toEqual([]);
 
     await step().handler(context(at.id, approvedAfter(stopped!, external.revision.id)));
     expect(asked.map(({ provider }) => provider)).toEqual(['external', 'external']);
-    expect(asked.map(({ prompt }) => /Robin Sample|robin\.sample@/.test(prompt))).toEqual([
-      false,
-      false,
-    ]);
+    expect(
+      asked.map(({ prompt }) => /Robin Sample|robin\.sample@|workshop\.example/.test(prompt)),
+    ).toEqual([false, false]);
   });
 });
 

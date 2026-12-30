@@ -7,12 +7,12 @@ import {
   type OnModuleInit,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import type { ContactInfo, DraftResponse } from '@resumetailor/shared';
+import type { DraftResponse } from '@resumetailor/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
 import { documentDraft, unitValidation } from '../db/schema/documents.js';
-import { profile, skill } from '../db/schema/facts.js';
+import { skill } from '../db/schema/facts.js';
 import { aiCall } from '../db/schema/llm.js';
 import { DraftService } from '../drafts/draft.service.js';
 import { holding } from '../drafts/entries.js';
@@ -20,9 +20,10 @@ import { FactService } from '../facts/facts.service.js';
 import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
+import { confirmedContacts } from '../llm/confirmed-contacts.js';
 import { AwaitingUserError, MalformedOutputError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
-import { createRedactor } from '../llm/redact.js';
+import { createRedactor, type Redaction } from '../llm/redact.js';
 import { type CheckedClaims, truthCheckTask } from '../llm/tasks/truth-check.js';
 import {
   type AssessedUnit,
@@ -44,7 +45,7 @@ const Shown = z.object({ shown: z.array(z.string()) });
 type Draft = typeof documentDraft.$inferSelect;
 
 // A call as a preview shows it: the prompt that an external model would get
-const asShown = ({ input }: PendingCheck, redaction: ContactInfo | null) =>
+const asShown = ({ input }: PendingCheck, redaction: Redaction | null) =>
   createRedactor(redaction).redact(truthCheckTask.buildPrompt(input));
 // that one model's preview had this text
 const shownAs = (revisionId: string, text: string) =>
@@ -57,7 +58,7 @@ function showingAll(
   error: AwaitingUserError,
   next: PendingCheck,
   rest: PendingCheck[],
-  redaction: ContactInfo | null,
+  redaction: Redaction | null,
   shown: Set<string>,
 ): AwaitingUserError {
   const { reason } = error;
@@ -302,8 +303,7 @@ export class TruthService implements OnModuleInit {
       }
       asked.add(next.key);
       // as confirmed now: this step runs long
-      const [row] = await this.db.select({ contact: profile.contact }).from(profile);
-      const redaction: ContactInfo | null = row?.contact ?? null;
+      const redaction = await confirmedContacts(this.db);
       const text = asShown(next, redaction);
       try {
         const { output, aiCallIds } = await this.llm.run(truthCheckTask, next.input, {
