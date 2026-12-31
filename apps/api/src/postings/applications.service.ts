@@ -142,14 +142,12 @@ export class ApplicationsService implements OnModuleInit {
         handler: (ctx) => this.sortRequirements(ctx),
         onDone: async (tx, output, ctx) => {
           const { analysis } = await this.lock(tx, ctx.subjectId!);
-          const sorted = withPlaces(analysis!, Placements.parse(output));
-          await this.saveAnalysis(tx, ctx.subjectId!, sorted);
-          // The comparison after this can fail or wait for the user, and the score must not count meanwhile
-          // what is no longer on the resume
-          const { groups } = analysis!;
-          if (groups.some((group, at) => placeOf(group) !== placeOf(sorted.groups[at]!))) {
-            await this.rescore(tx, ctx.subjectId!);
-          }
+          // no score here: the history gets one row for an analysis, from its last step
+          await this.saveAnalysis(
+            tx,
+            ctx.subjectId!,
+            withPlaces(analysis!, Placements.parse(output)),
+          );
         },
       },
       { name: 'fit_assessment', handler: (ctx) => this.compareFacts(ctx) },
@@ -232,8 +230,14 @@ export class ApplicationsService implements OnModuleInit {
           other.id === groupId ? { ...other, sorted: { place, by: 'user' } } : other,
         ),
       });
-      if (placeOf(group) !== place) {
-        await this.rescore(tx, applicationId);
+      // without a score yet, the run that is comparing makes the first one, with this in it
+      const [scored] = await tx
+        .select({ id: strengthAssessment.id })
+        .from(strengthAssessment)
+        .where(eq(strengthAssessment.applicationId, applicationId))
+        .limit(1);
+      if (scored && placeOf(group) !== place) {
+        await this.saveScore(tx, applicationId);
       }
     });
   }
@@ -527,19 +531,6 @@ export class ApplicationsService implements OnModuleInit {
           ({ status, evidence }) => status !== 'unknown' && evidence.length === 0,
         ))
     );
-  }
-
-  // Scores again after a group changed its place. Before the first comparison there is no score: the run that
-  // is comparing makes it, with the place in it.
-  private async rescore(tx: Tx, applicationId: string) {
-    const [scored] = await tx
-      .select({ id: strengthAssessment.id })
-      .from(strengthAssessment)
-      .where(eq(strengthAssessment.applicationId, applicationId))
-      .limit(1);
-    if (scored) {
-      await this.saveScore(tx, applicationId);
-    }
   }
 
   // Adds a row with the score as it is now. Without `fromModel` the last comparison is used again, and

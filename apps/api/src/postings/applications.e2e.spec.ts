@@ -1087,7 +1087,8 @@ describe('sorting the requirements', () => {
     await pg.pool.query('DELETE FROM ai_call_cache');
   }
 
-  it('scores what it sorted, also where the comparison after it fails', async () => {
+  // the page shows the score before the last one as what the user had
+  it('adds one score for a new analysis, also one that moves requirements off the resume', async () => {
     places = { ...PLACED, 'Lift 50 pounds': 'form' };
     await approved(null, claim('Go'));
     const made = await analyzed(posting);
@@ -1095,35 +1096,15 @@ describe('sorting the requirements', () => {
     await send(`applications/${made.id}/score`).expect(204);
     const before = await detail(made.id);
     expect(before.score!.unknownCount).toBe(4);
-
-    // a reply that no comparison can be read from
-    fit = [{}] as typeof fit;
-    const { runId } = (await send(`applications/${made.id}/analyze`).expect(201)).body as {
-      runId: string;
-    };
-    await vi.waitFor(
-      async () => expect(((await get(`runs/${runId}`)).body as RunResponse).status).toBe('failed'),
-      { timeout: 20_000, interval: 100 },
-    );
-    const now = await detail(made.id);
-
-    expect(now.score!.unknownCount).toBe(0);
-    expect(now.history).toHaveLength(before.history.length + 1);
-    expect(asked(now)).toEqual(['US work authorization']);
-  });
-
-  it('adds no score of its own where nothing left the resume', async () => {
-    reading = only(item('Go', 'You know Go'));
-    const made = await analyzed(posting);
-    await unsort(made.id);
-    // counted by the comparison of the new analysis, in one row
-    await approved(null, claim('Go'));
     const { runId } = (await send(`applications/${made.id}/analyze`).expect(201)).body as {
       runId: string;
     };
     await finished(runId);
+    const now = await detail(made.id);
 
-    expect((await detail(made.id)).history).toHaveLength(made.history.length + 1);
+    expect(now.score!.unknownCount).toBe(0);
+    expect(now.history).toHaveLength(before.history.length + 1);
+    expect(now.history.at(-2)!.score).toEqual(before.score);
   });
 
   it('asks the question of a group that is moved back, also where the score stays the same', async () => {

@@ -385,3 +385,7 @@ new class.
   ones, so the soft alternative could never be confirmed. Where several readers pick which items count, one
   function says it and each of them uses it. Found by the gate on sorting requirements
   (`apps/api/src/scoring/score.ts`, `eligibilityItems`).
+- **A row of the app's own in a history that the user reads.** A step in the middle of an analysis added a score,
+  and the page, which shows the row before the last as "Before", showed that one instead of the user's. Before
+  something new appends to a history, read how each reader picks its rows. Found by the gate on sorting
+  requirements (`apps/api/src/postings/applications.service.ts`).

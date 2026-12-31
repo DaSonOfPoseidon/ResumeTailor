@@ -39,7 +39,8 @@ export const Score = z.object({
   completeness: z.number(),
   lowConfidence: z.boolean(),
   rankingScore: z.number(),
-  // why there may be no fit. "eligibility_only" is a posting that asks for a permit and nothing else.
+  // why there may be no fit. "eligibility_only" is a posting with nothing for the fit, where every requirement
+  // is about eligibility.
   state: z.enum(['assessed', 'not_assessed', 'eligibility_only', 'no_requirements']),
   unknownCount: z.number().int(),
 });
