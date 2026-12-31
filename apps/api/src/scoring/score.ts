@@ -37,24 +37,30 @@ const DECIDES = {
   assumed: () => false,
 };
 
+// The items of a group that its eligibility hangs on: none where the group decides nothing, those that decide
+// where all are asked for, and every side of a choice, since any of them can meet it. The score and the
+// questions both go by this.
+export function eligibilityItems(group: RequirementGroup): Requirement[] {
+  const { mode, items } = group;
+  const decides = DECIDES[placeOf(group)];
+  if (!items.some(decides)) {
+    return [];
+  }
+  return mode === 'all_of' ? items.filter(decides) : items;
+}
+
 // Whether a group that has nothing for the fit is there for eligibility. One of the form that decides
 // nothing, such as some travel, is not, and neither is what every applicant claims.
-function isOfEligibility(group: RequirementGroup) {
-  const place = placeOf(group);
-  return place === 'resume' || (place === 'form' && group.items.some(DECIDES.form));
-}
+const isOfEligibility = (group: RequirementGroup) =>
+  placeOf(group) === 'resume' || eligibilityItems(group).length > 0;
 
 function eligibilityOf(
   groups: readonly RequirementGroup[],
   statusOf: (item: Requirement) => ItemStatus,
 ): Eligibility {
   const statuses = groups.flatMap((group) => {
-    const { mode, items } = group;
-    const decides = DECIDES[placeOf(group)];
-    // where everything is asked for, the softer items don't decide this
-    return items.some(decides)
-      ? [groupStatus(mode, (mode === 'all_of' ? items.filter(decides) : items).map(statusOf))]
-      : [];
+    const items = eligibilityItems(group);
+    return items.length > 0 ? [groupStatus(group.mode, items.map(statusOf))] : [];
   });
   if (statuses.includes('not_met_confirmed')) {
     return 'ineligible';

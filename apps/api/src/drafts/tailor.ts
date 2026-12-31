@@ -107,6 +107,11 @@ function forms(metric: Metric): string[] {
     .map((words) => (period === null ? words : `${words} ${period}`));
 }
 
+// The requirements that a resume shows. What a form asks or everyone claims is nothing to write a line about,
+// or to put a skill first for.
+const onResume = ({ groups }: PostingAnalysis) =>
+  groups.filter((group) => placeOf(group) === 'resume').flatMap((group) => group.items);
+
 // The prompt's input for one entry. It holds no id, no link and nothing of another entry.
 export function tailorInput(
   analysis: PostingAnalysis,
@@ -140,11 +145,12 @@ export function tailorInput(
       results: ways.length > 0 ? ways : undefined,
     };
   });
-  // what a form asks or everyone claims is nothing to write a line about
-  const requirements = analysis.groups
-    .filter((group) => placeOf(group) === 'resume')
-    .flatMap((group) => group.items)
-    .map(({ kind, term, hard }, i) => ({ ref: `R${i + 1}`, kind, term, hard }));
+  const requirements = onResume(analysis).map(({ kind, term, hard }, i) => ({
+    ref: `R${i + 1}`,
+    kind,
+    term,
+    hard,
+  }));
   return {
     input: { maxLines: max, posting: { title: analysis.title, requirements }, facts: given },
     source: { facts: facts.map(({ revisionId }) => revisionId), labels },
@@ -317,7 +323,7 @@ export function skillItems(
   now: Date,
 ): NewUnit[] {
   const canonical = termIndex(skills);
-  const wanted = analysis.groups.flatMap(({ items }) => items.map(({ term }) => canonical(term)));
+  const wanted = onResume(analysis).map(({ term }) => canonical(term));
   const claims = new Map<string, { text: string; revisionId: string }>();
   for (const { revisionId, payload } of facts) {
     if (payload.kind === 'skill_claim' && isValid(payload, monthNow(now))) {

@@ -6,7 +6,7 @@ import type {
   RequirementPlace,
   Score,
 } from '@resumetailor/shared';
-import { compareScores, groupStatus, scoreApplication } from './score.js';
+import { compareScores, eligibilityItems, groupStatus, scoreApplication } from './score.js';
 
 const WEIGHTS = {
   required: 3,
@@ -35,6 +35,51 @@ describe('groupStatus', () => {
     ['all_of', [P, P], P],
   ] as const)('%s of %j is %s', (mode, statuses, expected) => {
     expect(groupStatus(mode, statuses)).toBe(expected);
+  });
+});
+
+describe('the items that eligibility hangs on', () => {
+  const item = (term: string, part: Partial<Requirement> = {}): Requirement => ({
+    id: randomUUID(),
+    kind: 'other',
+    term,
+    importance: 'required',
+    hard: false,
+    minYears: null,
+    sourceQuotes: [term],
+    ...part,
+  });
+  const terms = (
+    place: RequirementPlace | undefined,
+    mode: RequirementGroup['mode'],
+    ...items: Requirement[]
+  ) =>
+    eligibilityItems({
+      id: randomUUID(),
+      mode,
+      items,
+      ...(place && { sorted: { place, by: 'model' as const } }),
+    }).map(({ term }) => term);
+  const hard = item('hard', { hard: true });
+  const soft = item('soft');
+  const invented = item('invented', { hard: true, sourceQuotes: [] });
+
+  it('are every side of a choice with a hard one, and the hard ones where all are asked for', () => {
+    expect(terms('form', 'any_of', soft, hard)).toEqual(['soft', 'hard']);
+    expect(terms('form', 'all_of', soft, hard)).toEqual(['hard']);
+    // a side without a quote holds the choice open, and makes nothing hard by itself
+    expect(terms('form', 'any_of', hard, invented)).toEqual(['hard', 'invented']);
+    expect(terms('form', 'any_of', soft, invented)).toEqual([]);
+    expect(terms('form', 'all_of', hard, invented)).toEqual(['hard']);
+    expect(terms('form', 'any_of', soft, item('other'))).toEqual([]);
+  });
+
+  it('are, on the resume, of a permit, a degree or a certificate only, and none that is assumed', () => {
+    const permit = item('permit', { kind: 'eligibility', hard: true });
+    expect(terms(undefined, 'any_of', soft, permit)).toEqual(['soft', 'permit']);
+    expect(terms('resume', 'all_of', hard, permit)).toEqual(['permit']);
+    expect(terms('resume', 'any_of', hard, soft)).toEqual([]);
+    expect(terms('assumed', 'any_of', permit, hard)).toEqual([]);
   });
 });
 

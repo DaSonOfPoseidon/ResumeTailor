@@ -381,3 +381,7 @@ new class.
   applicant claims, which took it out of the eligibility and the questions. What decides a result is guarded by
   code: an answer that would drop it doesn't count. Found by the gate on sorting requirements
   (`apps/api/src/postings/sorting.ts`).
+- **Two rules for what counts.** Eligibility counted every side of a choice and the questions asked only the hard
+  ones, so the soft alternative could never be confirmed. Where several readers pick which items count, one
+  function says it and each of them uses it. Found by the gate on sorting requirements
+  (`apps/api/src/scoring/score.ts`, `eligibilityItems`).

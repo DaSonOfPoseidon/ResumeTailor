@@ -402,9 +402,10 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   - A group with a hard requirement is never assumed: where the model says so, it is put on the resume.
   - **A group that is not sorted counts as a group of the resume.**
   - The user's own choice (`POST /api/applications/:id/groups/:groupId/place`) stays: no run undoes it.
-  - Groups of the resume raise gap questions, and so do the hard requirements of the form, which nothing else
-    can answer yet. Only groups of the resume go to the model that writes the resume. Every requirement is still
-    compared with the facts, so a move needs no new analysis.
+  - Groups of the resume raise gap questions, and so do the requirements of the form that eligibility hangs
+    on, which nothing else can answer yet: the hard ones, and every side of a choice with a hard one. Only
+    groups of the resume go to the model that writes the resume, and only their skills are listed first. Every
+    requirement is still compared with the facts, so a move needs no new analysis.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
   - A `skill` item that an approved skill claim, or the skill list of an approved accomplishment, names is `met`

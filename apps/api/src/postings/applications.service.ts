@@ -47,15 +47,15 @@ import { type AssessedFit, fitAssessmentTask } from '../llm/tasks/fit-assessment
 import { postingAnalysisTask } from '../llm/tasks/posting-analysis.js';
 import { requirementSortingTask } from '../llm/tasks/requirement-sorting.js';
 import { assessedItems, fitInput } from '../scoring/comparison.js';
-import { compareScores, scoreApplication } from '../scoring/score.js';
+import { compareScores, eligibilityItems, scoreApplication } from '../scoring/score.js';
 import { type Answer, canShow, settleItems } from '../scoring/settle.js';
 import { normalizePosting } from './normalize.js';
 import { readAnalysis } from './requirements.js';
 import {
-  placesOfReply,
   batchesOf,
   type Placement,
   placesFrom,
+  placesOfReply,
   sortByCode,
   sortingInput,
   withPlaces,
@@ -86,13 +86,10 @@ const questionFor = ({ term, minYears }: Requirement) =>
     ? `The posting asks for this: ${term}. Does it apply to you?`
     : `The posting asks for at least ${minYears} ${minYears === 1 ? 'year' : 'years'} of this: ${term}. Do you have them?`;
 
-// The requirements that the user is asked about: all on the resume, and the hard ones of the form, which
-// eligibility hangs on and which nothing else can answer yet.
+// The requirements that the user is asked about: all on the resume, and of the others those that eligibility
+// hangs on, which nothing else can answer yet.
 const askedAbout = (groups: readonly RequirementGroup[]) =>
-  groups.flatMap((group) => {
-    const place = placeOf(group);
-    return group.items.filter((item) => place === 'resume' || (place === 'form' && item.hard));
-  });
+  groups.flatMap((group) => (placeOf(group) === 'resume' ? group.items : eligibilityItems(group)));
 
 // The preview of an outside model for the sorting. One approval covers the whole step, so it shows every
 // batch that the step could send, not only the one that was about to go.
@@ -145,11 +142,14 @@ export class ApplicationsService implements OnModuleInit {
         handler: (ctx) => this.sortRequirements(ctx),
         onDone: async (tx, output, ctx) => {
           const { analysis } = await this.lock(tx, ctx.subjectId!);
-          await this.saveAnalysis(
-            tx,
-            ctx.subjectId!,
-            withPlaces(analysis!, Placements.parse(output)),
-          );
+          const sorted = withPlaces(analysis!, Placements.parse(output));
+          await this.saveAnalysis(tx, ctx.subjectId!, sorted);
+          // The comparison after this can fail or wait for the user, and the score must not count meanwhile
+          // what is no longer on the resume
+          const { groups } = analysis!;
+          if (groups.some((group, at) => placeOf(group) !== placeOf(sorted.groups[at]!))) {
+            await this.rescore(tx, ctx.subjectId!);
+          }
         },
       },
       { name: 'fit_assessment', handler: (ctx) => this.compareFacts(ctx) },
@@ -232,14 +232,8 @@ export class ApplicationsService implements OnModuleInit {
           other.id === groupId ? { ...other, sorted: { place, by: 'user' } } : other,
         ),
       });
-      // without a score yet, the run that is comparing makes the first one, with this in it
-      const [scored] = await tx
-        .select({ id: strengthAssessment.id })
-        .from(strengthAssessment)
-        .where(eq(strengthAssessment.applicationId, applicationId))
-        .limit(1);
-      if (scored && placeOf(group) !== place) {
-        await this.saveScore(tx, applicationId);
+      if (placeOf(group) !== place) {
+        await this.rescore(tx, applicationId);
       }
     });
   }
@@ -533,6 +527,19 @@ export class ApplicationsService implements OnModuleInit {
           ({ status, evidence }) => status !== 'unknown' && evidence.length === 0,
         ))
     );
+  }
+
+  // Scores again after a group changed its place. Before the first comparison there is no score: the run that
+  // is comparing makes it, with the place in it.
+  private async rescore(tx: Tx, applicationId: string) {
+    const [scored] = await tx
+      .select({ id: strengthAssessment.id })
+      .from(strengthAssessment)
+      .where(eq(strengthAssessment.applicationId, applicationId))
+      .limit(1);
+    if (scored) {
+      await this.saveScore(tx, applicationId);
+    }
   }
 
   // Adds a row with the score as it is now. Without `fromModel` the last comparison is used again, and

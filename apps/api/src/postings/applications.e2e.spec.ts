@@ -1034,6 +1034,98 @@ describe('sorting the requirements', () => {
     expect(asked(assumed)).toEqual(['Go', 'Lift 50 pounds']);
   });
 
+  const EITHER = 'A forklift permit or a drone permit';
+  const choiceOf = (hard: boolean) =>
+    only(
+      item('A forklift permit', EITHER, { kind: 'other', hard }),
+      item('A drone permit', EITHER, { kind: 'other' }),
+    );
+  const bothOnTheForm = { 'A forklift permit': 'form', 'A drone permit': 'form' } as const;
+
+  it('asks every side of a choice of the form that is hard, and takes either as enough', async () => {
+    reading = choiceOf(true);
+    places = bothOnTheForm;
+    const found = await analyzed(`${EITHER} is needed.`);
+    expect(found.analysis!.groups.map(({ mode }) => mode)).toEqual(['any_of']);
+    expect(asked(found)).toEqual(['A forklift permit', 'A drone permit']);
+    expect(found.score!.eligibility).toBe('unconfirmed');
+
+    await send(`gap-questions/${questionOn(found, 'A drone permit').id}/answer`, {
+      answer: 'met',
+      containerId: null,
+      payload: claim('A drone permit'),
+    }).expect(204);
+    const { factId } = questionOn(await detail(found.id), 'A drone permit').answer!;
+    const [pending] = await facts.history(factId!);
+    await facts.decide(pending!.id, 'approved');
+    await send(`applications/${found.id}/score`).expect(204);
+
+    expect((await detail(found.id)).score!.eligibility).toBe('eligible');
+  });
+
+  it('asks nothing of a choice of the form without a hard side', async () => {
+    reading = choiceOf(false);
+    places = bothOnTheForm;
+    const found = await analyzed(`${EITHER} is welcome.`);
+    expect(found.analysis!.groups.map(({ mode }) => mode)).toEqual(['any_of']);
+    expect(asked(found)).toEqual([]);
+    expect(found.score).toMatchObject({ eligibility: 'eligible', state: 'not_assessed' });
+  });
+
+  // as an application is that was stored before requirements were sorted
+  async function unsort(id: string): Promise<void> {
+    const [row] = await pg.db.select().from(application).where(eq(application.id, id));
+    const groups = row!.analysis!.groups.map(({ id: group, mode, items }) => ({
+      id: group,
+      mode,
+      items,
+    }));
+    await pg.db
+      .update(application)
+      .set({ analysis: { ...row!.analysis!, groups } })
+      .where(eq(application.id, id));
+    await pg.pool.query('DELETE FROM ai_call_cache');
+  }
+
+  it('scores what it sorted, also where the comparison after it fails', async () => {
+    places = { ...PLACED, 'Lift 50 pounds': 'form' };
+    await approved(null, claim('Go'));
+    const made = await analyzed(posting);
+    await unsort(made.id);
+    await send(`applications/${made.id}/score`).expect(204);
+    const before = await detail(made.id);
+    expect(before.score!.unknownCount).toBe(4);
+
+    // a reply that no comparison can be read from
+    fit = [{}] as typeof fit;
+    const { runId } = (await send(`applications/${made.id}/analyze`).expect(201)).body as {
+      runId: string;
+    };
+    await vi.waitFor(
+      async () => expect(((await get(`runs/${runId}`)).body as RunResponse).status).toBe('failed'),
+      { timeout: 20_000, interval: 100 },
+    );
+    const now = await detail(made.id);
+
+    expect(now.score!.unknownCount).toBe(0);
+    expect(now.history).toHaveLength(before.history.length + 1);
+    expect(asked(now)).toEqual(['US work authorization']);
+  });
+
+  it('adds no score of its own where nothing left the resume', async () => {
+    reading = only(item('Go', 'You know Go'));
+    const made = await analyzed(posting);
+    await unsort(made.id);
+    // counted by the comparison of the new analysis, in one row
+    await approved(null, claim('Go'));
+    const { runId } = (await send(`applications/${made.id}/analyze`).expect(201)).body as {
+      runId: string;
+    };
+    await finished(runId);
+
+    expect((await detail(made.id)).history).toHaveLength(made.history.length + 1);
+  });
+
   it('asks the question of a group that is moved back, also where the score stays the same', async () => {
     reading = only(
       item('Go', 'You know Go'),

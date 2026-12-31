@@ -603,6 +603,20 @@ describe('the skills', () => {
       origin: 'quoted',
     });
   });
+
+  it('puts no claim first for what a form asks or everyone claims', () => {
+    const posting = analysis('Lifting', 'Teamwork', 'SQL');
+    posting.groups[0]!.sorted = { place: 'form', by: 'model' };
+    posting.groups[1]!.sorted = { place: 'assumed', by: 'model' };
+    const facts = [claim('Excel'), claim('Lifting'), claim('Teamwork'), claim('SQL')];
+
+    expect(texts(skillItems(posting, facts, [], NOW))).toEqual([
+      'SQL',
+      'Excel',
+      'Lifting',
+      'Teamwork',
+    ]);
+  });
 });
 
 describe('the text of a whole draft', () => {
