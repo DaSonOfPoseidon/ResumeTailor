@@ -67,7 +67,9 @@ textarea {
   field-sizing: content;
   width: auto;
   padding: 0.15rem var(--space-2);
-  margin: -0.15rem calc(-1 * var(--space-2) - 1px);
+  // it reaches out at the left, so its text stands in line with what is below. At the right it ends with the
+  // row, where its border shows.
+  margin: -0.15rem 0 -0.15rem calc(-1 * var(--space-2) - 1px);
   border-color: transparent;
   background: transparent;
 
@@ -99,14 +101,6 @@ textarea {
 @media (hover: none) {
   textarea {
     border-color: var(--line);
-  }
-}
-
-// Where its border shows at rest, or nothing stands at its right, the field ends with the row. At the left it
-// reaches out as before, so the text stays in line with what stands below it.
-@media (hover: none), (max-width: 40rem) {
-  textarea {
-    margin-right: 0;
   }
 }
 

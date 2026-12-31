@@ -210,21 +210,23 @@ type Editing = { payload: FactPayload; extra: ResultValues[] };
                           }
                         </div>
                       }
-                      @for (field of fields(); track field.key) {
-                        <label>
-                          {{ field.label }}
-                          <input
-                            [name]="field.key"
-                            [placeholder]="field.example ? 'such as ' + field.example : ''"
-                            [value]="a.typed[field.key] ?? ''"
-                            (input)="typeIn(field.key, box.value)"
-                            #box
-                          />
-                          @if (field.hint) {
-                            <span class="note">{{ field.hint }}</span>
-                          }
-                        </label>
-                      }
+                      <div class="fields typed">
+                        @for (field of fields(); track field.key) {
+                          <label>
+                            {{ field.label }}
+                            <input
+                              [name]="field.key"
+                              [placeholder]="field.example ? 'such as ' + field.example : ''"
+                              [value]="a.typed[field.key] ?? ''"
+                              (input)="typeIn(field.key, box.value)"
+                              #box
+                            />
+                            @if (field.hint) {
+                              <span class="note">{{ field.hint }}</span>
+                            }
+                          </label>
+                        }
+                      </div>
                       @if (asksDates()) {
                         <p class="note">{{ dateHint }}. Write "present" for what still goes on.</p>
                       }
@@ -312,6 +314,10 @@ type Editing = { payload: FactPayload; extra: ResultValues[] };
     }
     app-fact-editor {
       display: block;
+    }
+    // a hint under one field leaves the field beside it where it is
+    .typed {
+      align-items: start;
     }
   `,
 })
