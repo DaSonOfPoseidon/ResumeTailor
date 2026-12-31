@@ -89,7 +89,7 @@ function samePayload(a: unknown, b: unknown): boolean {
     @if (data(); as d) {
       @if (d.merges.length > 0) {
         <section aria-labelledby="merges-head">
-          <h2 id="merges-head">In your record twice</h2>
+          <h2 class="ruled" id="merges-head">In your record twice</h2>
           <p class="note">
             Achievements of both move under one. What the kept one leaves blank, and any further
             skills of a line, are added for your approval. What it states stays as it is.
@@ -169,7 +169,7 @@ function samePayload(a: unknown, b: unknown): boolean {
       }
       @if (d.merges.length > 0 || d.lines.length > 0 || d.toCompare > 0 || followed()) {
         <section aria-labelledby="lines-head">
-          <h2 id="lines-head" tabindex="-1">Lines that may say the same</h2>
+          <h2 class="ruled" id="lines-head" tabindex="-1">Lines that may say the same</h2>
           @if (d.merges.length > 0) {
             <p class="note" data-test="merge-first">
               Merge these first, as lines are compared within one job or project.
@@ -259,11 +259,17 @@ function samePayload(a: unknown, b: unknown): boolean {
       max-width: 60rem;
       overflow-wrap: anywhere;
     }
+    section {
+      margin-top: var(--space-4);
+    }
+    // one block for each group and each pair
     .group,
     .pair {
-      padding-top: var(--space-3);
-      margin-top: var(--space-3);
-      border-top: 1px solid var(--line);
+      padding: var(--space-3) 0;
+      border-bottom: 1px solid var(--line);
+    }
+    h3 {
+      margin-top: 0;
     }
     // the live region stays in the page while it says nothing
     [data-test='done']:empty {
@@ -277,7 +283,8 @@ function samePayload(a: unknown, b: unknown): boolean {
     }
     .mark {
       color: var(--quiet);
-      font-weight: 650;
+      font-size: var(--step--1);
+      font-weight: 600;
     }
     .sides {
       display: grid;
@@ -285,9 +292,10 @@ function samePayload(a: unknown, b: unknown): boolean {
       gap: var(--space-3);
       margin-bottom: var(--space-3);
     }
+    // the rule beside a line, as on the record
     .sides > div {
       padding-left: var(--space-3);
-      border-left: 4px solid var(--line);
+      border-left: 3px solid var(--line);
     }
     .sides p {
       margin: 0 0 var(--space-1);

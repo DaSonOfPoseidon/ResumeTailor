@@ -140,9 +140,12 @@ app-run-status {
   }
 }
 
+// where the sheet is narrow the pages give way, so that a line keeps enough of it for its words
+$pages: 'min(23rem, 32%)';
+
 .columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 23rem);
+  grid-template-columns: minmax(0, 1fr) minmax(0, #{$pages});
   column-gap: 2.5rem;
   align-items: start;
 }
@@ -150,7 +153,7 @@ app-run-status {
 // beside the pages the bar keeps to the column of the lines, so that it covers nothing of them
 @media (min-width: 60.001rem) {
   .said {
-    margin-right: calc(23rem + 2.5rem);
+    margin-right: calc(#{$pages} + 2.5rem);
   }
 }
 

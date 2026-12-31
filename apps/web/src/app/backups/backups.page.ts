@@ -10,30 +10,32 @@ import { SettingsApi, type BackupStatus, type RunStatus } from '../settings/sett
       <p role="alert" class="error">{{ error() }}</p>
     }
     @if (status(); as s) {
-      <table>
-        <thead>
-          <tr>
-            <th>Run</th>
-            <th>When</th>
-            <th>Result</th>
-            <th>Failed at</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (row of rows(s); track row.name) {
+      <div class="scroll">
+        <table>
+          <thead>
             <tr>
-              <td>{{ row.name }}</td>
-              @if (row.run; as run) {
-                <td>{{ run.at }}</td>
-                <td>{{ run.status }}</td>
-                <td>{{ run.stage ?? '' }}</td>
-              } @else {
-                <td colspan="3">never</td>
-              }
+              <th>Run</th>
+              <th>When</th>
+              <th>Result</th>
+              <th>Failed at</th>
             </tr>
-          }
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            @for (row of rows(s); track row.name) {
+              <tr>
+                <td>{{ row.name }}</td>
+                @if (row.run; as run) {
+                  <td>{{ run.at }}</td>
+                  <td>{{ run.status }}</td>
+                  <td>{{ run.stage ?? '' }}</td>
+                } @else {
+                  <td colspan="3">never</td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
     }
   `,
 })

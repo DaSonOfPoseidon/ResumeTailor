@@ -37,31 +37,7 @@ import { VersionsApi } from './versions-api';
       </section>
     }
   `,
-  styles: `
-    :host {
-      display: block;
-      overflow-wrap: anywhere;
-    }
-    section {
-      padding-top: var(--space-3);
-      margin-top: var(--space-4);
-      border-top: 2px solid var(--ink);
-    }
-    h2 {
-      margin-top: 0;
-    }
-    ul {
-      padding: 0;
-      list-style: none;
-    }
-    li {
-      padding: var(--space-2) 0;
-      border-bottom: 1px solid var(--line);
-    }
-    p {
-      margin: 0 0 var(--space-1);
-    }
-  `,
+  styleUrl: './versions-list.scss',
 })
 export class VersionsList {
   private readonly api = inject(VersionsApi);

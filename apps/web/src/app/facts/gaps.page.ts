@@ -104,7 +104,7 @@ type Editing = { payload: FactPayload; extra: ResultValues[] };
               }
             }
           </section>
-          <h2 tabindex="-1" #heading>
+          <h2 class="ruled" tabindex="-1" #heading>
             Item {{ index() + 1 }} of {{ all.length }}: {{ place(it) }}
           </h2>
           <div class="fact" data-test="fact-text">
@@ -210,21 +210,23 @@ type Editing = { payload: FactPayload; extra: ResultValues[] };
                           }
                         </div>
                       }
-                      @for (field of fields(); track field.key) {
-                        <label>
-                          {{ field.label }}
-                          <input
-                            [name]="field.key"
-                            [placeholder]="field.example ? 'such as ' + field.example : ''"
-                            [value]="a.typed[field.key] ?? ''"
-                            (input)="typeIn(field.key, box.value)"
-                            #box
-                          />
-                          @if (field.hint) {
-                            <span class="note">{{ field.hint }}</span>
-                          }
-                        </label>
-                      }
+                      <div class="fields typed">
+                        @for (field of fields(); track field.key) {
+                          <label>
+                            {{ field.label }}
+                            <input
+                              [name]="field.key"
+                              [placeholder]="field.example ? 'such as ' + field.example : ''"
+                              [value]="a.typed[field.key] ?? ''"
+                              (input)="typeIn(field.key, box.value)"
+                              #box
+                            />
+                            @if (field.hint) {
+                              <span class="note">{{ field.hint }}</span>
+                            }
+                          </label>
+                        }
+                      </div>
                       @if (asksDates()) {
                         <p class="note">{{ dateHint }}. Write "present" for what still goes on.</p>
                       }
@@ -263,6 +265,7 @@ type Editing = { payload: FactPayload; extra: ResultValues[] };
                   />
                   <button
                     type="button"
+                    class="plain"
                     data-test="edit"
                     [disabled]="busy() || gone()"
                     (click)="edit(false)"
@@ -274,7 +277,7 @@ type Editing = { payload: FactPayload; extra: ResultValues[] };
             }
           }
         } @else {
-          <h2 tabindex="-1" #heading>That was the last one</h2>
+          <h2 class="ruled" tabindex="-1" #heading>That was the last one</h2>
           <p data-test="filled">You filled {{ filled() }} of {{ all.length }}.</p>
           <a routerLink="/facts" class="button primary">Back to your record</a>
         }
@@ -290,25 +293,31 @@ type Editing = { payload: FactPayload; extra: ResultValues[] };
     .reading:empty {
       display: none;
     }
+    // the fact as it stands, apart from the fields that add to it
     .fact {
-      padding-left: var(--space-3);
-      margin-bottom: var(--space-3);
-      border-left: 4px solid var(--line);
+      padding: var(--space-3);
+      margin-bottom: var(--space-4);
+      border-radius: 6px;
+      background: var(--raised);
     }
     .fact p {
       margin: 0;
     }
-    // a fieldset is as wide as its content unless it is told that it may be narrower
-    fieldset {
-      min-width: 0;
+    .fact p:first-child {
+      font-size: var(--step-1);
     }
     .skills {
       display: flex;
       flex-wrap: wrap;
       column-gap: var(--space-3);
+      margin-top: var(--space-3);
     }
     app-fact-editor {
       display: block;
+    }
+    // a hint under one field leaves the field beside it where it is
+    .typed {
+      align-items: start;
     }
   `,
 })

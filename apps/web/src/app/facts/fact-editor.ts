@@ -89,33 +89,37 @@ const linesOf = (text: string) =>
           </span>
         </label>
         @if (!parts().quoteOnly) {
-          @for (part of partFields; track part.key) {
-            <label>
-              {{ part.label }}
-              <input
-                [name]="part.key"
-                [placeholder]="'such as ' + part.example"
-                [value]="parts()[part.key]"
-                (input)="setPart(part.key, box.value)"
-                #box
-              />
-            </label>
-          }
+          <div class="fields">
+            @for (part of partFields; track part.key) {
+              <label>
+                {{ part.label }}
+                <input
+                  [name]="part.key"
+                  [placeholder]="'such as ' + part.example"
+                  [value]="parts()[part.key]"
+                  (input)="setPart(part.key, box.value)"
+                  #box
+                />
+              </label>
+            }
+          </div>
         }
       }
-      @for (field of fields(); track field.key) {
-        <label>
-          {{ field.label }}
-          @if (field.long) {
-            <textarea [name]="field.key" rows="3" [value]="valueOf(field.key)"></textarea>
-          } @else {
-            <input [name]="field.key" [value]="valueOf(field.key)" />
-          }
-          @if (field.hint) {
-            <span class="note">{{ field.hint }}</span>
-          }
-        </label>
-      }
+      <div class="fields own">
+        @for (field of fields(); track field.key) {
+          <label [class.wide]="field.long">
+            {{ field.label }}
+            @if (field.long) {
+              <textarea [name]="field.key" rows="3" [value]="valueOf(field.key)"></textarea>
+            } @else {
+              <input [name]="field.key" [value]="valueOf(field.key)" />
+            }
+            @if (field.hint) {
+              <span class="note">{{ field.hint }}</span>
+            }
+          </label>
+        }
+      </div>
       @if (hasPeriod()) {
         <div class="pair">
           <label>From <input name="start" [value]="period().start ?? ''" /></label>
@@ -181,6 +185,10 @@ const linesOf = (text: string) =>
     }
     .check .note {
       display: block;
+    }
+    // a hint under one field leaves the field beside it where it is
+    .own {
+      align-items: start;
     }
   `,
 })

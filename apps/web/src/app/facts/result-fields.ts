@@ -17,6 +17,7 @@ const DIRECTIONS = [
 // The fields of one result, with the words that a resume can say it in. What goes into it stands below them.
 @Component({
   selector: 'app-result-fields',
+  host: { class: 'fields' },
   template: `
     <label class="wide">
       Kind of result
@@ -76,16 +77,11 @@ const DIRECTIONS = [
   `,
   styles: `
     :host {
-      display: grid;
+      // its numbers and units are shorter than the fields of other forms
       grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
-      gap: 0 var(--space-3);
-      align-items: end;
       padding-bottom: var(--space-3);
       margin-bottom: var(--space-3);
       border-bottom: 1px solid var(--line);
-    }
-    .wide {
-      grid-column: 1 / -1;
     }
     ul {
       margin: 0 0 var(--space-3);

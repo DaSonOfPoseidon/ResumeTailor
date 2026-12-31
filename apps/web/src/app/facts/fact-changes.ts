@@ -205,8 +205,6 @@ function rowsOf(before: FactPayload, after: FactPayload): Row[] {
       margin: 0 0 var(--space-2);
     }
     table {
-      display: table;
-      width: 100%;
       table-layout: fixed;
       border-collapse: separate;
       border-spacing: 0;

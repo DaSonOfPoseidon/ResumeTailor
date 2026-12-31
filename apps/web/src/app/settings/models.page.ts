@@ -138,65 +138,78 @@ function revisionOf(form: FormData, carried: RevisionInput['settings']): Revisio
 @Component({
   selector: 'app-models-page',
   imports: [ConfirmButton],
+  // the actions of a row stand in a line: the table scrolls, so they need not stack on a phone
+  styles: `
+    td:last-child {
+      white-space: nowrap;
+    }
+    [data-test='result'] {
+      white-space: normal;
+    }
+  `,
   template: `
     <h1>Models</h1>
     @if (error()) {
       <p role="alert" class="error">{{ error() }}</p>
     }
 
-    <table>
-      <thead>
-        <tr>
-          <th>Label</th>
-          <th>Provider</th>
-          <th>Model</th>
-          <th>Mode</th>
-          <th>Status</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (m of models(); track m.id) {
+    <div class="scroll">
+      <table>
+        <thead>
           <tr>
-            <td>{{ m.label }}</td>
-            <td>{{ m.providerName }}</td>
-            <td>{{ m.currentRevision?.modelId }}</td>
-            <td>{{ m.currentRevision?.structuredOutputMode }}</td>
-            <td>{{ m.status }}</td>
-            <td>
-              <button type="button" data-test="test" (click)="test(m)">Test connection</button>
-              <button type="button" (click)="edit(m)">New revision</button>
-              @if (m.status === 'active') {
-                <app-confirm-button
-                  label="Retire"
-                  question="Retire this model?"
-                  (confirmed)="retire(m)"
-                />
-              }
-              @if (results()[testedAs(m)]; as r) {
-                <div data-test="result">
-                  @if (r === 'testing') {
-                    Testing...
-                  } @else if (r.ok) {
-                    OK ({{ r.latencyMs }} ms)
-                  } @else {
-                    Failed ({{ r.reason }}): {{ r.message }}
-                  }
-                </div>
-              }
-            </td>
+            <th>Label</th>
+            <th>Provider</th>
+            <th>Model</th>
+            <th>Mode</th>
+            <th>Status</th>
+            <th></th>
           </tr>
-        } @empty {
-          <tr>
-            <td colspan="6">No models yet.</td>
-          </tr>
-        }
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          @for (m of models(); track m.id) {
+            <tr>
+              <td>{{ m.label }}</td>
+              <td>{{ m.providerName }}</td>
+              <td>{{ m.currentRevision?.modelId }}</td>
+              <td>{{ m.currentRevision?.structuredOutputMode }}</td>
+              <td>{{ m.status }}</td>
+              <td>
+                <button type="button" data-test="test" (click)="test(m)">Test connection</button>
+                <button type="button" (click)="edit(m)">New revision</button>
+                @if (m.status === 'active') {
+                  <app-confirm-button
+                    label="Retire"
+                    question="Retire this model?"
+                    (confirmed)="retire(m)"
+                  />
+                }
+                @if (results()[testedAs(m)]; as r) {
+                  <div data-test="result">
+                    @if (r === 'testing') {
+                      Testing...
+                    } @else if (r.ok) {
+                      OK ({{ r.latencyMs }} ms)
+                    } @else {
+                      Failed ({{ r.reason }}): {{ r.message }}
+                    }
+                  </div>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="6">No models yet.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
 
-    <h2>{{ draft().editingId === null ? 'Add a model' : 'New revision of ' + draft().label }}</h2>
+    <h2 class="ruled">
+      {{ draft().editingId === null ? 'Add a model' : 'New revision of ' + draft().label }}
+    </h2>
     @for (version of [formVersion()]; track version) {
-      <form (submit)="save($event)">
+      <form class="fields" (submit)="save($event)">
         @if (draft().editingId === null) {
           <label>
             Provider
@@ -219,13 +232,13 @@ function revisionOf(form: FormData, carried: RevisionInput['settings']): Revisio
             }
           </select>
         </label>
-        <p data-test="mode-note" class="note">
+        <p data-test="mode-note" class="note wide">
           native_schema asks the provider to enforce the schema. tool_call: Anthropic gets it as a
           tool, an OpenAI-compatible server gets it in the prompt and is asked for JSON, and every
           other provider is asked for a structured object its own way. prompted puts the JSON Schema
           in the prompt and parses the reply.
         </p>
-        <label>
+        <label class="check wide">
           <input
             type="checkbox"
             name="supportsSystemPrompt"
@@ -285,42 +298,46 @@ function revisionOf(form: FormData, carried: RevisionInput['settings']): Revisio
           Temperature (blank for the default)
           <input name="temperature" [value]="draft().temperature" />
         </label>
-        <button type="submit">
-          {{ draft().editingId === null ? 'Add model' : 'Save revision' }}
-        </button>
-        @if (draft().editingId !== null) {
-          <button type="button" (click)="resetForm()">Cancel</button>
-        }
+        <div class="actions wide">
+          <button type="submit" class="primary">
+            {{ draft().editingId === null ? 'Add model' : 'Save revision' }}
+          </button>
+          @if (draft().editingId !== null) {
+            <button type="button" (click)="resetForm()">Cancel</button>
+          }
+        </div>
       </form>
     }
 
-    <h2>Budgets, {{ budgets()[0]?.period }}</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Model</th>
-          <th>Limit (USD)</th>
-          <th>Spent</th>
-          <th>Reserved</th>
-          <th>Billing unknown</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (b of budgets(); track b.modelConfigId) {
+    <h2 class="ruled">Budgets, {{ budgets()[0]?.period }}</h2>
+    <div class="scroll">
+      <table>
+        <thead>
           <tr>
-            <td>{{ b.label }}</td>
-            <td>{{ b.limitMicros === null ? 'none' : usd(b.limitMicros) }}</td>
-            <td>{{ usd(b.spentMicros) }}</td>
-            <td>{{ usd(b.reservedMicros) }}</td>
-            <td>{{ b.possiblyBilledCalls }}</td>
+            <th>Model</th>
+            <th>Limit (USD)</th>
+            <th>Spent</th>
+            <th>Reserved</th>
+            <th>Billing unknown</th>
           </tr>
-        } @empty {
-          <tr>
-            <td colspan="5">No budgets yet.</td>
-          </tr>
-        }
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          @for (b of budgets(); track b.modelConfigId) {
+            <tr>
+              <td>{{ b.label }}</td>
+              <td>{{ b.limitMicros === null ? 'none' : usd(b.limitMicros) }}</td>
+              <td>{{ usd(b.spentMicros) }}</td>
+              <td>{{ usd(b.reservedMicros) }}</td>
+              <td>{{ b.possiblyBilledCalls }}</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="5">No budgets yet.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
   `,
 })
 export class ModelsPage {

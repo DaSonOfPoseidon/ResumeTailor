@@ -10,41 +10,43 @@ import { SettingsApi, type Locality, type Provider, type ProviderKind } from './
       <p role="alert" class="error">{{ error() }}</p>
     }
 
-    <table>
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Kind</th>
-          <th>Locality</th>
-          <th>Base URL</th>
-          <th>API key variable</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (p of providers(); track p.id) {
+    <div class="scroll">
+      <table>
+        <thead>
           <tr>
-            <td>{{ p.name }}</td>
-            <td>{{ p.kind }}</td>
-            <td>{{ p.locality }}</td>
-            <td>{{ p.baseUrl }}</td>
-            <td>
-              @if (p.apiKeyEnv) {
-                {{ p.apiKeyEnv }} ({{ p.apiKeyPresent ? 'set' : 'not set' }})
-              } @else {
-                none
-              }
-            </td>
+            <th>Name</th>
+            <th>Kind</th>
+            <th>Locality</th>
+            <th>Base URL</th>
+            <th>API key variable</th>
           </tr>
-        } @empty {
-          <tr>
-            <td colspan="5">No providers yet.</td>
-          </tr>
-        }
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          @for (p of providers(); track p.id) {
+            <tr>
+              <td>{{ p.name }}</td>
+              <td>{{ p.kind }}</td>
+              <td>{{ p.locality }}</td>
+              <td>{{ p.baseUrl }}</td>
+              <td>
+                @if (p.apiKeyEnv) {
+                  {{ p.apiKeyEnv }} ({{ p.apiKeyPresent ? 'set' : 'not set' }})
+                } @else {
+                  none
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="5">No providers yet.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
 
-    <h2>Add a provider</h2>
-    <form (submit)="create($event)">
+    <h2 class="ruled">Add a provider</h2>
+    <form class="fields" (submit)="create($event)">
       <label> Name <input name="name" required /> </label>
       <label>
         Kind
@@ -62,21 +64,23 @@ import { SettingsApi, type Locality, type Provider, type ProviderKind } from './
         </select>
       </label>
       <label> Base URL <input name="baseUrl" placeholder="http://ollama:11434/api" /> </label>
-      <p data-test="ollama-hint" class="note">
+      <p data-test="ollama-hint" class="note wide">
         For the Ollama that comes with the app, enter http://ollama:11434/api. For another Ollama
         server, its host URL is enough (the app adds /api itself). For an OpenAI-compatible server
         include its path, usually /v1. A local provider's host may not resolve to a public address.
       </p>
-      <label>
+      <label class="wide">
         API key variable
         <input name="apiKeyEnv" placeholder="OPENAI_API_KEY or RT_PROVIDER_KEY_..." />
       </label>
-      <p data-test="key-hint" class="note">
+      <p data-test="key-hint" class="note wide">
         Only the name of an environment variable is stored, never the key. Set the standard provider
         variables on the server in .env, and any other, whose name must start with RT_PROVIDER_KEY_,
         in providers.env. Then run docker compose up -d web there.
       </p>
-      <button type="submit">Add provider</button>
+      <div class="actions wide">
+        <button type="submit" class="primary">Add provider</button>
+      </div>
     </form>
   `,
 })

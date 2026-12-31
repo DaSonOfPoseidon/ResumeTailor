@@ -41,6 +41,13 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
       color: var(--ink);
       box-shadow: 0 2px 0 var(--action);
     }
+    // forced colors replace the colour and drop the shadow
+    @media (forced-colors: active) {
+      .active {
+        text-decoration: underline 2px;
+        text-underline-offset: 0.35em;
+      }
+    }
   `,
 })
 export class SettingsShell {}

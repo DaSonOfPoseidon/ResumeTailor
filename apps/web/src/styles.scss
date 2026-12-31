@@ -96,6 +96,11 @@ label {
   font-weight: 600;
 }
 
+// what a box ticks is an answer, not the name of a field
+label.check {
+  font-weight: 400;
+}
+
 input,
 select,
 textarea {
@@ -109,6 +114,11 @@ textarea {
   color: inherit;
   font: inherit;
   font-weight: 400;
+}
+
+// a list to choose from is as tall as a field, so the two stand level side by side
+select {
+  min-height: 2.625rem;
 }
 
 ::placeholder {
@@ -127,14 +137,42 @@ fieldset {
   max-width: 42rem;
 }
 
+// a group of fields: a hairline with its name in it
 fieldset {
+  // as wide as its content unless it is told that it may be narrower
+  min-width: 0;
+  padding: var(--space-2) 0 0;
   margin: 0 0 var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: 0;
+  border-top: 1px solid var(--line);
 }
 
 legend {
+  padding: 0 var(--space-2) 0 0;
   font-weight: 650;
+}
+
+// short fields that belong together stand side by side, where there is room for two
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0 var(--space-3);
+  align-items: end;
+
+  > .wide {
+    grid-column: 1 / -1;
+  }
+
+  // the field above already stands clear of its hint
+  > p.note {
+    margin-top: 0;
+  }
+}
+
+// the line under the name of a part of a page that has no margin of its own
+h2.ruled {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--ink);
 }
 
 // neutral, but for the one filled button that is the next step
@@ -169,18 +207,23 @@ button,
     }
   }
 
-  // the small ones: text alone
-  &.plain {
-    border-color: transparent;
-    background: none;
-    color: var(--action);
-    padding-inline: 0.4rem;
-  }
-
   &:disabled {
     opacity: 0.5;
     cursor: not-allowed;
   }
+}
+
+// the small ones: text alone. So are those of a table's row, where a menu would be cut off.
+button.plain,
+td button:not(.primary) {
+  border-color: transparent;
+  background: none;
+  color: var(--action);
+  padding-inline: 0.4rem;
+}
+
+td button {
+  white-space: nowrap;
 }
 
 .actions {
@@ -229,10 +272,14 @@ button,
 }
 
 table {
-  display: block;
-  max-width: 100%;
-  overflow-x: auto;
+  width: 100%;
   border-collapse: collapse;
+}
+
+// a table that is wider than the page scrolls in here
+.scroll {
+  margin-bottom: var(--space-4);
+  overflow-x: auto;
 }
 
 th,
@@ -249,8 +296,17 @@ thead th {
   font-weight: 600;
 }
 
+.scroll thead th {
+  border-bottom-color: var(--ink);
+}
+
+// the words of a row and of its buttons stand on one line
+.scroll td {
+  vertical-align: baseline;
+}
+
 // buttons that follow each other outside `.actions` would touch
-:is(td, li, form) > button + :is(button, app-confirm-button) {
+:is(td, li) > button + :is(button, app-confirm-button) {
   margin-left: var(--space-1);
 }
 
