@@ -10,12 +10,18 @@ import {
 } from '@nestjs/common';
 import {
   ItemAssessment,
+  MAX_FALLBACK_MODELS,
+  MAX_MALFORMED_RETRIES,
+  MAX_MODEL_TIMEOUT_MS,
+  placeOf,
   PostingAnalysis,
+  RequirementPlace,
   type ApplicationResponse,
   type ApplicationStartedResponse,
   type ApplicationSummary,
   type GapAnswerRequest,
   type Requirement,
+  type RequirementGroup,
 } from '@resumetailor/shared';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
@@ -32,25 +38,50 @@ import {
 import { workflowRun } from '../db/schema/workflow.js';
 import { storableText } from '../db/storable.js';
 import { FactService } from '../facts/facts.service.js';
+import { QUEUE_OPTIONS } from '../jobs/boss.js';
 import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
 import { confirmedContacts } from '../llm/confirmed-contacts.js';
+import { AwaitingUserError } from '../llm/errors.js';
 import { LlmService } from '../llm/llm.module.js';
+import { createRedactor, type Redaction } from '../llm/redact.js';
 import { hasAnswer } from '../llm/run-task.js';
 import { type AssessedFit, fitAssessmentTask } from '../llm/tasks/fit-assessment.js';
 import { postingAnalysisTask } from '../llm/tasks/posting-analysis.js';
+import { requirementSortingTask } from '../llm/tasks/requirement-sorting.js';
 import { assessedItems, fitInput } from '../scoring/comparison.js';
-import { compareScores, scoreApplication } from '../scoring/score.js';
+import { compareScores, eligibilityItems, scoreApplication } from '../scoring/score.js';
 import { type Answer, canShow, settleItems } from '../scoring/settle.js';
 import { normalizePosting } from './normalize.js';
 import { readAnalysis } from './requirements.js';
+import {
+  batchesOf,
+  type Placement,
+  placesFrom,
+  placesOfReply,
+  sortByCode,
+  sortingInput,
+  withPlaces,
+} from './sorting.js';
 
 const WORKFLOW = 'analyze';
 const OPEN = ['queued', 'running', 'awaiting_user'] as const;
 // about 12,000 tokens; the longest postings have a third of it
 const MAX_TEXT_CHARS = 50_000;
+// The sorting makes one call after another in one job. A further batch starts only while its slowest chain of
+// calls that Settings allows, with half as much again, still ends before the job expires.
+const LAST_BATCH_START_MS =
+  QUEUE_OPTIONS.expireInSeconds * 1000 -
+  1.5 * (1 + MAX_FALLBACK_MODELS) * (1 + MAX_MALFORMED_RETRIES) * MAX_MODEL_TIMEOUT_MS;
 const Items = z.array(ItemAssessment);
+const Placements = z.array(
+  z.object({
+    groupId: z.string(),
+    place: RequirementPlace,
+    by: z.enum(['code', 'model', 'user']),
+  }),
+);
 
 const answersOf = (
   questions: readonly Pick<typeof gapQuestion.$inferSelect, 'itemId' | 'answer' | 'factId'>[],
@@ -63,6 +94,32 @@ const questionFor = ({ term, minYears }: Requirement) =>
   minYears === null
     ? `The posting asks for this: ${term}. Does it apply to you?`
     : `The posting asks for at least ${minYears} ${minYears === 1 ? 'year' : 'years'} of this: ${term}. Do you have them?`;
+
+// The requirements that the user is asked about: all on the resume, and of the others those that eligibility
+// hangs on, which nothing else can answer yet.
+const askedAbout = (groups: readonly RequirementGroup[]) =>
+  groups.flatMap((group) => (placeOf(group) === 'resume' ? group.items : eligibilityItems(group)));
+
+// The preview of an outside model for the sorting. One approval covers the whole step, so it shows every
+// batch that the step could send, not only the one that was about to go.
+function withEveryBatch(
+  error: AwaitingUserError,
+  batches: readonly Requirement[][],
+  current: number,
+  redaction: Redaction | null,
+): AwaitingUserError {
+  const { reason } = error;
+  if (reason.kind !== 'external_fallback_approval') {
+    return error;
+  }
+  const others = batches
+    .filter((_, at) => at !== current)
+    .map((batch) =>
+      createRedactor(redaction).redact(requirementSortingTask.buildPrompt(sortingInput(batch))),
+    );
+  const prompt = [reason.preview.prompt, ...others].join('\n\n');
+  return new AwaitingUserError({ ...reason, preview: { ...reason.preview, prompt } });
+}
 
 // Job postings and how well the approved facts fit them. A model reads and compares; the scores, and what
 // may count as met, are up to code (scoring/).
@@ -82,10 +139,24 @@ export class ApplicationsService implements OnModuleInit {
         name: 'posting_analysis',
         handler: (ctx) => this.readPosting(ctx),
         onDone: async (tx, output, ctx) => {
-          await tx
-            .update(application)
-            .set({ analysis: PostingAnalysis.parse(output) })
-            .where(eq(application.id, ctx.subjectId!));
+          // what has requirements is not replaced: the user may have moved one since this run read it
+          const { analysis } = await this.lock(tx, ctx.subjectId!);
+          if ((analysis?.groups.length ?? 0) === 0) {
+            await this.saveAnalysis(tx, ctx.subjectId!, PostingAnalysis.parse(output));
+          }
+        },
+      },
+      {
+        name: 'requirement_sorting',
+        handler: (ctx) => this.sortRequirements(ctx),
+        onDone: async (tx, output, ctx) => {
+          const { analysis } = await this.lock(tx, ctx.subjectId!);
+          // no score here: the history gets one row for an analysis, from its last step
+          await this.saveAnalysis(
+            tx,
+            ctx.subjectId!,
+            withPlaces(analysis!, Placements.parse(output)),
+          );
         },
       },
       { name: 'fit_assessment', handler: (ctx) => this.compareFacts(ctx) },
@@ -149,6 +220,35 @@ export class ApplicationsService implements OnModuleInit {
   // Calculates the score again from the last comparison, with what the user answered and approved since
   async score(applicationId: string): Promise<void> {
     await this.db.transaction((tx) => this.saveScore(tx, applicationId));
+  }
+
+  // The user's own choice of where a group of requirements belongs
+  async place(applicationId: string, groupId: string, place: RequirementPlace): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const { analysis } = await this.lock(tx, applicationId);
+      if (analysis === null) {
+        throw new ConflictException('This application is not analyzed yet');
+      }
+      const group = analysis.groups.find(({ id }) => id === groupId);
+      if (!group) {
+        throw new NotFoundException(`No group of requirements ${groupId}`);
+      }
+      await this.saveAnalysis(tx, applicationId, {
+        ...analysis,
+        groups: analysis.groups.map((other) =>
+          other.id === groupId ? { ...other, sorted: { place, by: 'user' } } : other,
+        ),
+      });
+      // without a score yet, the run that is comparing makes the first one, with this in it
+      const [scored] = await tx
+        .select({ id: strengthAssessment.id })
+        .from(strengthAssessment)
+        .where(eq(strengthAssessment.applicationId, applicationId))
+        .limit(1);
+      if (scored && placeOf(group) !== place) {
+        await this.saveScore(tx, applicationId);
+      }
+    });
   }
 
   async answer(questionId: string, request: GapAnswerRequest): Promise<void> {
@@ -259,6 +359,7 @@ export class ApplicationsService implements OnModuleInit {
       .limit(1);
     const latest = history.at(-1);
     const questions = await this.questions(this.db, id);
+    const askable = new Set(askedAbout(row.analysis?.groups ?? []).map((item) => item.id));
     const isOpen = (itemId: string) =>
       latest?.items.some((item) => item.itemId === itemId && item.status === 'unknown');
     return {
@@ -282,8 +383,10 @@ export class ApplicationsService implements OnModuleInit {
         source,
         createdAt: createdAt.toISOString(),
       })),
-      // a requirement that newer facts settled is no question any more
+      // a requirement that newer facts settled is no question any more, and one that is not asked about where
+      // it is now is none either, whatever was answered before it was moved
       questions: questions
+        .filter(({ itemId }) => askable.has(itemId))
         .filter(({ answer, itemId }) => answer !== null || isOpen(itemId))
         .map((question) => ({
           id: question.id,
@@ -373,6 +476,43 @@ export class ApplicationsService implements OnModuleInit {
     return readAnalysis(output, row!.text, await this.db.select().from(skill));
   }
 
+  // Says where each requirement that is not sorted yet is answered: code where it can, a model for the rest
+  private async sortRequirements(ctx: StepContext): Promise<Placement[]> {
+    // as it is now, with what the user has moved already
+    const [row] = await this.db
+      .select({ analysis: application.analysis })
+      .from(application)
+      .where(eq(application.id, ctx.subjectId!));
+    const { decided, open } = sortByCode(row!.analysis!.groups, await this.db.select().from(skill));
+    const batches = batchesOf(open);
+    const options = await this.options(ctx);
+    // A retry of this step takes what it paid for from the cache. Its first attempt doesn't: the cache may
+    // hold a reply that left a requirement out, and that requirement would never be sorted.
+    const bypassCache = !(await hasAnswer(this.db, ctx.stepId));
+    const answers = new Map<string, RequirementPlace>();
+    const startedAt = performance.now();
+    for (const [at, batch] of batches.entries()) {
+      // what is left stays unsorted, so on the resume, and the next analysis sorts it
+      if (performance.now() - startedAt > LAST_BATCH_START_MS) {
+        break;
+      }
+      try {
+        const { output } = await this.llm.run(requirementSortingTask, sortingInput(batch), {
+          ...options,
+          bypassCache,
+        });
+        for (const [id, place] of placesOfReply(batch, output.items)) {
+          answers.set(id, place);
+        }
+      } catch (error) {
+        throw error instanceof AwaitingUserError
+          ? withEveryBatch(error, batches, at, options.redaction)
+          : error;
+      }
+    }
+    return [...decided, ...placesFrom(open, answers)];
+  }
+
   private async compareFacts(ctx: StepContext): Promise<ItemAssessment[]> {
     const { groups } = PostingAnalysis.parse(ctx.previous.posting_analysis);
     const items = groups.flatMap((group) => group.items);
@@ -435,9 +575,23 @@ export class ApplicationsService implements OnModuleInit {
       await tx.select().from(skill),
       new Date(),
     );
+    const unknown = new Set(
+      items.filter(({ status }) => status === 'unknown').map(({ itemId }) => itemId),
+    );
+    const asked = askedAbout(analysis.groups)
+      // an item without a quote may be invented, so the user is not told that the posting asks for it
+      .filter(({ id, sourceQuotes }) => unknown.has(id) && sourceQuotes.length > 0)
+      .map((item) => ({ applicationId, itemId: item.id, question: questionFor(item) }));
+    // before the early return: a group can move onto the resume and leave the score as it was
+    if (asked.length > 0) {
+      await tx.insert(gapQuestion).values(asked).onConflictDoNothing();
+    }
+    const score = scoreApplication(analysis, items, version!.weights);
+    // a move can change the score and leave the items as they were
     if (
       fromModel === undefined &&
       isDeepStrictEqual(items, latest?.items) &&
+      isDeepStrictEqual(score, latest?.score) &&
       version!.id === latest?.scoringVersionId
     ) {
       return;
@@ -448,20 +602,9 @@ export class ApplicationsService implements OnModuleInit {
       source: fromModel ? 'analysis' : 'answer',
       fromModel: said,
       items,
-      score: scoreApplication(analysis, items, version!.weights),
+      score,
       scoringVersionId: version!.id,
     });
-    const unknown = new Set(
-      items.filter(({ status }) => status === 'unknown').map(({ itemId }) => itemId),
-    );
-    const asked = analysis.groups
-      .flatMap((group) => group.items)
-      // an item without a quote may be invented, so the user is not told that the posting asks for it
-      .filter(({ id, sourceQuotes }) => unknown.has(id) && sourceQuotes.length > 0)
-      .map((item) => ({ applicationId, itemId: item.id, question: questionFor(item) }));
-    if (asked.length > 0) {
-      await tx.insert(gapQuestion).values(asked).onConflictDoNothing();
-    }
   }
 
   // The questions in the order of the posting. An answer counts for the version of the fact that it was
@@ -515,6 +658,10 @@ export class ApplicationsService implements OnModuleInit {
         return gone ? { ...question, answer: null, factId: null } : question;
       })
       .sort((a, b) => order.indexOf(a.itemId) - order.indexOf(b.itemId));
+  }
+
+  private async saveAnalysis(tx: Tx, applicationId: string, analysis: PostingAnalysis) {
+    await tx.update(application).set({ analysis }).where(eq(application.id, applicationId));
   }
 
   private async options(ctx: StepContext) {

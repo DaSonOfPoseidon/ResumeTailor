@@ -5,6 +5,7 @@ import { errorText } from '../shared/error-text';
 
 export type ModelTask =
   | 'posting_analysis'
+  | 'requirement_sorting'
   | 'fit_assessment'
   | 'tailor_entry'
   | 'truth_check'
@@ -19,6 +20,12 @@ const WORDS: Record<ModelTask, { sent: string; local: string; unset: string }> =
     local:
       'A model on your network reads the posting. It goes to an outside model only if you approve that.',
     unset: 'No model is set to read the posting.',
+  },
+  requirement_sorting: {
+    sent: 'To sort the requirements, their words are sent to',
+    local:
+      'A model on your network sorts the requirements. Their words go to an outside model only if you approve that.',
+    unset: 'No model is set to sort the requirements.',
   },
   fit_assessment: {
     sent: "To compare, the posting's requirements and your approved facts are sent to",

@@ -59,10 +59,11 @@ export class WorkflowRegistry {
     name: string,
   ): { definition: StepDefinition; part: string | null } | undefined {
     const steps = this.get(kind);
-    // where a step repeats, the stored index says nothing about which definition it is
-    if (!steps.some(({ repeated }) => repeated)) {
-      const definition = steps[idx];
-      return definition?.name === name ? { definition, part: null } : undefined;
+    // where a step repeats, the stored index says nothing about which definition it is. Elsewhere it does
+    // not once a step was added: a run keeps the steps that it was started with, so theirs are found by name.
+    const here = steps[idx];
+    if (!steps.some(({ repeated }) => repeated) && here?.name === name) {
+      return { definition: here, part: null };
     }
     for (const definition of steps) {
       if (!definition.repeated && definition.name === name) {

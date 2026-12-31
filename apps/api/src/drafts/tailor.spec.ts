@@ -257,6 +257,27 @@ describe('what the model is given', () => {
     // the form without a verb is not offered
     expect(source.labels).not.toHaveProperty('M4c');
   });
+
+  it('has only the requirements that are on the resume', () => {
+    const posting = analysis('SQL', 'US citizenship', 'Attention to detail', 'Go');
+    const places = ['resume', 'form', 'assumed'] as const;
+    places.forEach((place, at) => {
+      posting.groups[at]!.sorted = { place, by: 'model' };
+    });
+
+    const { input } = tailorInput(posting, {
+      entryId: randomUUID(),
+      containerId: randomUUID(),
+      max: 1,
+      facts: [did(null, 'Wrote a sample tool')],
+    });
+
+    // the last one is not sorted, which counts as the resume
+    expect(input.posting.requirements).toEqual([
+      { ref: 'R1', kind: 'skill', term: 'SQL', hard: false },
+      { ref: 'R2', kind: 'skill', term: 'Go', hard: false },
+    ]);
+  });
 });
 
 describe('the lines made of a reply', () => {
@@ -581,6 +602,20 @@ describe('the skills', () => {
       supportingFactRevisionIds: [facts[3]!.revisionId],
       origin: 'quoted',
     });
+  });
+
+  it('puts no claim first for what a form asks or everyone claims', () => {
+    const posting = analysis('Lifting', 'Teamwork', 'SQL');
+    posting.groups[0]!.sorted = { place: 'form', by: 'model' };
+    posting.groups[1]!.sorted = { place: 'assumed', by: 'model' };
+    const facts = [claim('Excel'), claim('Lifting'), claim('Teamwork'), claim('SQL')];
+
+    expect(texts(skillItems(posting, facts, [], NOW))).toEqual([
+      'SQL',
+      'Excel',
+      'Lifting',
+      'Teamwork',
+    ]);
   });
 });
 

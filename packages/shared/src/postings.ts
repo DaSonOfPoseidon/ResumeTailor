@@ -40,12 +40,27 @@ export const Requirement = RequirementFields.extend({
 });
 export type Requirement = z.infer<typeof Requirement>;
 
+// Where the applicant answers a requirement: a resume shows it, an application form asks it, or every
+// applicant claims it and nothing asks.
+export const RequirementPlace = z.enum(['resume', 'form', 'assumed']);
+export type RequirementPlace = z.infer<typeof RequirementPlace>;
+
 export const RequirementGroup = z.object({
   id: z.uuid(),
   mode: GroupMode,
   items: z.array(Requirement).min(1),
+  // absent until the group is sorted. No default, so what was stored without it reads back as it was.
+  sorted: z.object({ place: RequirementPlace, by: z.enum(['code', 'model', 'user']) }).optional(),
 });
 export type RequirementGroup = z.infer<typeof RequirementGroup>;
+
+// what is not sorted is taken to be on the resume, where it is asked about
+export const placeOf = ({ sorted }: Pick<RequirementGroup, 'sorted'>): RequirementPlace =>
+  sorted?.place ?? 'resume';
+
+// The user's own choice of where a group of requirements belongs
+export const GroupPlaceRequest = z.object({ place: RequirementPlace });
+export type GroupPlaceRequest = z.infer<typeof GroupPlaceRequest>;
 
 export const PostingAnalysis = z.object({
   title: line(MAX_TITLE_CHARS).nullable(),

@@ -23,7 +23,8 @@ export const ScoringWeights = z.object({
   partial: z.number().min(0).max(1),
   // percent of completeness under which a fit has low confidence
   threshold: z.number().min(0).max(100),
-  formula: z.literal('fit*completeness'),
+  // "resume_fit": the fit counts only the requirements that are sorted to the resume
+  formula: z.enum(['fit*completeness', 'resume_fit*completeness']),
 });
 export type ScoringWeights = z.infer<typeof ScoringWeights>;
 
@@ -38,7 +39,8 @@ export const Score = z.object({
   completeness: z.number(),
   lowConfidence: z.boolean(),
   rankingScore: z.number(),
-  // why there may be no fit. "eligibility_only" is a posting that asks for a permit and nothing else.
+  // why there may be no fit. "eligibility_only" is a posting with nothing for the fit, where every requirement
+  // is about eligibility.
   state: z.enum(['assessed', 'not_assessed', 'eligibility_only', 'no_requirements']),
   unknownCount: z.number().int(),
 });

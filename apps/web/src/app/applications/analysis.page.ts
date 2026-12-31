@@ -298,12 +298,16 @@ export class AnalysisView implements OnInit {
     const run = this.data()?.run;
     return run ? OPEN.includes(run.status) : false;
   });
-  // once requirements were found, the posting is not read again
-  protected readonly tasks = computed((): ModelTask[] =>
-    this.data()?.analysis?.groups.length
-      ? ['fit_assessment']
-      : ['posting_analysis', 'fit_assessment'],
-  );
+  // once requirements were found, the posting is not read again, and only those without a place are sorted
+  protected readonly tasks = computed((): ModelTask[] => {
+    const groups = this.data()?.analysis?.groups ?? [];
+    if (groups.length === 0) {
+      return ['posting_analysis', 'requirement_sorting', 'fit_assessment'];
+    }
+    return groups.some(({ sorted }) => !sorted)
+      ? ['requirement_sorting', 'fit_assessment']
+      : ['fit_assessment'];
+  });
   protected readonly link = computed(() => {
     const url = this.data()?.url;
     return url && /^https?:\/\//i.test(url) ? url : null;

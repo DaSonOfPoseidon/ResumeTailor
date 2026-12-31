@@ -363,3 +363,33 @@ new class.
   background and an inset shadow, which forced-colors mode replaces or removes, so both halves looked the same. Where
   the native control is hidden, show it again under `@media (forced-colors: active)`, and look at the page with forced
   colors emulated. Found by the gate on the resume editor (`apps/web/src/app/drafts/editor.page.scss`).
+- **A new task that a list of tasks misses.** A model task was added to the API and not to the pages' notes of which
+  model gets what, so words went to a model that no page named, and a button was offered though none was set. When
+  a task is added, search the whole repo for the name of its neighbour. Found by the gate on sorting requirements
+  (`apps/web/src/app/applications/model-note.ts`).
+- **Taken away before its replacement.** A change stopped asking about what still decided the result, and the other
+  way to answer it was to come in a later change. Each change of a series has to work by itself: what is removed
+  stays until what takes its place is there. Found by the gate on sorting requirements
+  (`apps/api/src/postings/applications.service.ts`).
+- **Decided without what settles it.** Code and then a model sorted a requirement by its term, though its number of
+  years says what it is. Decide from every field that settles the answer, or send that field along. Found by the
+  gate on sorting requirements (`apps/api/src/postings/sorting.ts`).
+- **Words for a state that now covers more.** A new kind of requirement fell into a state whose words were written
+  for another one, so a posting that asked for travel read "Only eligibility is asked for". When a state gains a way
+  in, read its words for that way. Found by the gate on sorting requirements (`apps/api/src/scoring/score.ts`).
+- **A model's answer that takes the check away.** A model alone could call a hard requirement something that every
+  applicant claims, which took it out of the eligibility and the questions. What decides a result is guarded by
+  code: an answer that would drop it doesn't count. Found by the gate on sorting requirements
+  (`apps/api/src/postings/sorting.ts`).
+- **Two rules for what counts.** Eligibility counted every side of a choice and the questions asked only the hard
+  ones, so the soft alternative could never be confirmed. Where several readers pick which items count, one
+  function says it and each of them uses it. Found by the gate on sorting requirements
+  (`apps/api/src/scoring/score.ts`, `eligibilityItems`).
+- **A row of the app's own in a history that the user reads.** A step in the middle of an analysis added a score,
+  and the page, which shows the row before the last as "Before", showed that one instead of the user's. Before
+  something new appends to a history, read how each reader picks its rows. Found by the gate on sorting
+  requirements (`apps/api/src/postings/applications.service.ts`).
+- **Calls in a loop under one job's deadline.** The sorting made one call for every 20 requirements in one step,
+  and each call may take as long as the whole deadline was sized for. Where a step calls a model more than once,
+  give each call a step of its own, or start none that could outlive the job. Found by the gate and Codex on PR
+  #149 (`apps/api/src/postings/applications.service.ts`).

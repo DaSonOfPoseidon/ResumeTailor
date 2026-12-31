@@ -389,6 +389,23 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     too long is left out: one long item doesn't cost the whole reading.
   - Code also **removes duplicates**: items match on normalized term plus synonyms plus kind. The strongest
     importance wins, and all source quotes are kept. A cut term matches only one with the same source quotes.
+- **Each group has a place**, which says where the applicant answers it: `resume` (a resume shows it),
+  `form` (an application form asks it, such as work authorization, a background check or travel) or `assumed`
+  (a trait that every applicant claims, such as learning or attention to detail).
+  - Sorting is a step of its own after the reading (`requirement_sorting`), so a posting that was read before
+    is sorted by a new analysis. It sorts only the groups that have no place yet.
+  - Code puts a group on the resume where a requirement of it is a degree, a certification or years, names a
+    degree, diploma, certification or commercial or professional license, or is a skill of the dictionary. A
+    model sorts the rest from their terms alone, 20 at a time.
+  - A choice moves as a whole: to the resume if a side belongs there, else to the form if one does. A group for
+    which the model left a side out stays unsorted.
+  - A group with a hard requirement is never assumed: where the model says so, it is put on the resume.
+  - **A group that is not sorted counts as a group of the resume.**
+  - The user's own choice (`POST /api/applications/:id/groups/:groupId/place`) stays: no run undoes it.
+  - Groups of the resume raise gap questions, and so do the requirements of the form that eligibility hangs
+    on, which nothing else can answer yet: the hard ones, and every side of a choice with a hard one. Only
+    groups of the resume go to the model that writes the resume, and only their skills are listed first. Every
+    requirement is still compared with the facts, so a move needs no new analysis.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
   - A `skill` item that an approved skill claim, or the skill list of an approved accomplishment, names is `met`
@@ -424,11 +441,12 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     approved, the question is open again.
 - **Three separate outputs:**
   - **Eligibility:** eligible, ineligible or unconfirmed, from the hard eligibility and credential
-    requirements against `eligibility` facts. It is not a number.
-  - **Qualification fit (0–100):** calculated over _known_ groups only.
+    requirements of the resume against `eligibility` facts, and from every hard requirement of the form,
+    whatever its kind. An assumed one never counts. It is not a number.
+  - **Qualification fit (0–100):** calculated over the _known_ groups of the resume only.
     - Required groups weigh 3 and preferred groups weigh 1.
     - Each group scores 1 if met, 0.5 if partial, 0 if confirmed not met.
-  - **Assessment completeness (%):** the weighted share of groups with a known status.
+  - **Assessment completeness (%):** the weighted share of the groups of the resume with a known status.
   - Displayed as, for example, "Eligible · Fit 78 · 60% assessed (5 unknowns)", with the breakdown and
     links to the gap questions.
 - **How groups get their status:**
@@ -439,13 +457,16 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
 - **Edge cases:**
   - When **every** group is unknown, completeness is 0% and fit is shown as "—" (not 0 and not 100), with
     the label "Not assessed".
-  - A posting with no extracted requirements reads "No requirements found" and is shown for review.
+  - A posting with no extracted requirements reads "No requirements found" and is shown for review. One with
+    nothing for the fit reads "Only eligibility is asked for" only where each group is one of the resume or a
+    hard one of the form, and "Not assessed" otherwise.
 - **Ranking:** the tracker sorts by eligibility first (eligible, then unconfirmed, then ineligible), then
   by **ranking score = fit × completeness**, ties broken by fit.
   - Example: A (fit 100, 20% assessed) ranks at 20, below B (fit 85, 100% assessed) at 85.
   - Below a **50% completeness threshold**, the fit number is shown greyed out with a "low confidence"
     badge. These listings sort below every listing that meets the threshold, whatever their fit.
-  - The threshold and the formula are stored with the `scoring_version`.
+  - The threshold and the formula are stored with the `scoring_version`. Version 2 (`resume_fit*completeness`)
+    has the weights of version 1, with the fit over the groups of the resume.
 - `strength_assessment` rows keep each calculation with its `scoring_version` (the weights stored as
   data). Answering gap questions adds a new row, and the page shows before and after.
 

@@ -22,6 +22,7 @@ const task = (taskName: string, modelConfigId: string | null, fallbacks: string[
 });
 const assigned = [
   task('posting_analysis', 'big', ['old', 'home', 'spare']),
+  task('requirement_sorting', 'spare'),
   task('fit_assessment', 'home', ['big']),
 ];
 
@@ -77,6 +78,9 @@ describe('NewApplicationPage', () => {
     expect(note()).toContain(
       'To read the posting, its text is sent to Big (Cloud), or if that does not work Spare (Cloud), outside your network.',
     );
+    expect(note()).toContain(
+      'To sort the requirements, their words are sent to Spare (Cloud), outside your network.',
+    );
     // a local model comes first here, so the outside one is only used after a question
     expect(note()).toContain(
       'A model on your network compares your approved facts with the requirements. They go to an outside model only if you approve that.',
@@ -94,6 +98,17 @@ describe('NewApplicationPage', () => {
     expect(note()).toContain('No model is set to read the posting.');
     expect(note()).toContain('No model is set to compare your facts.');
     expect(root.querySelector('app-model-note a')!.getAttribute('href')).toBe('/settings/tasks');
+  });
+
+  it('does not offer to send what no model is set to sort', async () => {
+    const { button, answerModels, note } = await open(
+      assigned.map((entry) =>
+        entry.taskName === 'requirement_sorting' ? task('requirement_sorting', null) : entry,
+      ),
+    );
+    await answerModels();
+    expect(button().disabled).toBe(true);
+    expect(note()).toContain('No model is set to sort the requirements.');
   });
 
   it('asks again when the names could not be loaded', async () => {

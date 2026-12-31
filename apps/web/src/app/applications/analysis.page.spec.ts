@@ -168,7 +168,7 @@ async function open(app = application(), facts = record(), versions: VersionSumm
       const name = request.request.url.split('/').at(-1);
       request.flush(
         name === 'tasks'
-          ? ['posting_analysis', 'fit_assessment'].map((taskName) => ({
+          ? ['posting_analysis', 'requirement_sorting', 'fit_assessment'].map((taskName) => ({
               taskName,
               modelConfigId: 'm1',
               fallbackModelConfigIds: [],
@@ -782,6 +782,23 @@ describe('AnalysisPage', () => {
     expect(root.querySelector('app-run-status')).toBeNull();
   });
 
+  it.each([
+    ['names the model that sorts while a requirement is not sorted', undefined, true],
+    ['names no sorting model once all are sorted', { place: 'form', by: 'user' } as const, false],
+  ])('%s', async (_, sorted, named) => {
+    const { analysis } = application();
+    const { all } = await open(
+      application({
+        analysis: { ...analysis!, groups: analysis!.groups.map((g) => ({ ...g, sorted })) },
+      }),
+    );
+    const notes = all('app-model-note')
+      .map((note) => note.textContent)
+      .join(' ');
+    expect(notes).toContain('Big (Cloud)');
+    expect(notes.includes('To sort the requirements')).toBe(named);
+  });
+
   it('keeps the message of a run that failed, and analyzes again once', async () => {
     const failed = application({
       analysis: null,
@@ -800,6 +817,7 @@ describe('AnalysisPage', () => {
     expect(text('app-run-status')).toContain('This did not work: No credit');
     expect(text('[data-test="score"]')).toBe('Not analyzed yet');
     expect(text('app-model-note')).toContain('Big (Cloud)');
+    expect(text('app-model-note')).toContain('To sort the requirements');
     expect(root.querySelector('[data-test="rescore"]')).toBeNull();
     await click('analyze');
     await click('analyze');

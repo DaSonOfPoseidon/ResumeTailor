@@ -92,7 +92,8 @@ cloud models are switched off. `web` doesn't wait for it, so skip this part if y
    the same amount.
 
 4. **Choose the models for the tasks** in Settings: `qwen3.5:9b` for `import_resume`, `fit_assessment` and
-   `tailor_entry`, and `gemma4:e4b` for `posting_analysis`, `truth_check`, `find_details` and `find_doubles`.
+   `tailor_entry`, and `gemma4:e4b` for `posting_analysis`, `requirement_sorting`, `truth_check`, `find_details` and
+   `find_doubles`.
 
 **It needs** about 8 GB of memory while a model is loaded (one model at a time, and Ollama frees it after 5 idle minutes;
 the container's limit is 10 GB) and about 18 GB of disk: 5 GB for the image and 13 GB for the two models. An import with a
@@ -107,8 +108,10 @@ Open the app at its address. It needs models before it can import a resume or re
    **Provider keys** above, and the variable's name in the form), then its models on the Models page.
    **Test connection** there checks one. A model with a price also needs a **Max cost per call** and a **Monthly
    budget**, or no call is made. On the Tasks page choose a model for each task:
-   `import_resume`, `posting_analysis`, `fit_assessment`, `tailor_entry`, `truth_check`, `find_details` and
-   `find_doubles`. The last two read your own lines, `find_details` for results and skills that they name and
+   `import_resume`, `posting_analysis`, `requirement_sorting`, `fit_assessment`, `tailor_entry`, `truth_check`,
+   `find_details` and `find_doubles`. `requirement_sorting` says which requirements of a posting a resume shows, and
+   gets only their words. An installation that had a model for `posting_analysis` already uses the same one for it.
+   The last two read your own lines, `find_details` for results and skills that they name and
    `find_doubles` for two that describe the same work. Both run only on a model on your network, with no outside
    fallback. For the app's own Ollama, follow [Local models](#local-models) instead.
 2. **Import your resume** (on **Your record**, choose **Import a resume**): a PDF or Word document (`.docx`) of up to

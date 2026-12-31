@@ -296,10 +296,14 @@ export class FinalizeService {
           inArray(aiCall.outcome, [...ANSWERED]),
           inArray(workflowRun.kind, ['analyze', 'tailor']),
           // What a call gave is saved by the last step of its run, so the run has to have succeeded. Only the
-          // analysis is saved as soon as the posting is read, and stays though a later step fails.
+          // analysis is saved as soon as the posting is read and as its requirements are sorted, and stays
+          // though a later step fails.
           or(
             eq(workflowRun.status, 'succeeded'),
-            and(eq(jobStep.name, 'posting_analysis'), eq(jobStep.status, 'done')),
+            and(
+              inArray(jobStep.name, ['posting_analysis', 'requirement_sorting']),
+              eq(jobStep.status, 'done'),
+            ),
           ),
         ),
       )
