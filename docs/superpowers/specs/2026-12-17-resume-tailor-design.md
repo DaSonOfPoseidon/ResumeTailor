@@ -402,11 +402,12 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   - A group with a hard requirement is never assumed: where the model says so, it is put on the resume.
   - **A group that is not sorted counts as a group of the resume.**
   - The user's own choice (`POST /api/applications/:id/groups/:groupId/place`) stays: no run undoes it.
-  - Groups of the resume raise gap questions, and so do the requirements of the form that eligibility hangs
-    on: the hard ones, and every side of a choice with a hard one. Where the form asks one, its form answer
-    (below) counts before the gap question's. Only
-    groups of the resume go to the model that writes the resume, and only their skills are listed first. Every
-    requirement is still compared with the facts, so a move needs no new analysis.
+  - Only groups of the resume raise gap questions. What the form asks is answered for the form, and what
+    every applicant claims is not asked: a "yes" to a drug test must not become a skill or an achievement in the
+    record. An answer to a gap question that was given before its group moved still counts, and the form's
+    answer (below) counts before it.
+  - Only groups of the resume go to the model that writes the resume, and only their skills are listed first.
+    Every requirement is still compared with the facts, so a move needs no new analysis.
 - **Answers for application forms** (`PUT /api/applications/:id/items/:itemId/form-answer`): the user says yes or
   no to a quoted requirement of the form, for that application.
   - A form answer is no fact. It settles the requirement in the score, whatever its kind or years, and supports
@@ -422,6 +423,14 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     background check, a drug test, a driver's license and being 18 are topics with listed wordings, and any other
     term is the same only as itself. A requirement with a term that was cut, or with a number of years, has no
     key: nothing is suggested for it or from it.
+- **The application page** shows each requirement where it is answered:
+  - The groups of the resume, as the questions and the requirements.
+  - "Have these ready for the application form": each quoted requirement of the form with the posting's words
+    and **Yes** and **No**. Only the answer of this application is shown as chosen; a suggestion is said in words.
+    A requirement that decides eligibility and is still unknown is marked as waiting for the user.
+  - "Taken as given": what every applicant claims, a line each.
+  - The `⋯` menu of a group moves it to either of the other two places. While a group is not sorted, the page
+    says that a new analysis sorts it.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
   - A `skill` item that an approved skill claim, or the skill list of an approved accomplishment, names is `met`

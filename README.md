@@ -133,8 +133,9 @@ Open the app at its address. It needs models before it can import a resume or re
    **Fill the gaps** there goes through the facts that lack results, skills, dates and the like, one at a time: tick what
    your words already say, type what only you know, and **Save and approve**. **Read my lines for details** on that page
    has the `find_details` model find results and skills that your lines name.
-4. **Add a posting** on the Applications page. Answer its questions about what your record doesn't show, then **Tailor a
-   resume**, approve each line, and **Finalize** to download the PDF.
+4. **Add a posting** on the Applications page. Answer its questions about what your record doesn't show, and say
+   **Yes** or **No** to what its application form asks. A requirement that stands in the wrong place can be moved with
+   its `⋯` menu. Then **Tailor a resume**, approve each line, and **Finalize** to download the PDF.
 
 ## Development
 
