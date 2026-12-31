@@ -81,7 +81,9 @@ export function placesOfReply(
 // A choice moves as a whole: to the resume if one side belongs there, else to the form if one does
 const ORDER: readonly RequirementPlace[] = ['resume', 'form', 'assumed'];
 
-// Where the model's answers put the groups. One with a requirement that got none stays unsorted.
+// Where the model's answers put the groups. One with a requirement that got none stays unsorted. A hard
+// requirement is never assumed, whatever the model says: without it an application is not considered, so it
+// has to be asked about. Code puts such a group on the resume.
 export function placesFrom(
   groups: readonly RequirementGroup[],
   answers: ReadonlyMap<string, RequirementPlace>,
@@ -92,7 +94,9 @@ export function placesFrom(
       return [];
     }
     const place = ORDER.find((candidate) => places.includes(candidate))!;
-    return [{ groupId: id, place, by: 'model' }];
+    return place === 'assumed' && items.some(({ hard }) => hard)
+      ? [{ groupId: id, place: 'resume', by: 'code' }]
+      : [{ groupId: id, place, by: 'model' }];
   });
 }
 

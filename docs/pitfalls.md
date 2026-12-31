@@ -377,3 +377,7 @@ new class.
 - **Words for a state that now covers more.** A new kind of requirement fell into a state whose words were written
   for another one, so a posting that asked for travel read "Only eligibility is asked for". When a state gains a way
   in, read its words for that way. Found by the gate on sorting requirements (`apps/api/src/scoring/score.ts`).
+- **A model's answer that takes the check away.** A model alone could call a hard requirement something that every
+  applicant claims, which took it out of the eligibility and the questions. What decides a result is guarded by
+  code: an answer that would drop it doesn't count. Found by the gate on sorting requirements
+  (`apps/api/src/postings/sorting.ts`).

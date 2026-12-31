@@ -10,8 +10,8 @@ const schema = z.object({
 
 export type SortingInput = { requirements: { ref: number; term: string }[] };
 
-// Says where each requirement of a posting is answered. Code decides the clear cases before, and the user
-// can move what the model got wrong.
+// Says where each requirement of a posting is answered. Code decides the clear cases before. What the model
+// got wrong can be moved through the API; no page does that yet.
 export const requirementSortingTask = defineTask<SortingInput, typeof schema>({
   name: 'requirement_sorting',
   promptVersion: 1,

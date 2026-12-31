@@ -399,6 +399,7 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     model sorts the rest from their terms alone, 20 at a time.
   - A choice moves as a whole: to the resume if a side belongs there, else to the form if one does. A group for
     which the model left a side out stays unsorted.
+  - A group with a hard requirement is never assumed: where the model says so, it is put on the resume.
   - **A group that is not sorted counts as a group of the resume.**
   - The user's own choice (`POST /api/applications/:id/groups/:groupId/place`) stays: no run undoes it.
   - Groups of the resume raise gap questions, and so do the hard requirements of the form, which nothing else

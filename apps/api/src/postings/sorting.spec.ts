@@ -121,6 +121,17 @@ describe('what the model said', () => {
     expect(placeOfChoice('form', undefined)).toEqual([]);
   });
 
+  it.each([
+    [['assumed'], [true], { place: 'resume', by: 'code' }],
+    [['assumed', 'assumed'], [false, true], { place: 'resume', by: 'code' }],
+    [['form'], [true], { place: 'form', by: 'model' }],
+    [['assumed', 'form'], [true, false], { place: 'form', by: 'model' }],
+  ] as const)('never assumes a hard requirement: %j, hard %j', (places, hard, expected) => {
+    const found = group(...places.map((_, at) => item(`${at}`, { hard: hard[at]! })));
+    const answers = new Map(places.map((place, at) => [found.items[at]!.id, place]));
+    expect(placesFrom([found], answers)).toEqual([{ groupId: found.id, ...expected }]);
+  });
+
   it('takes the answers by their ref, and no other', () => {
     const groups = [choice(), group(item('three')), group(item('four')), group(item('five'))];
     const batch = batchesOf(groups)[0]!;
