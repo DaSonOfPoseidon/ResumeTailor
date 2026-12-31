@@ -283,15 +283,24 @@ describe('scoreApplication', () => {
   });
 
   it('says what is true where nothing is on the resume', () => {
-    expect(placed(['form', U])).toMatchObject({
+    const condition = { kind: 'other', hard: true } as const;
+    expect(placed(['form', U, condition])).toMatchObject({
       fit: null,
       completeness: 0,
       state: 'eligibility_only',
       unknownCount: 0,
     });
-    expect(placed(['form', U], ['assumed', U]).state).toBe('eligibility_only');
-    // requirements were found, and none of them is a question of eligibility
-    expect(placed(['assumed', U])).toMatchObject({ fit: null, state: 'not_assessed' });
+    // a resume group of permits beside it is eligibility too
+    expect(placed(['form', U, condition], ['resume', U, permit]).state).toBe('eligibility_only');
+    // requirements were found, and not all of them are a question of eligibility
+    expect(placed(['assumed', U]).state).toBe('not_assessed');
+    expect(placed(['form', U]).state).toBe('not_assessed');
+    expect(placed(['form', U, condition], ['form', U]).state).toBe('not_assessed');
+    expect(placed(['form', U, condition], ['assumed', U]).state).toBe('not_assessed');
+    expect(placed(['resume', U, permit], ['assumed', U])).toMatchObject({
+      fit: null,
+      state: 'not_assessed',
+    });
   });
 
   it('scores groups that are not sorted as groups of the resume', () => {

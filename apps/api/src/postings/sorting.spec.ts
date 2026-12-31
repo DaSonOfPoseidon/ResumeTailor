@@ -34,6 +34,7 @@ describe('what code decides by itself', () => {
     ['a degree', item('Computer Science', { kind: 'degree' })],
     ['a certification', item('Security+', { kind: 'certification' })],
     ['years of experience', item('customer support', { kind: 'years', minYears: 5 })],
+    ['a number of years, whatever the kind', item('Customer communication', { minYears: 3 })],
     ['a term that names a diploma', item('High school diploma or equivalent')],
     ['a term that names a GED', item('GED')],
     ['a term that names a degree', item("Bachelor's degree in Computer Science")],

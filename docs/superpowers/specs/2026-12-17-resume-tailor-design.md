@@ -401,8 +401,9 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     which the model left a side out stays unsorted.
   - **A group that is not sorted counts as a group of the resume.**
   - The user's own choice (`POST /api/applications/:id/groups/:groupId/place`) stays: no run undoes it.
-  - Only groups of the resume raise gap questions and go to the model that writes the resume. Every requirement
-    is still compared with the facts, so a move needs no new analysis.
+  - Groups of the resume raise gap questions, and so do the hard requirements of the form, which nothing else
+    can answer yet. Only groups of the resume go to the model that writes the resume. Every requirement is still
+    compared with the facts, so a move needs no new analysis.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
   - A `skill` item that an approved skill claim, or the skill list of an approved accomplishment, names is `met`
@@ -454,8 +455,9 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
 - **Edge cases:**
   - When **every** group is unknown, completeness is 0% and fit is shown as "—" (not 0 and not 100), with
     the label "Not assessed".
-  - A posting with no extracted requirements reads "No requirements found" and is shown for review. One whose
-    requirements are all assumed reads "Not assessed".
+  - A posting with no extracted requirements reads "No requirements found" and is shown for review. One with
+    nothing for the fit reads "Only eligibility is asked for" only where each group is one of the resume or a
+    hard one of the form, and "Not assessed" otherwise.
 - **Ranking:** the tracker sorts by eligibility first (eligible, then unconfirmed, then ineligible), then
   by **ranking score = fit × completeness**, ties broken by fit.
   - Example: A (fit 100, 20% assessed) ranks at 20, below B (fit 85, 100% assessed) at 85.

@@ -38,7 +38,11 @@ export class NewApplicationPage {
   private readonly api = inject(ApplicationsApi);
   private readonly router = inject(Router);
 
-  protected readonly tasks: readonly ModelTask[] = ['posting_analysis', 'fit_assessment'];
+  protected readonly tasks: readonly ModelTask[] = [
+    'posting_analysis',
+    'requirement_sorting',
+    'fit_assessment',
+  ];
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   private left = false;

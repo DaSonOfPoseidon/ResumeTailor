@@ -37,6 +37,13 @@ const DECIDES = {
   assumed: () => false,
 };
 
+// Whether a group that has nothing for the fit is there for eligibility. One of the form that decides
+// nothing, such as some travel, is not, and neither is what every applicant claims.
+function isOfEligibility(group: RequirementGroup) {
+  const place = placeOf(group);
+  return place === 'resume' || (place === 'form' && group.items.some(DECIDES.form));
+}
+
 function eligibilityOf(
   groups: readonly RequirementGroup[],
   statusOf: (item: Requirement) => ItemStatus,
@@ -99,13 +106,12 @@ export function scoreApplication(
       completeness: 0,
       lowConfidence: true,
       rankingScore: 0,
-      // "eligibility_only" would be wrong where all that was found is assumed
       state:
         analysis.groups.length === 0
           ? 'no_requirements'
-          : all > 0 || analysis.groups.every((group) => placeOf(group) === 'assumed')
-            ? 'not_assessed'
-            : 'eligibility_only',
+          : all === 0 && analysis.groups.every(isOfEligibility)
+            ? 'eligibility_only'
+            : 'not_assessed',
       unknownCount,
     };
   }

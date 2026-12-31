@@ -30,8 +30,10 @@ export function sortByCode(
 ): { decided: Placement[]; open: RequirementGroup[] } {
   const canonical = termIndex(skills);
   const known = new Set(skills.map((skill) => canonical(skill.canonical)));
-  const isShown = ({ kind, term }: Requirement) =>
+  // a number of years is asked of experience, whatever the requirement is called
+  const isShown = ({ kind, term, minYears }: Requirement) =>
     SHOWN_KINDS.includes(kind) ||
+    minYears !== null ||
     CREDENTIALS.some((pattern) => pattern.test(term)) ||
     known.has(canonical(term));
   const unsorted = groups.filter(({ sorted }) => sorted === undefined);

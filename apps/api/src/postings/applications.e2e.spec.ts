@@ -915,7 +915,7 @@ describe('sorting the requirements', () => {
     return detail(id);
   }
 
-  it('sorts them after the reading, and asks only about what is on the resume', async () => {
+  it('sorts them, and asks about the resume and what else decides eligibility', async () => {
     const found = await analyzed(posting);
 
     expect(sorted(found)).toEqual({
@@ -929,7 +929,7 @@ describe('sorting the requirements', () => {
     // what code decides is not sent
     expect(sortPrompts).toHaveLength(1);
     expect(sortPrompts[0]).not.toContain('\\"Go\\"');
-    expect(asked(found)).toEqual(['Go', 'Lift 50 pounds']);
+    expect(asked(found)).toEqual(['Go', 'US work authorization', 'Lift 50 pounds']);
     expect(found.score).toMatchObject({ unknownCount: 2, eligibility: 'unconfirmed' });
     const steps = await pg.pool.query<{ name: string }>(
       `SELECT s.name FROM job_step s JOIN workflow_run r ON r.id = s.workflow_run_id
@@ -963,7 +963,7 @@ describe('sorting the requirements', () => {
     expect(sortPrompts).toHaveLength(2);
     expect(sortPrompts.join()).not.toContain('Travel up to 25%');
     expect(sorted(now)['Lift 50 pounds']).toEqual({ place: 'form', by: 'model' });
-    expect(asked(now)).toEqual(['Go']);
+    expect(asked(now)).toEqual(['Go', 'US work authorization']);
   });
 
   it('pays once for the sorting when its step is tried again', async () => {
@@ -988,11 +988,11 @@ describe('sorting the requirements', () => {
     await approved(null, claim('Go'));
     const found = await analyzed(posting);
     expect(found.history).toHaveLength(1);
-    expect(asked(found)).toEqual(['Lift 50 pounds']);
+    expect(asked(found)).toEqual(['US work authorization', 'Lift 50 pounds']);
 
     const form = await moved(found, 'Lift 50 pounds', 'form');
     expect(groupOf(form, 'Lift 50 pounds').sorted).toEqual({ place: 'form', by: 'user' });
-    expect(asked(form)).toEqual([]);
+    expect(asked(form)).toEqual(['US work authorization']);
     expect(form.history).toHaveLength(2);
     expect(form.score).toMatchObject({ fit: 100, completeness: 100, unknownCount: 0 });
 
@@ -1000,7 +1000,7 @@ describe('sorting the requirements', () => {
     expect((await moved(form, 'Lift 50 pounds', 'form')).history).toHaveLength(2);
 
     const back = await moved(form, 'Lift 50 pounds', 'resume');
-    expect(asked(back)).toEqual(['Lift 50 pounds']);
+    expect(asked(back)).toEqual(['US work authorization', 'Lift 50 pounds']);
     expect(back.score).toMatchObject({ completeness: 50, unknownCount: 1 });
     expect(back.history).toHaveLength(3);
   });
@@ -1011,9 +1011,27 @@ describe('sorting the requirements', () => {
       answer: 'not_met',
     }).expect(204);
     const form = await moved(found, 'Lift 50 pounds', 'form');
-    expect(asked(form)).toEqual(['Go']);
+    expect(asked(form)).toEqual(['Go', 'US work authorization']);
     const back = await moved(form, 'Lift 50 pounds', 'resume');
     expect(questionOn(back, 'Lift 50 pounds').answer).toEqual({ answer: 'not_met', factId: null });
+  });
+
+  it('keeps a hard requirement of the form answerable, and an answer to it in sight', async () => {
+    const found = await analyzed(posting);
+    await send(`gap-questions/${questionOn(found, 'US work authorization').id}/answer`, {
+      answer: 'not_met',
+    }).expect(204);
+    const now = await detail(found.id);
+    expect(now.score!.eligibility).toBe('ineligible');
+    expect(questionOn(now, 'US work authorization').answer).toEqual({
+      answer: 'not_met',
+      factId: null,
+    });
+
+    // what every applicant claims decides nothing, and is not asked
+    const assumed = await moved(now, 'US work authorization', 'assumed');
+    expect(assumed.score!.eligibility).toBe('eligible');
+    expect(asked(assumed)).toEqual(['Go', 'Lift 50 pounds']);
   });
 
   it('asks the question of a group that is moved back, also where the score stays the same', async () => {
@@ -1075,7 +1093,7 @@ describe('sorting the requirements', () => {
       'Lift 50 pounds': { place: 'form', by: 'user' },
       'US work authorization': { place: 'form', by: 'model' },
     });
-    expect(asked(found)).toEqual(['Go', 'Ability to learn']);
+    expect(asked(found)).toEqual(['Go', 'US work authorization', 'Ability to learn']);
   });
 
   it('keeps a move that is made while a new analysis takes up the reading', async () => {

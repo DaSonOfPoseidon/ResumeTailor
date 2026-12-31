@@ -18,6 +18,7 @@ import {
   type ApplicationSummary,
   type GapAnswerRequest,
   type Requirement,
+  type RequirementGroup,
 } from '@resumetailor/shared';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
@@ -84,6 +85,14 @@ const questionFor = ({ term, minYears }: Requirement) =>
   minYears === null
     ? `The posting asks for this: ${term}. Does it apply to you?`
     : `The posting asks for at least ${minYears} ${minYears === 1 ? 'year' : 'years'} of this: ${term}. Do you have them?`;
+
+// The requirements that the user is asked about: all on the resume, and the hard ones of the form, which
+// eligibility hangs on and which nothing else can answer yet.
+const askedAbout = (groups: readonly RequirementGroup[]) =>
+  groups.flatMap((group) => {
+    const place = placeOf(group);
+    return group.items.filter((item) => place === 'resume' || (place === 'form' && item.hard));
+  });
 
 // The preview of an outside model for the sorting. One approval covers the whole step, so it shows every
 // batch that the step could send, not only the one that was about to go.
@@ -343,11 +352,7 @@ export class ApplicationsService implements OnModuleInit {
       .limit(1);
     const latest = history.at(-1);
     const questions = await this.questions(this.db, id);
-    const onResume = new Set(
-      (row.analysis?.groups ?? [])
-        .filter((group) => placeOf(group) === 'resume')
-        .flatMap(({ items }) => items.map((item) => item.id)),
-    );
+    const askable = new Set(askedAbout(row.analysis?.groups ?? []).map((item) => item.id));
     const isOpen = (itemId: string) =>
       latest?.items.some((item) => item.itemId === itemId && item.status === 'unknown');
     return {
@@ -371,10 +376,10 @@ export class ApplicationsService implements OnModuleInit {
         source,
         createdAt: createdAt.toISOString(),
       })),
-      // a requirement that newer facts settled is no question any more, and one that no resume shows is
-      // none either, whatever was answered before it was moved
+      // a requirement that newer facts settled is no question any more, and one that is not asked about where
+      // it is now is none either, whatever was answered before it was moved
       questions: questions
-        .filter(({ itemId }) => onResume.has(itemId))
+        .filter(({ itemId }) => askable.has(itemId))
         .filter(({ answer, itemId }) => answer !== null || isOpen(itemId))
         .map((question) => ({
           id: question.id,
@@ -561,13 +566,11 @@ export class ApplicationsService implements OnModuleInit {
     const unknown = new Set(
       items.filter(({ status }) => status === 'unknown').map(({ itemId }) => itemId),
     );
-    const asked = analysis.groups
-      .filter((group) => placeOf(group) === 'resume')
-      .flatMap((group) => group.items)
+    const asked = askedAbout(analysis.groups)
       // an item without a quote may be invented, so the user is not told that the posting asks for it
       .filter(({ id, sourceQuotes }) => unknown.has(id) && sourceQuotes.length > 0)
       .map((item) => ({ applicationId, itemId: item.id, question: questionFor(item) }));
-    // before anything is compared: a group can move onto the resume and leave the score as it was
+    // before the early return: a group can move onto the resume and leave the score as it was
     if (asked.length > 0) {
       await tx.insert(gapQuestion).values(asked).onConflictDoNothing();
     }
