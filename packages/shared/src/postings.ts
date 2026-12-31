@@ -62,6 +62,10 @@ export const placeOf = ({ sorted }: Pick<RequirementGroup, 'sorted'>): Requireme
 export const GroupPlaceRequest = z.object({ place: RequirementPlace });
 export type GroupPlaceRequest = z.infer<typeof GroupPlaceRequest>;
 
+// The user's yes or no to a requirement that an application form asks, for this application
+export const FormAnswerRequest = z.object({ answer: z.boolean() });
+export type FormAnswerRequest = z.infer<typeof FormAnswerRequest>;
+
 export const PostingAnalysis = z.object({
   title: line(MAX_TITLE_CHARS).nullable(),
   company: line(MAX_TITLE_CHARS).nullable(),

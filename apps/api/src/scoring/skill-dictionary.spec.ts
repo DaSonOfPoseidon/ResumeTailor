@@ -172,6 +172,7 @@ it.each(['C++', 'Python', 'Java'])(
       [job, work],
       skills,
       new Date('2026-12-22T00:00:00Z'),
+      new Map(),
     );
     expect(settled).toMatchObject({ status: 'unknown', evidence: [] });
   },

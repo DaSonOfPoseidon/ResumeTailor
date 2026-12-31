@@ -25,7 +25,8 @@ Some of these name code that lands in later pull requests. Apply each one from t
 
 - **No unsupported claims.** Nothing reaches a finalized document unless approved, current revisions of active facts
   support it. A note or a click alone never clears a truth-check flag. Any edit to a unit wipes its validation and
-  approval.
+  approval. A form answer (`form_answer`) is no fact and supports nothing in a document, and one given for another
+  application only suggests.
 - **Append-only history.** Rows in the tables listed in `apps/api/src/db/immutability.ts` never change or disappear
   (`stored_file`: only rows a version owns). A trigger enforces it, and `rt_app` also lacks the privileges, except on
   `stored_file`, where the trigger is the only guard. A change to one of these records is a new row.

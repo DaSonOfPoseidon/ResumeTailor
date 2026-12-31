@@ -82,6 +82,7 @@ const application = (change: Partial<ApplicationResponse> = {}): ApplicationResp
   changedEvidence: [],
   score: score(),
   history: [{ number: 1, score: score(), source: 'analysis', createdAt: '2026-12-22T00:00:00Z' }],
+  formAnswers: [],
   questions: [],
   run: { id: 'run-1', status: 'succeeded' },
   ...change,

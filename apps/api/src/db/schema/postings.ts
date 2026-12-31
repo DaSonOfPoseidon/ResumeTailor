@@ -6,10 +6,12 @@ import {
   ScoringWeights,
 } from '@resumetailor/shared';
 import {
+  boolean,
   index,
   integer,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -83,6 +85,27 @@ export const strengthAssessment = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [unique('strength_assessment_number_key').on(table.applicationId, table.number)],
+);
+
+// The user's yes or no to a requirement that an application form asks, for one application. It is no fact,
+// and supports nothing in a document.
+export const formAnswer = pgTable(
+  'form_answer',
+  {
+    applicationId: uuid('application_id')
+      .notNull()
+      .references(() => application.id),
+    // a requirement of the application's analysis
+    itemId: uuid('item_id').notNull(),
+    // finds the answer again as a suggestion for another application, where it can (postings/form-key.ts)
+    key: text('key'),
+    answer: boolean('answer').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.applicationId, table.itemId] }),
+    index('form_answer_key_idx').on(table.key),
+  ],
 );
 
 // A requirement that the approved facts say nothing about

@@ -2,6 +2,7 @@ import {
   type FactKind,
   graduationOf,
   type ItemAssessment,
+  placeOf,
   type PostingAnalysis,
   type Requirement,
   startOf,
@@ -60,8 +61,9 @@ function yearsText(months: number): string {
     : `${part(years, 'year')} and ${part(rest, 'month')}`;
 }
 
-// Turns what the model said into what counts. Nothing is met without an approved fact, only the user can
-// confirm that something is not met, and years are counted and not judged.
+// Turns what the model said into what counts. Nothing is met without an approved fact or, for what an
+// application form asks, the user's own answer. Only the user can confirm that something is not met. Years
+// are counted and not judged, save where the user answered for a form.
 export function settleItems(
   analysis: PostingAnalysis,
   fromModel: readonly ItemAssessment[],
@@ -69,6 +71,8 @@ export function settleItems(
   facts: readonly ApprovedFact[],
   skills: readonly SkillEntry[],
   now: Date,
+  // the user's yes or no for the forms of this application, by the id of the requirement
+  formAnswers: ReadonlyMap<string, boolean>,
 ): ItemAssessment[] {
   const today = monthNow(now);
   const valid = facts.filter(({ payload }) => isValid(payload, today));
@@ -80,7 +84,9 @@ export function settleItems(
 
   // A degree that is not finished shows only a part of what was asked for, whatever that was called
   const capped = (settled: ItemAssessment): ItemAssessment =>
-    settled.status === 'met' && settled.evidence.every((id) => unfinished.has(id))
+    settled.status === 'met' &&
+    settled.evidence.length > 0 &&
+    settled.evidence.every((id) => unfinished.has(id))
       ? { ...settled, status: 'partial', reason: 'The degree that shows this is not finished yet.' }
       : settled;
 
@@ -115,7 +121,7 @@ export function settleItems(
   const namesTool = ({ term }: Requirement) =>
     known.has(canonical(term)) || (!comparable(term).includes(' ') && claimed.has(canonical(term)));
 
-  // Years are counted from dated work, and nobody's word replaces that
+  // Years are counted from dated work, and on the resume nobody's word replaces that
   const countYears = (
     item: Requirement,
     minYears: number,
@@ -144,7 +150,7 @@ export function settleItems(
     };
   };
 
-  const settle = (item: Requirement): ItemAssessment => {
+  const settle = (item: Requirement, onForm: boolean): ItemAssessment => {
     // its quote is not in the posting, so it may be invented: it keeps a choice open, and
     // nothing makes it met, the user's answer included
     if (item.sourceQuotes.length === 0) {
@@ -154,6 +160,17 @@ export function settleItems(
         evidence: [],
         reason: 'The posting does not say this word for word.',
         by: 'code',
+      };
+    }
+    // no fact: it says what the user will put on this form, and supports nothing in a document
+    const given = onForm ? formAnswers.get(item.id) : undefined;
+    if (given !== undefined) {
+      return {
+        itemId: item.id,
+        status: given ? 'met' : 'not_met_confirmed',
+        evidence: [],
+        reason: `You answered this for the application form: ${given ? 'yes' : 'no'}.`,
+        by: 'user',
       };
     }
     const answer = answers.find(({ itemId }) => itemId === item.id);
@@ -212,5 +229,8 @@ export function settleItems(
       by: 'model',
     };
   };
-  return analysis.groups.flatMap(({ items }) => items.map((item) => capped(settle(item))));
+  return analysis.groups.flatMap((group) => {
+    const onForm = placeOf(group) === 'form';
+    return group.items.map((item) => capped(settle(item, onForm)));
+  });
 }
