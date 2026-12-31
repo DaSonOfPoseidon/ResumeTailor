@@ -14,7 +14,7 @@ weighed the same. The goal is a look that is clean, modern and concise **without
 3. **Quiet document.** A plain printed page with almost no colour or chrome. Refused: what waits for the user would be
    hard to find.
 
-The user chose three things with it: the refined proof sheet, actions may be hidden but information may not, and dark
+The user chose three things: the refined proof sheet, actions may be hidden but information may not, and dark
 mode follows the device.
 
 ## The idea
@@ -44,7 +44,9 @@ Colour means state or action, never decoration.
 | `--problem` | `#a62639` | `#ff98a4` | wrong |
 | `--print` | `#ffffff` | `#ffffff` | the resume preview, white in both themes |
 
-Text keeps at least 4.5:1 on every background it stands on, and form borders at least 3:1, in both themes.
+In both themes text keeps at least 4.5:1 on the backgrounds it stands on (disabled controls aside), and `--field` at
+least 3:1. The text field of a resume line is the exception to the second: it reads as the row's text, with no border or
+a `--line` one until it is used.
 
 ## Type, space, shape
 
@@ -61,10 +63,11 @@ Text keeps at least 4.5:1 on every background it stands on, and form borders at 
 The lists that are read line by line and decided about (the record, the analysis and the resume editor) are rows
 (`shared/_rows.scss`): the state as a word in a 7.5rem margin, a rule beside the text, the text, and the actions at the
 right. Hairlines stand between rows, and a 1px ink line under the name of the list, which starts where the text does.
-Below 40rem the word moves above the text. The list of applications is a plain one, with each posting's state at its
-right.
+Below 40rem the word moves above the text, and the actions go below it or, in the editor, to the top right. The record's
+skills are compact while they have nothing to decide or to read: the word follows the name, and one in use has no rule.
+The list of applications is a plain one, with each posting's state at its right, or below it on a phone.
 
-**Status is never colour alone:** the word and the kind of rule stay.
+**Status is never colour alone:** the word stays, and where there is a rule, so does its kind.
 
 | Page | Solid | Dashed | Dotted | Double |
 |---|---|---|---|---|
@@ -73,7 +76,7 @@ right.
 | Resume editor | approved | needs a look | not checked yet | ready |
 
 A wider rule takes its width from the padding, so a change of state doesn't move the text. In the editor the column for
-the actions keeps its width for the same reason, and on a phone the actions stand at the top right, above the text.
+the actions keeps its width for the same reason.
 
 ## The highlighter
 
@@ -83,10 +86,10 @@ that the resume does not fit. It is never used for emphasis, headings or what is
 
 ## Buttons and menus
 
-- **A filled button** marks the next step, of the page or of a row that waits. Neutral bordered ones for the rest, text
-  alone (`.plain`) for small ones.
+- **A filled button** is a next step: of a page or a form, of a row or block that waits, or the yes to a question.
+  Neutral bordered ones for the rest, text alone (`.plain`) for small ones.
 - **Visible on the row:** the decisions that a row waits for (Approve, Reject, the Edit that must come first).
-- **In the `⋯` menu** (`app-row-menu`): what is rarely done to a settled row or to the resume as a whole (such as Edit,
+- **In the `⋯` menu** (`app-row-menu`): what is rarely done to a row, a section or the resume as a whole (such as Edit,
   History, Stop using, Move, Remove, Leave out, Tailor again). Stopping the use of a fact, removing a line and retiring a
   model ask first (`app-confirm-button`).
 - **Never in a menu or folded away:** a row's state, what is wrong with it, warnings, the note that says which model gets
@@ -98,11 +101,11 @@ that the resume does not fit. It is never used for emphasis, headings or what is
 - **Forms:** short fields that belong together stand side by side (`.fields`), long hints are quiet text below, and
   groups are a hairline with their name (`fieldset`). On a phone the fields stand in one column; only short ones, such as
   From and To or those of a result, may stay side by side.
-- **Fill the gaps:** one task at a time: where you are, the fact as it stands, the fields, one filled button.
+- **Fill the gaps:** one task at a time: where you are, the fact as it stands, the fields, and saving as the filled
+  button.
 - **Doubles:** one block for each group: what changes, what is not carried over, what happens, then Merge.
 - **When a model on the network cannot do a task and an outside one could:** the question shows all that the outside
-  model would get and names it, on the button too. Nothing of it moves into a menu. A task whose own model is an outside
-  one, as chosen under Settings, runs without a question; the model note says which outside model gets what.
+  model would get and names it, on the button too. Nothing of it moves into a menu.
 
 ## Forced colors
 
