@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { ItemAssessment, PostingAnalysis, Requirement } from '@resumetailor/shared';
+import type {
+  ItemAssessment,
+  PostingAnalysis,
+  Requirement,
+  RequirementPlace,
+} from '@resumetailor/shared';
 import type { ApprovedFact } from '../facts/facts.service.js';
 import { settleItems } from './settle.js';
 
@@ -82,6 +87,7 @@ const settle = (
     facts,
     [{ canonical: 'Go', synonyms: ['Golang'] }],
     now,
+    new Map(),
   )[0]!;
 
 describe('settleItems', () => {
@@ -132,6 +138,7 @@ describe('settleItems', () => {
           [...facts, right],
           [],
           now,
+          new Map(),
         )[0]!.status;
       expect(statusWith(right.revisionId)).toBe('met');
       expect(statusWith(job.revisionId)).toBe('unknown');
@@ -152,6 +159,7 @@ describe('settleItems', () => {
         [...facts, project],
         [],
         now,
+        new Map(),
       );
       expect(item).toMatchObject({ status: 'unknown', evidence: [] });
     },
@@ -175,6 +183,7 @@ describe('settleItems', () => {
       [...facts, project, built],
       [{ canonical: 'Go', synonyms: ['Golang'] }],
       now,
+      new Map(),
     );
     expect(item).toMatchObject({
       status: 'unknown',
@@ -214,6 +223,7 @@ describe('settleItems', () => {
           facts,
           [],
           now,
+          new Map(),
         );
         expect(item).toMatchObject({ status: 'unknown', evidence: [], by: 'code' });
       }
@@ -264,6 +274,7 @@ describe('settleItems and the dates of a fact', () => {
           [shown],
           [],
           now,
+          new Map(),
         )[0]!,
     );
 
@@ -332,6 +343,7 @@ describe('settleItems and the dates of a fact', () => {
           [shown],
           [],
           now,
+          new Map(),
         )[0]!;
       const claim = fact({ kind: 'skill_claim', skill: 'Java', detail: null });
       expect(settled(claim)).toMatchObject({
@@ -414,6 +426,7 @@ describe('settleItems and the dates of a fact', () => {
       [done, open],
       [],
       now,
+      new Map(),
     );
     expect(item!.status).toBe('met');
   });
@@ -434,6 +447,7 @@ describe('a skill that the facts name', () => {
       shown,
       [{ canonical: 'Go', synonyms: ['Golang'] }],
       now,
+      new Map(),
     )[0]!;
 
   it.each([
@@ -491,7 +505,15 @@ describe('a skill that the facts name', () => {
   it('puts the answer of the user before the name of the skill', () => {
     const named = claim('Go');
     const answer = { itemId: ITEM, answer: 'partial' as const, factId: named.factId };
-    const [item] = settleItems(posting(null, 'Go'), says('met', []), [answer], [named], [], now);
+    const [item] = settleItems(
+      posting(null, 'Go'),
+      says('met', []),
+      [answer],
+      [named],
+      [],
+      now,
+      new Map(),
+    );
     expect(item).toMatchObject({ status: 'partial', by: 'user' });
   });
 
@@ -502,7 +524,7 @@ describe('a skill that the facts name', () => {
   it('leaves what the user refused, and a word that the posting does not say', () => {
     const analysis = posting(null, 'Go');
     const settled = (answers: Parameters<typeof settleItems>[2]) =>
-      settleItems(analysis, [], answers, [claim('Go')], [], now)[0]!.status;
+      settleItems(analysis, [], answers, [claim('Go')], [], now, new Map())[0]!.status;
     expect(settled([{ itemId: ITEM, answer: 'not_met', factId: null }])).toBe('not_met_confirmed');
     analysis.groups[0]!.items[0]!.sourceQuotes = [];
     expect(settled([])).toBe('unknown');
@@ -530,6 +552,7 @@ describe('a degree with a single date', () => {
         [shown],
         [],
         now,
+        new Map(),
       );
       return item!.status;
     });
@@ -606,6 +629,7 @@ describe('years with a named tool', () => {
       shown,
       dictionary,
       now,
+      new Map(),
     )[0]!;
 
   it('counts nothing for a known tool that no fact names, whatever the model said', () => {
@@ -728,5 +752,76 @@ describe('years with a named tool', () => {
       status: 'met',
       evidence: [job.revisionId],
     });
+  });
+});
+
+describe('settleItems and the answers for application forms', () => {
+  const onForm = (
+    analysis: PostingAnalysis,
+    place: RequirementPlace = 'form',
+  ): PostingAnalysis => ({
+    ...analysis,
+    groups: analysis.groups.map((group) => ({ ...group, sorted: { place, by: 'code' as const } })),
+  });
+  const permit = posting(null, 'Valid driver’s license', 'eligibility');
+  const saved = (answer: boolean) => new Map([[ITEM, answer]]);
+  const none = new Map<string, boolean>();
+  const settled = (
+    analysis: PostingAnalysis,
+    formAnswers: ReadonlyMap<string, boolean>,
+    {
+      said = [] as ItemAssessment[],
+      answers = [] as Parameters<typeof settleItems>[2],
+      shown = facts,
+    } = {},
+  ) => settleItems(analysis, said, answers, shown, [], now, formAnswers)[0]!;
+
+  it.each([
+    [true, 'met', 'You answered this for the application form: yes.'],
+    [false, 'not_met_confirmed', 'You answered this for the application form: no.'],
+  ])('takes a form answer of %s as the user’s word, with no evidence', (answer, status, reason) => {
+    expect(settled(onForm(permit), saved(answer))).toEqual({
+      itemId: ITEM,
+      status,
+      evidence: [],
+      reason,
+      by: 'user',
+    });
+  });
+
+  it('takes the answer to one requirement for no other', () => {
+    expect(settled(onForm(permit), new Map([[randomUUID(), true]])).status).toBe('unknown');
+  });
+
+  it.each(['resume', 'assumed'] as const)('counts no form answer on the %s', (place) => {
+    expect(settled(onForm(permit, place), saved(true)).status).toBe('unknown');
+    // a group that is not sorted counts as one of the resume
+    expect(settled(permit, saved(true)).status).toBe('unknown');
+  });
+
+  it('counts an approved fact as before where nothing was answered', () => {
+    const license = fact({ kind: 'eligibility', topic: 'other', statement: 'Licensed driver' });
+    const options = { said: says('met', [license.revisionId]), shown: [...facts, license] };
+    expect(settled(onForm(permit), none, options)).toMatchObject({
+      status: 'met',
+      evidence: [license.revisionId],
+      by: 'model',
+    });
+    expect(settled(onForm(permit), saved(false), options).status).toBe('not_met_confirmed');
+  });
+
+  it('puts the form answer before an earlier gap answer, which counts without it', () => {
+    const answers = [{ itemId: ITEM, answer: 'not_met' as const, factId: null }];
+    expect(settled(onForm(permit), saved(true), { answers }).status).toBe('met');
+    expect(settled(onForm(permit), none, { answers }).status).toBe('not_met_confirmed');
+  });
+
+  it('leaves a requirement without a quote unknown', () => {
+    const [group] = onForm(permit).groups;
+    const unquoted = {
+      ...permit,
+      groups: [{ ...group!, items: [{ ...group!.items[0]!, sourceQuotes: [] }] }],
+    };
+    expect(settled(unquoted, saved(true)).status).toBe('unknown');
   });
 });

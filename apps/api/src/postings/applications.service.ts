@@ -19,16 +19,18 @@ import {
   type ApplicationResponse,
   type ApplicationStartedResponse,
   type ApplicationSummary,
+  type FormAnswerResponse,
   type GapAnswerRequest,
   type Requirement,
   type RequirementGroup,
 } from '@resumetailor/shared';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/client.js';
 import { fact, factRevision, factRevisionDecision, skill } from '../db/schema/facts.js';
 import {
   application,
+  formAnswer,
   gapQuestion,
   jobPosting,
   jobPostingRevision,
@@ -53,6 +55,7 @@ import { requirementSortingTask } from '../llm/tasks/requirement-sorting.js';
 import { assessedItems, fitInput } from '../scoring/comparison.js';
 import { compareScores, eligibilityItems, scoreApplication } from '../scoring/score.js';
 import { type Answer, canShow, settleItems } from '../scoring/settle.js';
+import { formKey } from './form-key.js';
 import { normalizePosting } from './normalize.js';
 import { readAnalysis } from './requirements.js';
 import {
@@ -99,6 +102,21 @@ const questionFor = ({ term, minYears }: Requirement) =>
 // hangs on, which nothing else can answer yet.
 const askedAbout = (groups: readonly RequirementGroup[]) =>
   groups.flatMap((group) => (placeOf(group) === 'resume' ? group.items : eligibilityItems(group)));
+
+// The requirements that application forms ask. One without a quote may be invented, so it is not among them.
+const formItems = (analysis: PostingAnalysis | null) =>
+  (analysis?.groups ?? [])
+    .filter((group) => placeOf(group) === 'form')
+    .flatMap((group) => group.items)
+    .filter(({ sourceQuotes }) => sourceQuotes.length > 0);
+
+// What the user answered for the forms of an application, by the id of the requirement
+const givenIn = (answers: readonly Pick<FormAnswerResponse, 'itemId' | 'answer'>[]) =>
+  new Map(
+    answers.flatMap(({ itemId, answer }): [string, boolean][] =>
+      answer === null ? [] : [[itemId, answer]],
+    ),
+  );
 
 // The preview of an outside model for the sorting. One approval covers the whole step, so it shows every
 // batch that the step could send, not only the one that was about to go.
@@ -240,12 +258,33 @@ export class ApplicationsService implements OnModuleInit {
         ),
       });
       // without a score yet, the run that is comparing makes the first one, with this in it
-      const [scored] = await tx
-        .select({ id: strengthAssessment.id })
-        .from(strengthAssessment)
-        .where(eq(strengthAssessment.applicationId, applicationId))
-        .limit(1);
-      if (scored && placeOf(group) !== place) {
+      if (placeOf(group) !== place && (await this.isScored(tx, applicationId))) {
+        await this.saveScore(tx, applicationId);
+      }
+    });
+  }
+
+  // The user's yes or no to what the application form asks
+  async answerForm(applicationId: string, itemId: string, answer: boolean): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const { analysis } = await this.lock(tx, applicationId);
+      if (analysis === null) {
+        throw new ConflictException('This application is not analyzed yet');
+      }
+      const asked = formItems(analysis).find(({ id }) => id === itemId);
+      if (!asked) {
+        if (analysis.groups.some(({ items }) => items.some(({ id }) => id === itemId))) {
+          throw new BadRequestException('The application form does not ask this requirement');
+        }
+        throw new NotFoundException(`No requirement ${itemId}`);
+      }
+      const given = { key: formKey(asked.term), answer, updatedAt: new Date() };
+      await tx
+        .insert(formAnswer)
+        .values({ applicationId, itemId, ...given })
+        .onConflictDoUpdate({ target: [formAnswer.applicationId, formAnswer.itemId], set: given });
+      // without a score yet, the run that is comparing makes the first one, with this in it
+      if (await this.isScored(tx, applicationId)) {
         await this.saveScore(tx, applicationId);
       }
     });
@@ -359,6 +398,9 @@ export class ApplicationsService implements OnModuleInit {
       .limit(1);
     const latest = history.at(-1);
     const questions = await this.questions(this.db, id);
+    const formAnswers = await this.formAnswersOf(id, row.analysis);
+    // the answer for the form decides, so what was answered to the gap question before counts no more
+    const given = givenIn(formAnswers);
     const askable = new Set(askedAbout(row.analysis?.groups ?? []).map((item) => item.id));
     const isOpen = (itemId: string) =>
       latest?.items.some((item) => item.itemId === itemId && item.status === 'unknown');
@@ -374,7 +416,7 @@ export class ApplicationsService implements OnModuleInit {
       items: latest?.items ?? [],
       changedEvidence:
         row.analysis && latest
-          ? await this.changedEvidence(row.analysis, latest, answersOf(questions))
+          ? await this.changedEvidence(row.analysis, latest, answersOf(questions), given)
           : [],
       score: latest?.score ?? null,
       history: history.map(({ number, score, source, createdAt }) => ({
@@ -386,7 +428,7 @@ export class ApplicationsService implements OnModuleInit {
       // a requirement that newer facts settled is no question any more, and one that is not asked about where
       // it is now is none either, whatever was answered before it was moved
       questions: questions
-        .filter(({ itemId }) => askable.has(itemId))
+        .filter(({ itemId }) => askable.has(itemId) && !given.has(itemId))
         .filter(({ answer, itemId }) => answer !== null || isOpen(itemId))
         .map((question) => ({
           id: question.id,
@@ -394,8 +436,40 @@ export class ApplicationsService implements OnModuleInit {
           question: question.question,
           answer: question.answer && { answer: question.answer, factId: question.factId },
         })),
+      formAnswers,
       run: run ?? null,
     };
+  }
+
+  // One for each requirement of the form: the answer for this application, or else, as a suggestion only, the
+  // newest one of another application under the same key
+  private async formAnswersOf(
+    applicationId: string,
+    analysis: PostingAnalysis | null,
+  ): Promise<FormAnswerResponse[]> {
+    const asked = formItems(analysis).map(({ id, term }) => ({ itemId: id, key: formKey(term) }));
+    const rows = await this.db
+      .select()
+      .from(formAnswer)
+      .where(
+        or(
+          eq(formAnswer.applicationId, applicationId),
+          inArray(
+            formAnswer.key,
+            asked.map(({ key }) => key),
+          ),
+        ),
+      )
+      .orderBy(desc(formAnswer.updatedAt));
+    return asked.map(({ itemId, key }) => {
+      const own = rows.find((row) => row.applicationId === applicationId && row.itemId === itemId);
+      const other = rows.find((row) => row.applicationId !== applicationId && row.key === key);
+      return {
+        itemId,
+        answer: own?.answer ?? null,
+        suggested: own ? null : (other?.answer ?? null),
+      };
+    });
   }
 
   // The requirements that only a new analysis can count again, because a fact that the comparison cited
@@ -404,6 +478,7 @@ export class ApplicationsService implements OnModuleInit {
     analysis: PostingAnalysis,
     { items, fromModel }: Pick<typeof strengthAssessment.$inferSelect, 'items' | 'fromModel'>,
     answers: readonly Answer[],
+    formAnswers: ReadonlyMap<string, boolean>,
   ): Promise<string[]> {
     const holds = ({ status }: ItemAssessment) => status === 'met' || status === 'partial';
     const unknown = new Set(
@@ -435,7 +510,7 @@ export class ApplicationsService implements OnModuleInit {
     const skills = await this.db.select().from(skill);
     const counted = (said: ItemAssessment[]) =>
       new Set(
-        settleItems(analysis, said, answers, approved, skills, new Date())
+        settleItems(analysis, said, answers, approved, skills, new Date(), formAnswers)
           .filter(holds)
           .map(({ itemId }) => itemId),
       );
@@ -567,6 +642,11 @@ export class ApplicationsService implements OnModuleInit {
       .orderBy(desc(scoringVersion.number))
       .limit(1);
     const answers = answersOf(await this.questions(tx, applicationId));
+    // read after the lock: an answer that was saved while this waited counts
+    const forms = await tx
+      .select()
+      .from(formAnswer)
+      .where(eq(formAnswer.applicationId, applicationId));
     const items = settleItems(
       analysis,
       said,
@@ -574,6 +654,7 @@ export class ApplicationsService implements OnModuleInit {
       await this.facts.approvedFacts(tx),
       await tx.select().from(skill),
       new Date(),
+      givenIn(forms),
     );
     const unknown = new Set(
       items.filter(({ status }) => status === 'unknown').map(({ itemId }) => itemId),
@@ -658,6 +739,15 @@ export class ApplicationsService implements OnModuleInit {
         return gone ? { ...question, answer: null, factId: null } : question;
       })
       .sort((a, b) => order.indexOf(a.itemId) - order.indexOf(b.itemId));
+  }
+
+  private async isScored(tx: Tx, applicationId: string): Promise<boolean> {
+    const [scored] = await tx
+      .select({ id: strengthAssessment.id })
+      .from(strengthAssessment)
+      .where(eq(strengthAssessment.applicationId, applicationId))
+      .limit(1);
+    return scored !== undefined;
   }
 
   private async saveAnalysis(tx: Tx, applicationId: string, analysis: PostingAnalysis) {

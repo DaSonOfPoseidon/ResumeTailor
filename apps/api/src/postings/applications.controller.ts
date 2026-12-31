@@ -1,6 +1,7 @@
-import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put } from '@nestjs/common';
 import {
   CreateApplicationRequest,
+  FormAnswerRequest,
   GapAnswerRequest,
   GroupPlaceRequest,
   type ApplicationResponse,
@@ -52,6 +53,16 @@ export class ApplicationsController {
     @Body() body: unknown,
   ): Promise<void> {
     return this.applications.place(id, groupId, parseBody(GroupPlaceRequest, body).place);
+  }
+
+  @Put('applications/:id/items/:itemId/form-answer')
+  @HttpCode(204)
+  answerForm(
+    @Param('id', ParseIdPipe) id: string,
+    @Param('itemId', ParseIdPipe) itemId: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    return this.applications.answerForm(id, itemId, parseBody(FormAnswerRequest, body).answer);
   }
 
   @Post('gap-questions/:id/answer')

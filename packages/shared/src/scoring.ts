@@ -66,6 +66,15 @@ export type GapQuestionResponse = {
   question: string;
   answer: { answer: 'met' | 'partial' | 'not_met'; factId: string | null } | null;
 };
+// A requirement of the application form, and what the user said to it
+export type FormAnswerResponse = {
+  itemId: string;
+  // for this application
+  answer: boolean | null;
+  // the newest answer of another application that seems to ask the same, while this one has none. It counts for
+  // nothing until the user gives it here.
+  suggested: boolean | null;
+};
 export type ApplicationResponse = ApplicationSummary & {
   url: string | null;
   text: string;
@@ -78,5 +87,7 @@ export type ApplicationResponse = ApplicationSummary & {
   // every calculation, the oldest first
   history: ScoreEntry[];
   questions: GapQuestionResponse[];
+  // one for each quoted requirement of the form
+  formAnswers: FormAnswerResponse[];
 };
 export type ApplicationStartedResponse = { applicationId: string; runId: string };

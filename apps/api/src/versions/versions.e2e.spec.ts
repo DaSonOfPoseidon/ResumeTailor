@@ -300,6 +300,81 @@ describe('finalizing', () => {
     await get(`/api/versions/${id}/pdf`).expect(404);
   });
 
+  it('keeps nothing of a form answer but the score and its eligibility', async () => {
+    const term = 'Valid driver’s license';
+    const itemId = randomUUID();
+    const analysis: PostingAnalysis = {
+      title: 'Driver',
+      company: 'Sample Co',
+      dropped: [],
+      groups: [
+        {
+          id: randomUUID(),
+          mode: 'all_of',
+          sorted: { place: 'form', by: 'user' },
+          items: [
+            {
+              id: itemId,
+              kind: 'eligibility',
+              term,
+              importance: 'required',
+              hard: true,
+              minYears: null,
+              sourceQuotes: [term],
+            },
+          ],
+        },
+      ],
+    };
+    const draft = await approvedDraft([LINE], analysis);
+    const [weights] = await pg.db
+      .select()
+      .from(scoringVersion)
+      .orderBy(desc(scoringVersion.number))
+      .limit(1);
+    // as the run of the analysis leaves it
+    await pg.db.insert(strengthAssessment).values({
+      applicationId: draft.applicationId,
+      number: 1,
+      source: 'analysis',
+      fromModel: [],
+      items: [],
+      score: {
+        eligibility: 'unconfirmed',
+        fit: null,
+        completeness: 0,
+        lowConfidence: true,
+        rankingScore: 0,
+        state: 'eligibility_only',
+        unknownCount: 0,
+      },
+      scoringVersionId: weights!.id,
+    });
+    await auth(
+      request(srv).put(`/api/applications/${draft.applicationId}/items/${itemId}/form-answer`),
+    )
+      .send({ answer: true })
+      .expect(204);
+
+    const one = await version((await finalized(draft)).versionId);
+    expect(one.score!.score.eligibility).toBe('eligible');
+    expect(one.analysis!.analysis).toEqual(analysis);
+    const [row] = (
+      await owner.query<Record<string, unknown>>('SELECT * FROM document_version WHERE id = $1', [
+        one.id,
+      ])
+    ).rows;
+    const kept = JSON.stringify([one, row]);
+    const [saved] = (await owner.query<{ key: string }>('SELECT key FROM form_answer')).rows;
+    expect(saved!.key).toBe('drivers_license');
+    expect(kept).not.toContain(saved!.key);
+    expect(kept).not.toContain('application form');
+    expect(one.evidence.units.flatMap(({ facts: shown }) => shown)).toEqual([
+      expect.objectContaining({ revisionId: draft.work.revisionId }),
+    ]);
+    await pg.pool.query('DELETE FROM form_answer');
+  });
+
   it('stores an approved draft as a PDF with everything that it rests on', async () => {
     const analysis: PostingAnalysis = {
       title: 'Engineer',

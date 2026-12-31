@@ -12,6 +12,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { createLocalJWKSet } from 'jose';
+import type { PoolClient } from 'pg';
 import type { PgBoss } from 'pg-boss';
 import request from 'supertest';
 import { APP_ORIGIN, createTestApp, makeKey, mintToken, testEnv } from '../../test/support/app.js';
@@ -198,6 +199,7 @@ beforeEach(async () => {
   places = {};
   whileSorting = undefined;
   await pg.pool.query('DELETE FROM ai_call_cache');
+  await pg.pool.query('DELETE FROM form_answer');
   await pg.pool.query("UPDATE fact SET status = 'retired'");
 });
 
@@ -1314,5 +1316,301 @@ describe('sorting the requirements', () => {
         .set({ modelConfigId: before!.modelConfigId, fallbackModelConfigIds: [] })
         .where(eq(taskModel.taskName, 'requirement_sorting'));
     }
+  });
+
+  describe('and the answers for application forms', () => {
+    // An analyzed application whose form asks each of these, as a hard requirement
+    async function asking(...terms: string[]): Promise<ApplicationResponse> {
+      reading = only(...terms.map((term) => item(term, term, { kind: 'eligibility', hard: true })));
+      places = Object.fromEntries(terms.map((term) => [term, 'form' as const]));
+      return analyzed(terms.join('\n'));
+    }
+    const itemOf = ({ analysis }: ApplicationResponse, term: string) =>
+      analysis!.groups.flatMap((group) => group.items).find((i) => i.term === term)!.id;
+    const formPath = (id: string, itemId: string) =>
+      `/api/applications/${id}/items/${itemId}/form-answer`;
+    const put = (path: string, body: object) =>
+      request(srv)
+        .put(path)
+        .set('cf-access-jwt-assertion', token)
+        .set('Cookie', `XSRF-TOKEN=${XSRF}`)
+        .set('X-XSRF-TOKEN', XSRF)
+        .set('Origin', APP_ORIGIN)
+        .send(body);
+    const answer = (found: ApplicationResponse, term: string, value: boolean) =>
+      put(formPath(found.id, itemOf(found, term)), { answer: value });
+    const answered = async (found: ApplicationResponse, term: string, value: boolean) => {
+      await answer(found, term, value).expect(204);
+      return detail(found.id);
+    };
+    const saved = async () =>
+      (await pg.pool.query<{ key: string; answer: boolean }>('SELECT key, answer FROM form_answer'))
+        .rows;
+    const shown = (found: ApplicationResponse, term: string) => {
+      const said = found.formAnswers.find(({ itemId }) => itemId === itemOf(found, term))!;
+      return { answer: said.answer, suggested: said.suggested };
+    };
+
+    it('saves a yes or no for this application, with a new score', async () => {
+      const found = await asking('Background check');
+      expect(asked(found)).toEqual(['Background check']);
+      expect(found.score!.eligibility).toBe('unconfirmed');
+      expect(found.formAnswers).toEqual([
+        { itemId: itemOf(found, 'Background check'), answer: null, suggested: null },
+      ]);
+
+      const yes = await answered(found, 'Background check', true);
+      expect(yes.items).toEqual([
+        {
+          itemId: itemOf(found, 'Background check'),
+          status: 'met',
+          evidence: [],
+          reason: 'You answered this for the application form: yes.',
+          by: 'user',
+        },
+      ]);
+      expect(yes.score!.eligibility).toBe('eligible');
+      expect(yes.history.map(({ source }) => source)).toEqual(['analysis', 'answer']);
+      expect(asked(yes)).toEqual([]);
+      expect(shown(yes, 'Background check')).toEqual({ answer: true, suggested: null });
+      // the same answer again adds no score
+      expect((await answered(yes, 'Background check', true)).history).toEqual(yes.history);
+
+      const no = await answered(yes, 'Background check', false);
+      expect(no.items[0]!.status).toBe('not_met_confirmed');
+      expect(no.score!.eligibility).toBe('ineligible');
+      expect(no.history).toHaveLength(3);
+      expect(await saved()).toEqual([{ key: 'background_check', answer: false }]);
+    });
+
+    it('suggests an earlier answer, which counts only once it is given here too', async () => {
+      const first = await answered(await asking('Background check'), 'Background check', true);
+
+      const second = await asking('Pass a background check', 'Pass a drug screen');
+      const untouched = async (found: ApplicationResponse) => {
+        expect(statuses(found)).toEqual({
+          'Pass a background check': 'unknown',
+          'Pass a drug screen': 'unknown',
+        });
+        expect(found.score!.eligibility).toBe('unconfirmed');
+        expect(asked(found)).toEqual(['Pass a background check', 'Pass a drug screen']);
+        expect(found.history).toHaveLength(1);
+        expect(shown(found, 'Pass a background check')).toEqual({ answer: null, suggested: true });
+        // it asks something else
+        expect(shown(found, 'Pass a drug screen')).toEqual({ answer: null, suggested: null });
+      };
+      await untouched(second);
+      await send(`applications/${second.id}/score`).expect(204);
+      await untouched(await detail(second.id));
+
+      const confirmed = await answered(second, 'Pass a background check', true);
+      expect(statuses(confirmed)['Pass a background check']).toBe('met');
+      expect(shown(confirmed, 'Pass a background check')).toEqual({
+        answer: true,
+        suggested: null,
+      });
+
+      const changed = await answered(confirmed, 'Pass a background check', false);
+      expect(statuses(changed)['Pass a background check']).toBe('not_met_confirmed');
+      const before = await detail(first.id);
+      expect(before.history).toEqual(first.history);
+      expect(before.score!.eligibility).toBe('eligible');
+      expect(shown(before, 'Background check')).toEqual({ answer: true, suggested: null });
+    });
+
+    it('suggests the newest of the answers of other applications, also to hostile words', async () => {
+      const term = "Robert'); DROP TABLE form_answer; --";
+      const older = await asking(term);
+      const newer = await asking(term);
+      const third = await asking(term);
+      const suggested = async () => shown(await detail(third.id), term).suggested;
+      await answered(older, term, true);
+      await answered(newer, term, false);
+      expect(await suggested()).toBe(false);
+      // by when an answer was last given, not by when it was first saved
+      await answered(older, term, true);
+      expect(await suggested()).toBe(true);
+    });
+
+    it('gives each requirement of one application its own answer', async () => {
+      const found = await asking('Drug test', 'Pass a drug screen');
+      const now = await answered(found, 'Drug test', true);
+
+      expect(statuses(now)).toEqual({ 'Drug test': 'met', 'Pass a drug screen': 'unknown' });
+      expect(shown(now, 'Drug test')).toEqual({ answer: true, suggested: null });
+      expect(shown(now, 'Pass a drug screen')).toEqual({ answer: null, suggested: null });
+    });
+
+    it('counts no form answer for a group on the resume, and again after a move back', async () => {
+      const term = 'Valid driver’s license';
+      const yes = await answered(await asking(term), term, true);
+      const resume = await moved(yes, term, 'resume');
+      expect(statuses(resume)).toEqual({ [term]: 'unknown' });
+      expect(resume.formAnswers).toEqual([]);
+      expect(asked(resume)).toEqual([term]);
+
+      const back = await moved(resume, term, 'form');
+      expect(statuses(back)).toEqual({ [term]: 'met' });
+      expect(shown(back, term)).toEqual({ answer: true, suggested: null });
+      expect(asked(back)).toEqual([]);
+    });
+
+    it('puts a form answer before an earlier answer to the gap question, and hides that', async () => {
+      const term = 'At least 18 years of age';
+      const found = await asking(term);
+      await send(`gap-questions/${questionOn(found, term).id}/answer`, {
+        answer: 'not_met',
+      }).expect(204);
+      const earlier = await detail(found.id);
+      expect(statuses(earlier)).toEqual({ [term]: 'not_met_confirmed' });
+      expect(asked(earlier)).toEqual([term]);
+
+      const now = await answered(found, term, true);
+      expect(statuses(now)).toEqual({ [term]: 'met' });
+      expect(now.questions).toEqual([]);
+    });
+
+    it('takes the ids of an answer for the form in capitals too', async () => {
+      const found = await asking('Own a torch');
+      const upper = found.id.toUpperCase();
+      const itemId = itemOf(found, 'Own a torch').toUpperCase();
+      await put(formPath(upper, itemId), { answer: true }).expect(204);
+
+      expect(shown(await detail(upper), 'Own a torch')).toEqual({ answer: true, suggested: null });
+    });
+
+    it('takes an answer only for a quoted requirement of the form, and saves no other', async () => {
+      const found = await asking('Weekend shifts', 'Night shifts');
+      const other = await asking('Own a tent');
+      const weekend = itemOf(found, 'Weekend shifts');
+      const onResume = await moved(found, 'Night shifts', 'resume');
+
+      await answer(onResume, 'Night shifts', true).expect(400);
+      for (const body of [{}, { answer: 'yes' }, { answer: 1 }, { answer: null }]) {
+        await put(formPath(found.id, weekend), body).expect(400);
+      }
+      await put(formPath(found.id, 'x'), { answer: true }).expect(400);
+      await put(formPath(found.id, randomUUID()), { answer: true }).expect(404);
+      await put(formPath(found.id, itemOf(other, 'Own a tent')), { answer: true }).expect(404);
+      await put(formPath(randomUUID(), weekend), { answer: true }).expect(404);
+      await request(srv).put(formPath(found.id, weekend)).send({ answer: true }).expect(403);
+
+      // as an analysis of an earlier reading may hold a side of a choice
+      const [row] = await pg.db.select().from(application).where(eq(application.id, found.id));
+      const groups = row!.analysis!.groups.map((group) => ({
+        ...group,
+        items: group.items.map((i) => (i.id === weekend ? { ...i, sourceQuotes: [] } : i)),
+      }));
+      await pg.db
+        .update(application)
+        .set({ analysis: { ...row!.analysis!, groups } })
+        .where(eq(application.id, found.id));
+      await put(formPath(found.id, weekend), { answer: true }).expect(400);
+      expect((await detail(found.id)).formAnswers).toEqual([]);
+
+      await pg.db.update(application).set({ analysis: null }).where(eq(application.id, found.id));
+      await put(formPath(found.id, weekend), { answer: true }).expect(409);
+      expect(await saved()).toEqual([]);
+    });
+
+    it('saves no answer when its score can’t be saved', async () => {
+      const found = await asking('Own steel boots');
+      const applications = app.get(ApplicationsService) as unknown as {
+        saveScore: (...args: unknown[]) => Promise<void>;
+      };
+      const spy = vi
+        .spyOn(applications, 'saveScore')
+        .mockRejectedValueOnce(new Error('the disk is full'));
+      await answer(found, 'Own steel boots', true).expect(500);
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      spy.mockRestore();
+      expect(await saved()).toEqual([]);
+    });
+
+    it('leaves the first score to the run, which takes the answer', async () => {
+      const found = await asking('Own a ladder');
+      const [row] = await pg.db.select().from(application).where(eq(application.id, found.id));
+      // analyzed, and not scored yet
+      const [unscored] = await pg.db
+        .insert(application)
+        .values({ jobPostingRevisionId: row!.jobPostingRevisionId, analysis: row!.analysis })
+        .returning();
+      const made = await detail(unscored!.id);
+
+      expect((await answered(made, 'Own a ladder', false)).history).toEqual([]);
+      const { runId } = (await send(`applications/${made.id}/analyze`).expect(201)).body as {
+        runId: string;
+      };
+      await finished(runId);
+      const scored = await detail(made.id);
+      expect(scored.history).toHaveLength(1);
+      expect(statuses(scored)).toEqual({ 'Own a ladder': 'not_met_confirmed' });
+    });
+
+    // Holds the row of an application, as a run that is saving does, until the request waits behind it
+    async function whileLocked(
+      id: string,
+      sent: request.Test,
+      change: (holder: PoolClient) => Promise<unknown>,
+    ) {
+      const holder = await pg.pool.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query('SELECT 1 FROM application WHERE id = $1 FOR UPDATE', [id]);
+        // a request is sent when it is first waited for
+        const reply = sent.then((done) => done);
+        await vi.waitFor(
+          async () => {
+            const { rows } = await pg.pool.query<{ waiting: number }>(
+              `SELECT count(*)::int AS waiting FROM pg_stat_activity
+               WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+            );
+            expect(rows[0]!.waiting).toBe(1);
+          },
+          { timeout: 10_000, interval: 50 },
+        );
+        await change(holder);
+        await holder.query('COMMIT');
+        return await reply;
+      } finally {
+        await holder.query('ROLLBACK');
+        holder.release();
+      }
+    }
+
+    it('reads the answers for a score after it has the application to itself', async () => {
+      const found = await asking('Own a tool belt');
+      await whileLocked(found.id, send(`applications/${found.id}/score`), (holder) =>
+        holder.query(
+          `INSERT INTO form_answer (application_id, item_id, key, answer)
+           VALUES ($1, $2, 'text:own a tool belt', true)`,
+          [found.id, itemOf(found, 'Own a tool belt')],
+        ),
+      );
+
+      expect(statuses(await detail(found.id))).toEqual({ 'Own a tool belt': 'met' });
+    });
+
+    it('looks at where a requirement is after it has the application to itself', async () => {
+      const found = await asking('Own safety glasses');
+      const [row] = await pg.db.select().from(application).where(eq(application.id, found.id));
+      const groups = row!.analysis!.groups.map((group) => ({
+        ...group,
+        sorted: { place: 'resume', by: 'user' },
+      }));
+      const reply = await whileLocked(
+        found.id,
+        answer(found, 'Own safety glasses', true),
+        (holder) =>
+          holder.query('UPDATE application SET analysis = $1 WHERE id = $2', [
+            { ...row!.analysis, groups },
+            found.id,
+          ]),
+      );
+
+      expect(reply.status).toBe(400);
+      expect(await saved()).toEqual([]);
+    });
   });
 });

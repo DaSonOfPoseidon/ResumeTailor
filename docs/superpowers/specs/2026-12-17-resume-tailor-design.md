@@ -406,6 +406,20 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     on, which nothing else can answer yet: the hard ones, and every side of a choice with a hard one. Only
     groups of the resume go to the model that writes the resume, and only their skills are listed first. Every
     requirement is still compared with the facts, so a move needs no new analysis.
+- **Answers for application forms** (`PUT /api/applications/:id/items/:itemId/form-answer`): the user says yes or
+  no to a quoted requirement of the form, for that application.
+  - A form answer is no fact. It settles the requirement in the score, whatever its kind or years, and supports
+    nothing in a document.
+  - It comes first: yes is `met`, no is `not_met_confirmed`, both without evidence, and an earlier gap answer
+    counts no more. Without one, the requirement is settled as any other.
+  - It counts only while the group is on the form. On the resume it counts no more, and again after a move back.
+  - **An answer never carries over by itself.** For a requirement that the user has not answered here,
+    `GET /api/applications/:id` gives the newest answer of another application that seems to ask the same, as a
+    suggestion. It changes no score, and counts once the user gives it here. Code can't reliably tell when a posting
+    adds a condition on another line, so the user confirms it beside the posting's own words.
+  - "Seems to ask the same" is a key made from the term alone (`postings/form-key.ts`): US work authorization, a
+    background check, a drug test, a driver's license and being 18 are topics with listed wordings, and any other
+    term is the same only as itself.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
   - A `skill` item that an approved skill claim, or the skill list of an approved accomplishment, names is `met`
@@ -420,8 +434,8 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   - Code checks the dates of the evidence. A fact that has not started yet (a certification not issued, a period
     that begins later; the single date of an education is its graduation, not its start) is no evidence, nor is a certification that may have expired (a year alone counts as its
     January). What only a degree still being earned shows is `partial` at most.
-  - `not_met_confirmed` is set **only** by the user's gap answer or a contradiction code can see (for
-    example, the recorded degree level is lower). The AI can never label something a confirmed deficiency.
+  - `not_met_confirmed` is set **only** by the user's gap answer, their form answer or a contradiction code can
+    see (for example, the recorded degree level is lower). The AI can never label something a confirmed deficiency.
 - **Skill-specific experience:** the date ranges of employment and projects whose revisions back the skill
   are merged, so overlapping or concurrent periods count once. Professional and total experience are
   reported separately.
@@ -675,8 +689,8 @@ Variants that are `needs_review` or rejected are left out of automatic reuse and
 - **Budgets and suggestions:** `model_budget` (spent and reserved), `draft_suggestion` (stale AI results).
 - **Wording:** `bullet_variant`, `bullet_variant_support`.
 - **Postings:** `job_posting`, `job_posting_revision`.
-- **Applications and documents:** `application`, `strength_assessment`, `gap_question`, `document_draft`,
-  `document_version`, `application_submission`, `unit_validation`, `stored_file`.
+- **Applications and documents:** `application`, `strength_assessment`, `gap_question`, `form_answer`,
+  `document_draft`, `document_version`, `application_submission`, `unit_validation`, `stored_file`.
 - **Models:** `model_provider`, `model_config`, `model_config_revision`, `task_model`, `ai_call`,
   `ai_call_cache`, `model_eval_run`.
 - **Versions of prompts, templates and scoring:** `prompt_version`, `template_version`, `scoring_version`.
