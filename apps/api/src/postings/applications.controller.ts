@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@ne
 import {
   CreateApplicationRequest,
   GapAnswerRequest,
+  GroupPlaceRequest,
   type ApplicationResponse,
   type ApplicationStartedResponse,
   type ApplicationSummary,
@@ -40,6 +41,16 @@ export class ApplicationsController {
   @HttpCode(204)
   score(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     return this.applications.score(id);
+  }
+
+  @Post('applications/:id/groups/:groupId/place')
+  @HttpCode(204)
+  place(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    return this.applications.place(id, groupId, parseBody(GroupPlaceRequest, body).place);
   }
 
   @Post('gap-questions/:id/answer')

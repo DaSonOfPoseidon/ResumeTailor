@@ -11,6 +11,7 @@ import { findDoublesTask } from './tasks/find-doubles.js';
 import { fitAssessmentTask } from './tasks/fit-assessment.js';
 import { importResumeTask } from './tasks/import-resume.js';
 import { postingAnalysisTask } from './tasks/posting-analysis.js';
+import { requirementSortingTask } from './tasks/requirement-sorting.js';
 import { truthCheckTask } from './tasks/truth-check.js';
 import { tailorEntryTask } from './tasks/tailor-entry.js';
 
@@ -19,6 +20,7 @@ export const TASKS: readonly TaskDef<never>[] = [
   connectionTestTask,
   importResumeTask,
   postingAnalysisTask,
+  requirementSortingTask,
   fitAssessmentTask,
   truthCheckTask,
   tailorEntryTask,

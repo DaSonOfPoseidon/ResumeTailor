@@ -23,7 +23,8 @@ export const ScoringWeights = z.object({
   partial: z.number().min(0).max(1),
   // percent of completeness under which a fit has low confidence
   threshold: z.number().min(0).max(100),
-  formula: z.literal('fit*completeness'),
+  // "resume_fit": the fit counts only the requirements that are sorted to the resume
+  formula: z.enum(['fit*completeness', 'resume_fit*completeness']),
 });
 export type ScoringWeights = z.infer<typeof ScoringWeights>;
 

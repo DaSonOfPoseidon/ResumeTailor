@@ -113,6 +113,13 @@
       "when": 1798396558853,
       "tag": "0015_wild_hellfire_club",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798728562794,
+      "tag": "0016_sort_requirements",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { ItemStatus, Requirement, RequirementGroup, Score } from '@resumetailor/shared';
+import type {
+  ItemStatus,
+  Requirement,
+  RequirementGroup,
+  RequirementPlace,
+  Score,
+} from '@resumetailor/shared';
 import { compareScores, groupStatus, scoreApplication } from './score.js';
 
 const WEIGHTS = {
@@ -185,6 +191,126 @@ describe('scoreApplication', () => {
       });
     },
   );
+
+  // one group per entry, as `score`, each with the place that it was sorted to
+  function placed(...entries: [RequirementPlace, ItemStatus, Partial<Requirement>?][]): Score {
+    const assessment: { itemId: string; status: ItemStatus }[] = [];
+    const groups = entries.map(([place, status, part = {}]): RequirementGroup => {
+      const id = randomUUID();
+      assessment.push({ itemId: id, status });
+      return {
+        id: randomUUID(),
+        mode: 'all_of',
+        sorted: { place, by: 'model' },
+        items: [
+          {
+            id,
+            kind: 'skill',
+            term: 'x',
+            importance: 'required',
+            hard: false,
+            minYears: null,
+            sourceQuotes: ['x'],
+            ...part,
+          },
+        ],
+      };
+    });
+    return scoreApplication({ groups }, assessment, WEIGHTS);
+  }
+
+  it('counts only what is on the resume toward fit, completeness and unknowns', () => {
+    const alone = placed(['resume', M], ['resume', U]);
+    expect(alone).toMatchObject({ fit: 100, completeness: 50, unknownCount: 1 });
+    expect(
+      placed(
+        ['resume', M],
+        ['resume', U],
+        ['form', U],
+        ['form', N],
+        ['assumed', U],
+        ['assumed', M],
+      ),
+    ).toEqual({ ...alone, eligibility: 'eligible' });
+  });
+
+  it('takes eligibility from every hard requirement of the form, and none that is assumed', () => {
+    const hard = { kind: 'other', hard: true } as const;
+    expect(placed(['resume', M], ['form', N, hard]).eligibility).toBe('ineligible');
+    expect(placed(['resume', M], ['form', U, hard]).eligibility).toBe('unconfirmed');
+    expect(placed(['resume', M], ['form', M, hard]).eligibility).toBe('eligible');
+    // a soft one decides nothing, nor does one without a quote
+    expect(placed(['form', N, { kind: 'eligibility' }]).eligibility).toBe('eligible');
+    expect(placed(['form', N, { ...hard, sourceQuotes: [] }]).eligibility).toBe('eligible');
+    // on the resume it is as before: a hard permit, degree or certificate only
+    expect(placed(['resume', N, hard]).eligibility).toBe('eligible');
+    expect(placed(['assumed', N, permit]).eligibility).toBe('eligible');
+    expect(placed(['assumed', N, hard]).eligibility).toBe('eligible');
+  });
+
+  it('takes only the hard sides of a form group where all are asked for', () => {
+    const [a, b] = [randomUUID(), randomUUID()];
+    const base = {
+      term: 'x',
+      kind: 'other',
+      importance: 'required',
+      minYears: null,
+      sourceQuotes: ['x'],
+    } as const;
+    const eligibility = (mode: RequirementGroup['mode']) =>
+      scoreApplication(
+        {
+          groups: [
+            {
+              id: randomUUID(),
+              mode,
+              sorted: { place: 'form', by: 'user' },
+              items: [
+                { ...base, id: a, hard: true, sourceQuotes: ['x'] },
+                { ...base, id: b, hard: false, sourceQuotes: ['x'] },
+              ],
+            },
+          ],
+        },
+        [
+          { itemId: a, status: M },
+          { itemId: b, status: N },
+        ],
+        WEIGHTS,
+      ).eligibility;
+    expect(eligibility('all_of')).toBe('eligible');
+    expect(eligibility('any_of')).toBe('eligible');
+  });
+
+  it('says what is true where nothing is on the resume', () => {
+    expect(placed(['form', U])).toMatchObject({
+      fit: null,
+      completeness: 0,
+      state: 'eligibility_only',
+      unknownCount: 0,
+    });
+    expect(placed(['form', U], ['assumed', U]).state).toBe('eligibility_only');
+    // requirements were found, and none of them is a question of eligibility
+    expect(placed(['assumed', U])).toMatchObject({ fit: null, state: 'not_assessed' });
+  });
+
+  it('scores groups that are not sorted as groups of the resume', () => {
+    const entries: [ItemStatus, Partial<Requirement>?][] = [
+      [M],
+      [P],
+      [N, preferred],
+      [U],
+      [N, permit],
+    ];
+    const sorted = entries.map(
+      ([status, part]): [RequirementPlace, ItemStatus, Partial<Requirement>?] => [
+        'resume',
+        status,
+        part,
+      ],
+    );
+    expect(score(...entries)).toEqual(placed(...sorted));
+  });
 
   it('ranks a well-known fit over a perfect one that is mostly unknown', () => {
     const perfect = score([M, preferred], [U], [U, preferred]);

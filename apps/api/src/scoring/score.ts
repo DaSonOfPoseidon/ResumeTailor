@@ -1,12 +1,13 @@
-import type {
-  Eligibility,
-  GroupMode,
-  ItemStatus,
-  PostingAnalysis,
-  Requirement,
-  RequirementGroup,
-  Score,
-  ScoringWeights,
+import {
+  type Eligibility,
+  type GroupMode,
+  type ItemStatus,
+  placeOf,
+  type PostingAnalysis,
+  type Requirement,
+  type RequirementGroup,
+  type Score,
+  type ScoringWeights,
 } from '@resumetailor/shared';
 
 export function groupStatus(mode: GroupMode, statuses: readonly ItemStatus[]): ItemStatus {
@@ -25,22 +26,29 @@ export function groupStatus(mode: GroupMode, statuses: readonly ItemStatus[]): I
 // A side of a choice without a quote may be invented, so what it says about itself makes nothing stricter
 const isQuoted = ({ sourceQuotes }: Requirement) => sourceQuotes.length > 0;
 
-const decidesEligibility = (item: Requirement) =>
-  isQuoted(item) && item.hard && ['eligibility', 'certification', 'degree'].includes(item.kind);
+const isHard = (item: Requirement) => isQuoted(item) && item.hard;
+
+// On the resume, a hard permit, degree or certificate decides eligibility. What an application form asks
+// decides it whatever its kind is, and what every applicant claims never does.
+const DECIDES = {
+  resume: (item: Requirement) =>
+    isHard(item) && ['eligibility', 'certification', 'degree'].includes(item.kind),
+  form: isHard,
+  assumed: () => false,
+};
 
 function eligibilityOf(
   groups: readonly RequirementGroup[],
   statusOf: (item: Requirement) => ItemStatus,
 ): Eligibility {
-  const statuses = groups
-    .filter(({ items }) => items.some(decidesEligibility))
-    .map(({ mode, items }) =>
-      groupStatus(
-        mode,
-        // where everything is asked for, the softer items don't decide this
-        (mode === 'all_of' ? items.filter(decidesEligibility) : items).map(statusOf),
-      ),
-    );
+  const statuses = groups.flatMap((group) => {
+    const { mode, items } = group;
+    const decides = DECIDES[placeOf(group)];
+    // where everything is asked for, the softer items don't decide this
+    return items.some(decides)
+      ? [groupStatus(mode, (mode === 'all_of' ? items.filter(decides) : items).map(statusOf))]
+      : [];
+  });
   if (statuses.includes('not_met_confirmed')) {
     return 'ineligible';
   }
@@ -60,10 +68,12 @@ export function scoreApplication(
   const eligibility = eligibilityOf(analysis.groups, statusOf);
   const statusOfGroup = ({ mode, items }: RequirementGroup) =>
     groupStatus(mode, items.map(statusOf));
-  const unknownCount = analysis.groups.filter((group) => statusOfGroup(group) === 'unknown').length;
+  // only what a resume can show counts toward the fit
+  const onResume = analysis.groups.filter((group) => placeOf(group) === 'resume');
+  const unknownCount = onResume.filter((group) => statusOfGroup(group) === 'unknown').length;
 
   // Work authorization and the like is no qualification. In a choice it stays, as another way to meet it.
-  const qualifying = analysis.groups.flatMap((group) => {
+  const qualifying = onResume.flatMap((group) => {
     const items = group.items.filter((item) => item.kind !== 'eligibility' && isQuoted(item));
     return items.length === 0 ? [] : [group.mode === 'any_of' ? group : { ...group, items }];
   });
@@ -89,12 +99,13 @@ export function scoreApplication(
       completeness: 0,
       lowConfidence: true,
       rankingScore: 0,
+      // "eligibility_only" would be wrong where all that was found is assumed
       state:
-        all > 0
-          ? 'not_assessed'
-          : analysis.groups.length > 0
-            ? 'eligibility_only'
-            : 'no_requirements',
+        analysis.groups.length === 0
+          ? 'no_requirements'
+          : all > 0 || analysis.groups.every((group) => placeOf(group) === 'assumed')
+            ? 'not_assessed'
+            : 'eligibility_only',
       unknownCount,
     };
   }

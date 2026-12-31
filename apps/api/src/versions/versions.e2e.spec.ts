@@ -469,6 +469,7 @@ describe('finalizing', () => {
       modelConfigRevisionId: string,
       step: 'done' | 'failed' = 'done',
       name = kind === 'analyze' ? 'posting_analysis' : 'entry:x',
+      task = tasks[kind]!,
     ) => {
       const [run] = await pg.db.insert(workflowRun).values({ kind, subjectId, status }).returning();
       const [made] = await pg.db
@@ -477,7 +478,7 @@ describe('finalizing', () => {
         .returning();
       await pg.db.insert(aiCall).values({
         jobStepId: made!.id,
-        taskName: tasks[kind]!,
+        taskName: task,
         modelConfigRevisionId,
         attempt: 1,
         outcome,
@@ -487,6 +488,17 @@ describe('finalizing', () => {
     // the step that read the posting saved the analysis, though the run failed after it
     await call('analyze', draft.applicationId, 'failed', 'succeeded', reader);
     await call('analyze', draft.applicationId, 'failed', 'succeeded', other, 'failed');
+    // as is where the requirements belong, which is saved as soon as they are sorted
+    await call(
+      'analyze',
+      draft.applicationId,
+      'failed',
+      'succeeded',
+      reader,
+      'done',
+      'requirement_sorting',
+      'requirement_sorting',
+    );
     // what was compared is saved by the last step only
     await call(
       'analyze',
@@ -510,6 +522,7 @@ describe('finalizing', () => {
       schemaVersion: 1,
       calls: [
         { taskName: 'posting_analysis', modelConfigRevisionId: reader },
+        { taskName: 'requirement_sorting', modelConfigRevisionId: reader },
         { taskName: 'tailor_entry', modelConfigRevisionId: writer },
         { taskName: 'truth_check', modelConfigRevisionId: checkerRevision },
       ],

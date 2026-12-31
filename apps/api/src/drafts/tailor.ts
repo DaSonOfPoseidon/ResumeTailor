@@ -5,6 +5,7 @@
 // models produce, exactly; anything subtler is left to the user, who sees and approves each line, on purpose.
 import {
   type Metric,
+  placeOf,
   type PostingAnalysis,
   type ResumeDocument,
   type ResumeEntry,
@@ -139,7 +140,9 @@ export function tailorInput(
       results: ways.length > 0 ? ways : undefined,
     };
   });
+  // what a form asks or everyone claims is nothing to write a line about
   const requirements = analysis.groups
+    .filter((group) => placeOf(group) === 'resume')
     .flatMap((group) => group.items)
     .map(({ kind, term, hard }, i) => ({ ref: `R${i + 1}`, kind, term, hard }));
   return {
