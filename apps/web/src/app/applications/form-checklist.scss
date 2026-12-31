@@ -1,0 +1,48 @@
+@use 'requirement-rows';
+
+:host {
+  display: block;
+}
+
+// what is answered or settled asks for nothing
+.settled .term {
+  font-weight: 500;
+}
+
+.suggested {
+  font-weight: 500;
+}
+
+.needed {
+  color: var(--problem);
+  font-weight: 600;
+}
+
+.actions {
+  margin-top: var(--space-2);
+
+  button {
+    min-width: 4rem;
+    border: 2px solid var(--line);
+  }
+
+  // the answer of this application, which the word in the margin says too
+  button[aria-pressed='true'] {
+    border-color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 12%, var(--paper));
+  }
+
+  button[aria-disabled='true'] {
+    cursor: progress;
+    opacity: 0.6;
+  }
+}
+
+@media (forced-colors: active) {
+  .actions button[aria-pressed='true'] {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

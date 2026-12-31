@@ -192,8 +192,10 @@ export class GapQuestion {
   readonly fact = input<AnsweringFact>(null);
   // loads the application again; the buttons wait for it
   readonly reload = input.required<() => Promise<unknown>>();
-  // told whether a form is open, which keeps the question on the page while it is
-  readonly keep = input.required<(question: GapQuestionResponse, open: boolean) => void>();
+  // told whether a form is open, which keeps the question on the page while it is, and whether a fact was
+  // saved as it closed
+  readonly keep =
+    input.required<(question: GapQuestionResponse, open: boolean, saved?: boolean) => void>();
 
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
 
@@ -296,7 +298,7 @@ export class GapQuestion {
       await this.api.answer(this.question().id, request);
       this.draft.set(null);
       await this.reload()();
-      this.keep()(this.question(), false);
+      this.keep()(this.question(), false, request.answer !== 'not_met');
       this.heading().nativeElement.focus();
     } catch (error) {
       // the form stays open with what was typed, beside what the server has now

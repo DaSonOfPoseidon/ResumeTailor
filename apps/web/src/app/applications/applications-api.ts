@@ -6,6 +6,7 @@ import type {
   ApplicationSummary,
   CreateApplicationRequest,
   GapAnswerRequest,
+  RequirementPlace,
   RunStartedResponse,
 } from '@resumetailor/shared';
 import { firstValueFrom } from 'rxjs';
@@ -24,6 +25,10 @@ export class ApplicationsApi {
   analyze = (id: string) =>
     firstValueFrom(this.http.post<RunStartedResponse>(`${this.url(id)}/analyze`, {}));
   rescore = (id: string) => firstValueFrom(this.http.post<void>(`${this.url(id)}/score`, {}));
+  place = (id: string, groupId: string, place: RequirementPlace) =>
+    firstValueFrom(this.http.post<void>(`${this.url(id)}/groups/${groupId}/place`, { place }));
+  formAnswer = (id: string, itemId: string, answer: boolean) =>
+    firstValueFrom(this.http.put<void>(`${this.url(id)}/items/${itemId}/form-answer`, { answer }));
   answer = (questionId: string, body: GapAnswerRequest) =>
     firstValueFrom(this.http.post<void>(`/api/gap-questions/${questionId}/answer`, body));
 }

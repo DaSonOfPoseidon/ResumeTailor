@@ -53,7 +53,7 @@ import { type AssessedFit, fitAssessmentTask } from '../llm/tasks/fit-assessment
 import { postingAnalysisTask } from '../llm/tasks/posting-analysis.js';
 import { requirementSortingTask } from '../llm/tasks/requirement-sorting.js';
 import { assessedItems, fitInput } from '../scoring/comparison.js';
-import { compareScores, eligibilityItems, scoreApplication } from '../scoring/score.js';
+import { compareScores, scoreApplication } from '../scoring/score.js';
 import { type Answer, canShow, settleItems } from '../scoring/settle.js';
 import { formKey } from './form-key.js';
 import { normalizePosting } from './normalize.js';
@@ -98,10 +98,10 @@ const questionFor = ({ term, minYears }: Requirement) =>
     ? `The posting asks for this: ${term}. Does it apply to you?`
     : `The posting asks for at least ${minYears} ${minYears === 1 ? 'year' : 'years'} of this: ${term}. Do you have them?`;
 
-// The requirements that get a gap question: all on the resume, and of the others those that eligibility hangs
-// on. Where the form asks one of these, the answer for the form counts before the question's.
+// The requirements that get a gap question: those on the resume. What an application form asks is answered
+// for the form, and what every applicant claims is not asked.
 const askedAbout = (groups: readonly RequirementGroup[]) =>
-  groups.flatMap((group) => (placeOf(group) === 'resume' ? group.items : eligibilityItems(group)));
+  groups.filter((group) => placeOf(group) === 'resume').flatMap((group) => group.items);
 
 // The requirements that application forms ask. One without a quote may be invented, so it is not among them.
 const formItems = (analysis: PostingAnalysis | null) =>
@@ -445,7 +445,7 @@ export class ApplicationsService implements OnModuleInit {
       // a requirement that newer facts settled is no question any more, and one that is not asked about where
       // it is now is none either, whatever was answered before it was moved
       questions: questions
-        .filter(({ itemId }) => askable.has(itemId) && !given.has(itemId))
+        .filter(({ itemId }) => askable.has(itemId))
         .filter(({ answer, itemId }) => answer !== null || isOpen(itemId))
         .map((question) => ({
           id: question.id,

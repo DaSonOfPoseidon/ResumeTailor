@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
   Component,
@@ -18,6 +19,7 @@ import type {
   FactsResponse,
   GapQuestionResponse,
   RequirementKind,
+  RequirementPlace,
   RunResponse,
 } from '@resumetailor/shared';
 import { map } from 'rxjs';
@@ -28,8 +30,12 @@ import { errorText } from '../shared/error-text';
 import { RunStatus } from '../shared/run-status';
 import { VersionsList } from '../versions/versions-list';
 import { ApplicationsApi } from './applications-api';
+import { FormChecklist } from './form-checklist';
 import { type AnsweringFact, GapQuestion } from './gap-question';
 import { ModelNote, type ModelTask } from './model-note';
+import { MoveMenu } from './move-menu';
+import { RecordEvidence } from './record-evidence';
+import { type Evidence, type GroupView, groupViews, PLACE_WORDS } from './requirement-view';
 import { ScoreLine } from './score-line';
 import { scoreLine, STATUS_WORDS } from './score-text';
 
@@ -38,7 +44,19 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
 // One application: how the applicant fits it, and why
 @Component({
   selector: 'app-analysis-view',
-  imports: [RouterLink, RunStatus, ScoreLine, ModelNote, GapQuestion, ResumeLink, VersionsList],
+  imports: [
+    NgTemplateOutlet,
+    RouterLink,
+    RunStatus,
+    ScoreLine,
+    ModelNote,
+    GapQuestion,
+    FormChecklist,
+    MoveMenu,
+    RecordEvidence,
+    ResumeLink,
+    VersionsList,
+  ],
   template: `
     @if (loadError()) {
       <p role="alert" class="error">{{ loadError() }}</p>
@@ -119,29 +137,52 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
             </section>
           }
 
-          @if (groups().length > 0) {
+          <!-- the button stands in the first of the three sections that there is -->
+          <ng-template #changed>
+            @if (d.changedEvidence.length > 0) {
+              <div class="changed under" data-test="changed">
+                <app-model-note #changedModels [tasks]="tasks()" />
+                <div class="actions">
+                  <button
+                    type="button"
+                    data-test="analyze-changed"
+                    [disabled]="busy() || running() || !changedModels.ready()"
+                    (click)="analyze()"
+                  >
+                    Analyze again
+                  </button>
+                </div>
+              </div>
+            }
+          </ng-template>
+
+          @if (resumeGroups().length > 0) {
             <section data-test="requirements" aria-labelledby="requirements">
               <h2 id="requirements">Requirements</h2>
-              @if (d.changedEvidence.length > 0) {
-                <div class="changed under" data-test="changed">
-                  <app-model-note #changedModels [tasks]="tasks()" />
-                  <div class="actions">
-                    <button
-                      type="button"
-                      data-test="analyze-changed"
-                      [disabled]="busy() || running() || !changedModels.ready()"
-                      (click)="analyze()"
-                    >
-                      Analyze again
-                    </button>
-                  </div>
-                </div>
+              @if (unsorted()) {
+                <p class="unsorted under" data-test="unsorted">
+                  Analyze again to sort out what the application form asks.
+                </p>
               }
-              @for (group of groups(); track group.id) {
-                <div class="group" [class.choice]="group.choice">
+              <ng-container [ngTemplateOutlet]="changed" />
+              @for (group of resumeGroups(); track group.id) {
+                <div
+                  class="group"
+                  [class.choice]="group.choice"
+                  [attr.data-group]="group.id"
+                  role="group"
+                  [attr.aria-label]="group.name"
+                  tabindex="-1"
+                >
                   @if (group.choice) {
                     <h3 class="under">One of these</h3>
                   }
+                  <app-move-menu
+                    [name]="group.name"
+                    [place]="group.place"
+                    [disabled]="busy()"
+                    (moved)="move(group, $event)"
+                  />
                   <ul>
                     @for (item of group.items; track item.id) {
                       <li class="item" [class]="item.status ?? 'none'" data-test="item">
@@ -167,22 +208,68 @@ const OPEN: readonly RunResponse['status'][] = ['queued', 'running', 'awaiting_u
                               <blockquote>{{ quote }}</blockquote>
                             </div>
                           }
-                          @for (evidence of item.evidence; track evidence.id) {
-                            <div class="evidence">
-                              @if (evidence.text; as text) {
-                                <p>From your record: {{ text.main }}</p>
-                                @for (detail of text.details; track $index) {
-                                  <p>{{ detail }}</p>
-                                }
-                                @if (evidence.retired) {
-                                  <p>You have stopped using this fact.</p>
-                                }
-                              } @else {
-                                <p>This fact has changed since the score was calculated.</p>
-                              }
-                            </div>
-                          }
+                          <app-record-evidence [evidence]="item.evidence" />
                         </div>
+                      </li>
+                    }
+                  </ul>
+                </div>
+              }
+            </section>
+          }
+
+          @if (formGroups().length > 0) {
+            <section data-test="form" aria-labelledby="application-form">
+              <h2 id="application-form">Have these ready for the application form</h2>
+              @if (resumeGroups().length === 0) {
+                <ng-container [ngTemplateOutlet]="changed" />
+              }
+              <app-form-checklist
+                [groups]="formGroups()"
+                [busy]="busy()"
+                (answered)="answerForm($event.itemId, $event.answer)"
+                (moved)="move($event.group, $event.place)"
+              />
+            </section>
+          }
+
+          @if (assumedGroups().length > 0) {
+            <section data-test="assumed" aria-labelledby="taken-as-given">
+              <h2 id="taken-as-given">Taken as given</h2>
+              @if (resumeGroups().length === 0 && formGroups().length === 0) {
+                <ng-container [ngTemplateOutlet]="changed" />
+              }
+              <p class="taken under note">
+                Most applicants claim these, so they don't count toward the score.
+              </p>
+              @for (group of assumedGroups(); track group.id) {
+                <div
+                  class="group"
+                  [class.choice]="group.choice"
+                  [attr.data-group]="group.id"
+                  role="group"
+                  [attr.aria-label]="group.name"
+                  tabindex="-1"
+                >
+                  @if (group.choice) {
+                    <h3 class="under">One of these</h3>
+                  }
+                  <app-move-menu
+                    [name]="group.name"
+                    [place]="group.place"
+                    [disabled]="busy()"
+                    (moved)="move(group, $event)"
+                  />
+                  <ul>
+                    @for (item of group.items; track item.id) {
+                      <li class="given" data-test="assumed-item">
+                        <span class="term">{{ item.term }}</span>&ngsp;
+                        @for (quote of item.quotes; track $index) {
+                          <blockquote>{{ quote }}</blockquote>
+                          &ngsp;
+                        } @empty {
+                          <span class="note">{{ item.asked }}</span>
+                        }
                       </li>
                     }
                   </ul>
@@ -269,6 +356,7 @@ export class AnalysisView implements OnInit {
   private readonly api = inject(ApplicationsApi);
   private readonly factsApi = inject(FactsApi);
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly applicationId = input.required<string>();
 
@@ -326,36 +414,23 @@ export class AnalysisView implements OnInit {
         }
       : null;
   });
-  protected readonly groups = computed(() => {
+  private readonly groups = computed(() =>
+    groupViews(this.data(), (revisionId) => this.evidence(revisionId)),
+  );
+  private readonly groupsAt = (place: RequirementPlace) =>
+    computed(() => this.groups().filter((group) => group.place === place));
+  protected readonly resumeGroups = this.groupsAt('resume');
+  protected readonly formGroups = this.groupsAt('form');
+  protected readonly assumedGroups = this.groupsAt('assumed');
+  // a first analysis that is not done yet sorts what it reads
+  protected readonly unsorted = computed(() => {
     const data = this.data();
-    const assessed = new Map(data?.items.map((item) => [item.itemId, item]));
-    return (data?.analysis?.groups ?? []).map(({ id, mode, items }) => ({
-      id,
-      choice: mode === 'any_of' && items.length > 1,
-      items: items.map((requirement) => {
-        const assessment = assessed.get(requirement.id);
-        return {
-          id: requirement.id,
-          term: requirement.term,
-          // a side of a choice without a quote is not said to be asked for
-          asked:
-            requirement.sourceQuotes.length === 0
-              ? 'Not found in the posting'
-              : requirement.importance === 'required'
-                ? 'Required'
-                : 'Preferred',
-          quotes: requirement.sourceQuotes,
-          status: assessment?.status ?? null,
-          reason: assessment?.reason ?? '',
-          changed: data?.changedEvidence.includes(requirement.id) ?? false,
-          evidence: (assessment?.evidence ?? []).map((revisionId) => this.evidence(revisionId)),
-        };
-      }),
-    }));
+    const groups = data?.analysis?.groups ?? [];
+    return !this.running() && !!data?.score && groups.some(({ sorted }) => !sorted);
   });
 
   // Evidence names the version of a fact that was approved when the score was calculated
-  private evidence(id: string) {
+  private evidence(id: string): Evidence {
     const fact = this.facts()?.facts.find(({ current }) => current?.id === id);
     return {
       id,
@@ -371,13 +446,18 @@ export class AnalysisView implements OnInit {
     const settled = this.openForms().filter(({ id }) => !asked.some((q) => q.id === id));
     return [...asked, ...settled];
   });
-  protected readonly keep = (question: GapQuestionResponse, open: boolean) => {
+  protected readonly keep = (question: GapQuestionResponse, open: boolean, saved = false) => {
     this.openForms.update((forms) => [
       ...forms.filter(({ id }) => id !== question.id),
       ...(open ? [question] : []),
     ]);
     // a settled question goes with its form, and with the focus if that was in it
     if (!open && !this.data()?.questions.some(({ id }) => id === question.id)) {
+      // With the question goes what it said of the fact that was just saved. And what the page said of the
+      // open form, after a move, no longer holds.
+      this.notice.set(
+        saved ? 'Your answer is saved. Its fact waits for your approval in your record.' : '',
+      );
       afterNextRender(() => this.done()?.nativeElement.focus(), { injector: this.injector });
     }
   };
@@ -471,6 +551,38 @@ export class AnalysisView implements OnInit {
             : 'The score was calculated again.',
         );
       }
+    });
+  }
+
+  protected answerForm(itemId: string, answer: boolean): Promise<void> {
+    return this.act(async () => {
+      await this.api.formAnswer(this.applicationId(), itemId, answer);
+      await this.load();
+    });
+  }
+
+  protected move(group: GroupView, place: RequirementPlace): Promise<void> {
+    return this.act(async () => {
+      await this.api.place(this.applicationId(), group.id, place);
+      if (!(await this.load())) {
+        return;
+      }
+      // a question that is gone from the resume stays while its form is open
+      const writing =
+        place !== 'resume' &&
+        this.openForms().some(({ itemId }) => group.items.some(({ id }) => id === itemId));
+      this.notice.set(
+        `Moved ${group.name} to ${PLACE_WORDS[place]}.` +
+          (writing
+            ? ' The answer you are writing stays under Questions for you until you save or discard it.'
+            : ''),
+      );
+      // the group is drawn anew in its other section, and took the focus with it
+      afterNextRender(
+        () =>
+          this.host.nativeElement.querySelector<HTMLElement>(`[data-group="${group.id}"]`)?.focus(),
+        { injector: this.injector },
+      );
     });
   }
 

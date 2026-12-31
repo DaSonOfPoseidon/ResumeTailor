@@ -917,7 +917,7 @@ describe('sorting the requirements', () => {
     return detail(id);
   }
 
-  it('sorts them, and asks about the resume and what else decides eligibility', async () => {
+  it('sorts them, and asks only about the resume', async () => {
     const found = await analyzed(posting);
 
     expect(sorted(found)).toEqual({
@@ -931,7 +931,7 @@ describe('sorting the requirements', () => {
     // what code decides is not sent
     expect(sortPrompts).toHaveLength(1);
     expect(sortPrompts[0]).not.toContain('\\"Go\\"');
-    expect(asked(found)).toEqual(['Go', 'US work authorization', 'Lift 50 pounds']);
+    expect(asked(found)).toEqual(['Go', 'Lift 50 pounds']);
     expect(found.score).toMatchObject({ unknownCount: 2, eligibility: 'unconfirmed' });
     const steps = await pg.pool.query<{ name: string }>(
       `SELECT s.name FROM job_step s JOIN workflow_run r ON r.id = s.workflow_run_id
@@ -965,7 +965,7 @@ describe('sorting the requirements', () => {
     expect(sortPrompts).toHaveLength(2);
     expect(sortPrompts.join()).not.toContain('Travel up to 25%');
     expect(sorted(now)['Lift 50 pounds']).toEqual({ place: 'form', by: 'model' });
-    expect(asked(now)).toEqual(['Go', 'US work authorization']);
+    expect(asked(now)).toEqual(['Go']);
   });
 
   it('pays once for the sorting when its step is tried again', async () => {
@@ -990,11 +990,11 @@ describe('sorting the requirements', () => {
     await approved(null, claim('Go'));
     const found = await analyzed(posting);
     expect(found.history).toHaveLength(1);
-    expect(asked(found)).toEqual(['US work authorization', 'Lift 50 pounds']);
+    expect(asked(found)).toEqual(['Lift 50 pounds']);
 
     const form = await moved(found, 'Lift 50 pounds', 'form');
     expect(groupOf(form, 'Lift 50 pounds').sorted).toEqual({ place: 'form', by: 'user' });
-    expect(asked(form)).toEqual(['US work authorization']);
+    expect(asked(form)).toEqual([]);
     expect(form.history).toHaveLength(2);
     expect(form.score).toMatchObject({ fit: 100, completeness: 100, unknownCount: 0 });
 
@@ -1002,9 +1002,27 @@ describe('sorting the requirements', () => {
     expect((await moved(form, 'Lift 50 pounds', 'form')).history).toHaveLength(2);
 
     const back = await moved(form, 'Lift 50 pounds', 'resume');
-    expect(asked(back)).toEqual(['US work authorization', 'Lift 50 pounds']);
+    expect(asked(back)).toEqual(['Lift 50 pounds']);
     expect(back.score).toMatchObject({ completeness: 50, unknownCount: 1 });
     expect(back.history).toHaveLength(3);
+  });
+
+  it('asks no question of a firm requirement of the form, and asks it once it is on the resume', async () => {
+    const found = await analyzed(posting);
+    expect(groupOf(found, 'US work authorization').sorted!.place).toBe('form');
+    expect(asked(found)).not.toContain('US work authorization');
+    const rows = async () =>
+      (
+        await pg.pool.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM gap_question WHERE application_id = $1',
+          [found.id],
+        )
+      ).rows[0]!.n;
+    // none is made either: it would turn a yes to a drug test into a fact of the record
+    expect(await rows()).toBe(asked(found).length);
+
+    const resume = await moved(found, 'US work authorization', 'resume');
+    expect(asked(resume)).toContain('US work authorization');
   });
 
   it('brings an earlier answer back with a move back to the resume', async () => {
@@ -1013,25 +1031,24 @@ describe('sorting the requirements', () => {
       answer: 'not_met',
     }).expect(204);
     const form = await moved(found, 'Lift 50 pounds', 'form');
-    expect(asked(form)).toEqual(['Go', 'US work authorization']);
+    expect(asked(form)).toEqual(['Go']);
     const back = await moved(form, 'Lift 50 pounds', 'resume');
     expect(questionOn(back, 'Lift 50 pounds').answer).toEqual({ answer: 'not_met', factId: null });
   });
 
-  it('keeps a hard requirement of the form answerable, and an answer to it in sight', async () => {
+  it('counts an earlier answer to the gap question of what the form asks now, and lists it no more', async () => {
     const found = await analyzed(posting);
-    await send(`gap-questions/${questionOn(found, 'US work authorization').id}/answer`, {
+    const resume = await moved(found, 'US work authorization', 'resume');
+    await send(`gap-questions/${questionOn(resume, 'US work authorization').id}/answer`, {
       answer: 'not_met',
     }).expect(204);
-    const now = await detail(found.id);
-    expect(now.score!.eligibility).toBe('ineligible');
-    expect(questionOn(now, 'US work authorization').answer).toEqual({
-      answer: 'not_met',
-      factId: null,
-    });
 
-    // what every applicant claims decides nothing, and is not asked
-    const assumed = await moved(now, 'US work authorization', 'assumed');
+    const form = await moved(await detail(found.id), 'US work authorization', 'form');
+    expect(form.score!.eligibility).toBe('ineligible');
+    expect(asked(form)).toEqual(['Go', 'Lift 50 pounds']);
+
+    // what every applicant claims decides nothing
+    const assumed = await moved(form, 'US work authorization', 'assumed');
     expect(assumed.score!.eligibility).toBe('eligible');
     expect(asked(assumed)).toEqual(['Go', 'Lift 50 pounds']);
   });
@@ -1040,11 +1057,11 @@ describe('sorting the requirements', () => {
     const found = await analyzed(posting);
     const upper = found.id.toUpperCase();
     expect((await detail(upper)).id).toBe(found.id);
-    const group = groupOf(found, 'Lift 50 pounds').id.toUpperCase();
-    await send(`applications/${upper}/groups/${group}/place`, { place: 'form' }).expect(204);
+    const group = groupOf(found, 'US work authorization').id.toUpperCase();
+    await send(`applications/${upper}/groups/${group}/place`, { place: 'resume' }).expect(204);
 
     // by which a question is found, to refuse a new answer to one that a fact answered
-    const { id } = questionOn(found, 'US work authorization');
+    const { id } = questionOn(await detail(found.id), 'US work authorization');
     const met = {
       answer: 'met',
       containerId: null,
@@ -1062,15 +1079,18 @@ describe('sorting the requirements', () => {
     );
   const bothOnTheForm = { 'A forklift permit': 'form', 'A drone permit': 'form' } as const;
 
-  it('asks every side of a choice of the form that is hard, and takes either as enough', async () => {
+  it('takes either side of a hard choice of the form as enough', async () => {
     reading = choiceOf(true);
     places = bothOnTheForm;
     const found = await analyzed(`${EITHER} is needed.`);
     expect(found.analysis!.groups.map(({ mode }) => mode)).toEqual(['any_of']);
-    expect(asked(found)).toEqual(['A forklift permit', 'A drone permit']);
+    expect(asked(found)).toEqual([]);
+    expect(found.formAnswers).toHaveLength(2);
     expect(found.score!.eligibility).toBe('unconfirmed');
 
-    await send(`gap-questions/${questionOn(found, 'A drone permit').id}/answer`, {
+    const resume = await moved(found, 'A drone permit', 'resume');
+    expect(asked(resume)).toEqual(['A forklift permit', 'A drone permit']);
+    await send(`gap-questions/${questionOn(resume, 'A drone permit').id}/answer`, {
       answer: 'met',
       containerId: null,
       payload: claim('A drone permit'),
@@ -1078,9 +1098,9 @@ describe('sorting the requirements', () => {
     const { factId } = questionOn(await detail(found.id), 'A drone permit').answer!;
     const [pending] = await facts.history(factId!);
     await facts.decide(pending!.id, 'approved');
-    await send(`applications/${found.id}/score`).expect(204);
 
-    expect((await detail(found.id)).score!.eligibility).toBe('eligible');
+    const form = await moved(await detail(found.id), 'A drone permit', 'form');
+    expect(form.score!.eligibility).toBe('eligible');
   });
 
   it('asks nothing of a choice of the form without a hard side', async () => {
@@ -1186,7 +1206,7 @@ describe('sorting the requirements', () => {
       'Lift 50 pounds': { place: 'form', by: 'user' },
       'US work authorization': { place: 'form', by: 'model' },
     });
-    expect(asked(found)).toEqual(['Go', 'US work authorization', 'Ability to learn']);
+    expect(asked(found)).toEqual(['Go', 'Ability to learn']);
   });
 
   it('keeps a move that is made while a new analysis takes up the reading', async () => {
@@ -1353,7 +1373,7 @@ describe('sorting the requirements', () => {
 
     it('saves a yes or no for this application, with a new score', async () => {
       const found = await asking('Background check');
-      expect(asked(found)).toEqual(['Background check']);
+      expect(asked(found)).toEqual([]);
       expect(found.score!.eligibility).toBe('unconfirmed');
       expect(found.formAnswers).toEqual([
         { itemId: itemOf(found, 'Background check'), answer: null, suggested: null },
@@ -1393,7 +1413,7 @@ describe('sorting the requirements', () => {
           'Pass a drug screen': 'unknown',
         });
         expect(found.score!.eligibility).toBe('unconfirmed');
-        expect(asked(found)).toEqual(['Pass a background check', 'Pass a drug screen']);
+        expect(asked(found)).toEqual([]);
         expect(found.history).toHaveLength(1);
         expect(shown(found, 'Pass a background check')).toEqual({ answer: null, suggested: true });
         // it asks something else
@@ -1444,10 +1464,16 @@ describe('sorting the requirements', () => {
       });
     });
 
+    // a question is kept from when its requirement stood on the resume
+    async function askedBefore(term: string) {
+      const found = await moved(await asking(term), term, 'resume');
+      const { id } = questionOn(found, term);
+      return { id, found: await moved(found, term, 'form') };
+    }
+
     it('takes no answer to a gap question once the form has one', async () => {
       const term = 'Own a helmet';
-      const found = await asking(term);
-      const { id } = questionOn(found, term);
+      const { id, found } = await askedBefore(term);
       await answered(found, term, false);
       const count = async () =>
         (await pg.pool.query<{ facts: number }>('SELECT count(*)::int AS facts FROM fact')).rows[0]!
@@ -1490,17 +1516,14 @@ describe('sorting the requirements', () => {
 
     it('puts a form answer before an earlier answer to the gap question, and hides that', async () => {
       const term = 'At least 18 years of age';
-      const found = await asking(term);
-      await send(`gap-questions/${questionOn(found, term).id}/answer`, {
-        answer: 'not_met',
-      }).expect(204);
+      const { id, found } = await askedBefore(term);
+      await send(`gap-questions/${id}/answer`, { answer: 'not_met' }).expect(204);
       const earlier = await detail(found.id);
       expect(statuses(earlier)).toEqual({ [term]: 'not_met_confirmed' });
-      expect(asked(earlier)).toEqual([term]);
+      expect(asked(earlier)).toEqual([]);
 
       const now = await answered(found, term, true);
       expect(statuses(now)).toEqual({ [term]: 'met' });
-      expect(now.questions).toEqual([]);
     });
 
     it('takes the ids of an answer for the form in capitals too', async () => {

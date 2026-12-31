@@ -38,8 +38,8 @@ const DECIDES = {
 };
 
 // The items of a group that its eligibility hangs on: none where the group decides nothing, those that decide
-// where all are asked for, and every side of a choice, since any of them can meet it. The score and the
-// questions both go by this.
+// where all are asked for, and every side of a choice, since any of them can meet it. The checklist of the
+// application page words the same rule, so change both.
 export function eligibilityItems(group: RequirementGroup): Requirement[] {
   const { mode, items } = group;
   const decides = DECIDES[placeOf(group)];

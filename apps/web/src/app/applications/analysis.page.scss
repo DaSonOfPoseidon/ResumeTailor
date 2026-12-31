@@ -1,4 +1,5 @@
 @use '../shared/rows';
+@use 'requirement-rows';
 
 // the posting, its link and what a model says of it may hold words longer than the screen
 :host {
@@ -59,11 +60,6 @@ h2 {
   @include rows.head;
 }
 
-// what is not a row starts where the text of the rows does
-.under {
-  padding-left: rows.$text-column;
-}
-
 // what an action did is said above the questions, where the focus goes when a settled one leaves
 [role='status'] {
   margin: 0;
@@ -75,30 +71,6 @@ h2 {
 
 .failure {
   margin: 1.5rem 0 0;
-}
-
-ul {
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-li {
-  max-width: none;
-}
-
-blockquote {
-  margin: 0;
-  white-space: pre-line;
-  quotes: '“' '”';
-
-  &::before {
-    content: open-quote;
-  }
-
-  &::after {
-    content: close-quote;
-  }
 }
 
 // more specific than the line under every section's name, which would win
@@ -120,79 +92,43 @@ blockquote {
   }
 }
 
-// the note brings its own space above
-.changed {
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--line);
-}
-
-h3 {
-  padding-top: var(--space-3);
+// what every applicant claims: one quiet line each
+.taken {
+  max-width: none;
+  padding-top: var(--space-2);
   padding-bottom: var(--space-2);
   margin: 0;
   border-bottom: 1px solid var(--line);
 }
 
-// what follows a choice is no side of it
-.choice {
-  margin-bottom: var(--space-3);
-}
-
-// The margin of the proof sheet, as on the record: solid for met, dashed for partly met and for an open
-// question, dotted for the rest
-.item,
-.ask {
-  --mark: var(--quiet);
-  --rule: var(--quiet);
+.given {
+  padding: 0.45rem 0 0.45rem rows.$text-column;
   border-bottom: 1px solid var(--line);
-  @include rows.row;
-
-  > div {
-    border-left-style: dotted;
-  }
-}
-
-.mark {
-  @include rows.mark;
-}
-
-.met {
-  --mark: var(--in-use);
-  --rule: var(--in-use);
-
-  > div {
-    border-left-style: solid;
-  }
-}
-
-.partial,
-.open {
-  --mark: var(--waiting);
-  --rule: var(--waiting);
-
-  > div {
-    border-left-style: dashed;
-  }
-}
-
-.not_met_confirmed {
-  --mark: var(--problem);
-  --rule: var(--problem);
-}
-
-.term {
-  font-weight: 650;
-}
-
-.source,
-.evidence {
-  margin-top: var(--space-1);
   color: var(--quiet);
-  font-size: var(--step--1);
+
+  .term {
+    font-weight: 500;
+  }
 
   blockquote {
     display: inline;
+    font-size: var(--step--1);
   }
+}
+
+// only the highlighter stands for what needs the user, and this needs a look at most
+.unsorted {
+  max-width: none;
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+// the note brings its own space above
+.changed {
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
 }
 
 // The posting stays in view beside the rows, never taller than the window, and scrolls on its own
@@ -254,17 +190,7 @@ h3 {
   .main section > h2,
   .flags li,
   .dropped li,
-  .under {
+  .given {
     padding-left: 0;
-  }
-
-  // the state stands above the text
-  .item,
-  .ask {
-    @include rows.narrow-row;
-  }
-
-  .mark {
-    @include rows.narrow-mark;
   }
 }
