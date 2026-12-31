@@ -389,3 +389,7 @@ new class.
   and the page, which shows the row before the last as "Before", showed that one instead of the user's. Before
   something new appends to a history, read how each reader picks its rows. Found by the gate on sorting
   requirements (`apps/api/src/postings/applications.service.ts`).
+- **Calls in a loop under one job's deadline.** The sorting made one call for every 20 requirements in one step,
+  and each call may take as long as the whole deadline was sized for. Where a step calls a model more than once,
+  give each call a step of its own, or start none that could outlive the job. Found by the gate and Codex on PR
+  #149 (`apps/api/src/postings/applications.service.ts`).

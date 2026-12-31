@@ -10,6 +10,9 @@ import {
 } from '@nestjs/common';
 import {
   ItemAssessment,
+  MAX_FALLBACK_MODELS,
+  MAX_MALFORMED_RETRIES,
+  MAX_MODEL_TIMEOUT_MS,
   placeOf,
   PostingAnalysis,
   RequirementPlace,
@@ -35,6 +38,7 @@ import {
 import { workflowRun } from '../db/schema/workflow.js';
 import { storableText } from '../db/storable.js';
 import { FactService } from '../facts/facts.service.js';
+import { QUEUE_OPTIONS } from '../jobs/boss.js';
 import { DB } from '../jobs/jobs.module.js';
 import { type StepContext, WorkflowRegistry } from '../jobs/step-registry.js';
 import { WorkflowService } from '../jobs/workflow.service.js';
@@ -65,6 +69,11 @@ const WORKFLOW = 'analyze';
 const OPEN = ['queued', 'running', 'awaiting_user'] as const;
 // about 12,000 tokens; the longest postings have a third of it
 const MAX_TEXT_CHARS = 50_000;
+// The sorting makes one call after another in one job. A further batch starts only while its slowest chain of
+// calls that Settings allows, with half as much again, still ends before the job expires.
+const LAST_BATCH_START_MS =
+  QUEUE_OPTIONS.expireInSeconds * 1000 -
+  1.5 * (1 + MAX_FALLBACK_MODELS) * (1 + MAX_MALFORMED_RETRIES) * MAX_MODEL_TIMEOUT_MS;
 const Items = z.array(ItemAssessment);
 const Placements = z.array(
   z.object({
@@ -481,7 +490,12 @@ export class ApplicationsService implements OnModuleInit {
     // hold a reply that left a requirement out, and that requirement would never be sorted.
     const bypassCache = !(await hasAnswer(this.db, ctx.stepId));
     const answers = new Map<string, RequirementPlace>();
+    const startedAt = performance.now();
     for (const [at, batch] of batches.entries()) {
+      // what is left stays unsorted, so on the resume, and the next analysis sorts it
+      if (performance.now() - startedAt > LAST_BATCH_START_MS) {
+        break;
+      }
       try {
         const { output } = await this.llm.run(requirementSortingTask, sortingInput(batch), {
           ...options,

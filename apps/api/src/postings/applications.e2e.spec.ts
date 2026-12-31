@@ -1226,6 +1226,29 @@ describe('sorting the requirements', () => {
     expect(Object.values(sorted(found))).toHaveLength(1);
   });
 
+  // a job that expires is run again, and its calls are paid for again
+  it('starts no further batch once its slowest chain of calls could outlive the job', async () => {
+    const terms = Array.from({ length: 41 }, (_, at) => `Matter number ${at}`);
+    reading = only(...terms.map((term) => item(term, term)));
+    places = Object.fromEntries(terms.map((term) => [term, 'form']));
+    const now = performance.now.bind(performance);
+    let passed = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + passed);
+    // the first call took seven of the job's hours
+    whileSorting = () => Promise.resolve((passed = 7 * 3_600_000));
+    try {
+      const found = await analyzed(terms.join('\n'));
+
+      expect(sortPrompts).toHaveLength(1);
+      // what was not sorted counts as on the resume, and the next analysis sorts it
+      const sortedOnes = found.analysis!.groups.filter(({ sorted }) => sorted !== undefined);
+      expect(sortedOnes).toHaveLength(20);
+      expect(asked(found)).toHaveLength(21);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('shows everything that the step would send before an outside model sorts it', async () => {
     const terms = Array.from({ length: 41 }, (_, at) => `Trait number ${at}`);
     reading = only(...terms.map((term) => item(term, term)));
