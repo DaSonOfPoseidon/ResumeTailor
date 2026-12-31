@@ -1,0 +1,137 @@
+@use '../shared/rows';
+
+// The rows of requirements and of gap questions, for the page and the checklist of the application form
+
+ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+li {
+  max-width: none;
+}
+
+blockquote {
+  margin: 0;
+  white-space: pre-line;
+  quotes: '“' '”';
+
+  &::before {
+    content: open-quote;
+  }
+
+  &::after {
+    content: close-quote;
+  }
+}
+
+// what is not a row starts where the text of the rows does
+.under {
+  padding-left: rows.$text-column;
+}
+
+h3 {
+  padding-top: var(--space-3);
+  padding-bottom: var(--space-2);
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+// what follows a choice is no side of it
+.choice {
+  margin-bottom: var(--space-3);
+}
+
+// The menu of a group stands at the top right of it, and the text of its first line leaves room for it
+.group {
+  position: relative;
+
+  > app-move-menu {
+    position: absolute;
+    top: 0.3rem;
+    right: 0;
+  }
+
+  > h3 {
+    padding-right: 3rem;
+  }
+}
+
+.group:not(.choice) > ul > li:first-child {
+  padding-right: 3rem;
+}
+
+// The margin of the proof sheet, as on the record: solid for met, dashed for partly met and for an open
+// question, dotted for the rest
+.item,
+.ask,
+.check {
+  --mark: var(--quiet);
+  --rule: var(--quiet);
+  border-bottom: 1px solid var(--line);
+  @include rows.row;
+
+  > div {
+    border-left-style: dotted;
+  }
+}
+
+.mark {
+  @include rows.mark;
+}
+
+.met {
+  --mark: var(--in-use);
+  --rule: var(--in-use);
+
+  > div {
+    border-left-style: solid;
+  }
+}
+
+.partial,
+.open {
+  --mark: var(--waiting);
+  --rule: var(--waiting);
+
+  > div {
+    border-left-style: dashed;
+  }
+}
+
+.not_met_confirmed {
+  --mark: var(--problem);
+  --rule: var(--problem);
+}
+
+.term {
+  font-weight: 650;
+}
+
+.source {
+  margin-top: var(--space-1);
+  color: var(--quiet);
+  font-size: var(--step--1);
+
+  blockquote {
+    display: inline;
+  }
+}
+
+@media (max-width: 40rem) {
+  .under {
+    padding-left: 0;
+  }
+
+  // the state stands above the text
+  .item,
+  .ask,
+  .check {
+    @include rows.narrow-row;
+  }
+
+  .mark {
+    @include rows.narrow-mark;
+  }
+}
