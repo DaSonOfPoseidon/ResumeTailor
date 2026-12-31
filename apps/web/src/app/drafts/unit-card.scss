@@ -102,6 +102,14 @@ textarea {
   }
 }
 
+// Where its border shows at rest, or nothing stands at its right, the field ends with the row. At the left it
+// reaches out as before, so the text stays in line with what stands below it.
+@media (hover: none), (max-width: 40rem) {
+  textarea {
+    margin-right: 0;
+  }
+}
+
 .name {
   font-weight: 600;
 }

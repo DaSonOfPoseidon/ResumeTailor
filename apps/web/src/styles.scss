@@ -300,6 +300,11 @@ thead th {
   border-bottom-color: var(--ink);
 }
 
+// the words of a row and of its buttons stand on one line
+.scroll td {
+  vertical-align: baseline;
+}
+
 // buttons that follow each other outside `.actions` would touch
 :is(td, li) > button + :is(button, app-confirm-button) {
   margin-left: var(--space-1);

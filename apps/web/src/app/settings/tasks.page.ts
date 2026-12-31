@@ -62,7 +62,7 @@ type Draft = { primary: string; fallbacks: string[] };
               </button>
             </li>
           } @empty {
-            <li>None</li>
+            <li class="none">None</li>
           }
         </ol>
         <label>
@@ -100,6 +100,11 @@ type Draft = { primary: string; fallbacks: string[] };
     ol {
       padding-left: var(--space-3);
       margin: 0 0 var(--space-3);
+    }
+    // a list with nothing in it has nothing to number
+    .none {
+      list-style: none;
+      margin-left: calc(-1 * var(--space-3));
     }
   `,
 })
