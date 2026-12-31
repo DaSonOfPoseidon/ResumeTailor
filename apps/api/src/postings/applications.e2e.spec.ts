@@ -1034,6 +1034,24 @@ describe('sorting the requirements', () => {
     expect(asked(assumed)).toEqual(['Go', 'Lift 50 pounds']);
   });
 
+  it('takes the ids of a request in capitals too', async () => {
+    const found = await analyzed(posting);
+    const upper = found.id.toUpperCase();
+    expect((await detail(upper)).id).toBe(found.id);
+    const group = groupOf(found, 'Lift 50 pounds').id.toUpperCase();
+    await send(`applications/${upper}/groups/${group}/place`, { place: 'form' }).expect(204);
+
+    // by which a question is found, to refuse a new answer to one that a fact answered
+    const { id } = questionOn(found, 'US work authorization');
+    const met = {
+      answer: 'met',
+      containerId: null,
+      payload: { kind: 'eligibility', schemaVersion: 1, topic: 'location', statement: 'A permit' },
+    };
+    await send(`gap-questions/${id}/answer`, met).expect(204);
+    await send(`gap-questions/${id.toUpperCase()}/answer`, met).expect(409);
+  });
+
   const EITHER = 'A forklift permit or a drone permit';
   const choiceOf = (hard: boolean) =>
     only(

@@ -393,3 +393,6 @@ new class.
   and each call may take as long as the whole deadline was sized for. Where a step calls a model more than once,
   give each call a step of its own, or start none that could outlive the job. Found by the gate and Codex on PR
   #149 (`apps/api/src/postings/applications.service.ts`).
+- **An id compared as text.** A UUID in capitals passes the pipe and finds its row in Postgres, but code that
+  compares it with what the database returns finds nothing: a 500, or a check that is skipped. Take ids through
+  `ParseIdPipe` (`apps/api/src/common/parse-id.pipe.ts`). Found by the gate on the form answers.

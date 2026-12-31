@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import {
   CreateApplicationRequest,
   GapAnswerRequest,
@@ -9,6 +9,7 @@ import {
   type RunStartedResponse,
 } from '@resumetailor/shared';
 import { parseBody } from '../common/parse-body.js';
+import { ParseIdPipe } from '../common/parse-id.pipe.js';
 import { ApplicationsService } from './applications.service.js';
 
 // Every route here is behind the global AccessGuard
@@ -28,26 +29,26 @@ export class ApplicationsController {
   }
 
   @Get('applications/:id')
-  get(@Param('id', ParseUUIDPipe) id: string): Promise<ApplicationResponse> {
+  get(@Param('id', ParseIdPipe) id: string): Promise<ApplicationResponse> {
     return this.applications.get(id);
   }
 
   @Post('applications/:id/analyze')
-  async analyze(@Param('id', ParseUUIDPipe) id: string): Promise<RunStartedResponse> {
+  async analyze(@Param('id', ParseIdPipe) id: string): Promise<RunStartedResponse> {
     return { runId: await this.applications.analyze(id) };
   }
 
   @Post('applications/:id/score')
   @HttpCode(204)
-  score(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  score(@Param('id', ParseIdPipe) id: string): Promise<void> {
     return this.applications.score(id);
   }
 
   @Post('applications/:id/groups/:groupId/place')
   @HttpCode(204)
   place(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Param('groupId', ParseUUIDPipe) groupId: string,
+    @Param('id', ParseIdPipe) id: string,
+    @Param('groupId', ParseIdPipe) groupId: string,
     @Body() body: unknown,
   ): Promise<void> {
     return this.applications.place(id, groupId, parseBody(GroupPlaceRequest, body).place);
@@ -55,7 +56,7 @@ export class ApplicationsController {
 
   @Post('gap-questions/:id/answer')
   @HttpCode(204)
-  answer(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown): Promise<void> {
+  answer(@Param('id', ParseIdPipe) id: string, @Body() body: unknown): Promise<void> {
     return this.applications.answer(id, parseBody(GapAnswerRequest, body));
   }
 }
