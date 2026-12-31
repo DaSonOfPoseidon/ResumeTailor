@@ -98,8 +98,8 @@ const questionFor = ({ term, minYears }: Requirement) =>
     ? `The posting asks for this: ${term}. Does it apply to you?`
     : `The posting asks for at least ${minYears} ${minYears === 1 ? 'year' : 'years'} of this: ${term}. Do you have them?`;
 
-// The requirements that the user is asked about: all on the resume, and of the others those that eligibility
-// hangs on, which nothing else can answer yet.
+// The requirements that get a gap question: all on the resume, and of the others those that eligibility hangs
+// on. Where the form asks one of these, the answer for the form counts before the question's.
 const askedAbout = (groups: readonly RequirementGroup[]) =>
   groups.flatMap((group) => (placeOf(group) === 'resume' ? group.items : eligibilityItems(group)));
 
@@ -278,7 +278,7 @@ export class ApplicationsService implements OnModuleInit {
         }
         throw new NotFoundException(`No requirement ${itemId}`);
       }
-      const given = { key: formKey(asked.term), answer, updatedAt: new Date() };
+      const given = { key: formKey(asked), answer, updatedAt: new Date() };
       await tx
         .insert(formAnswer)
         .values({ applicationId, itemId, ...given })
@@ -313,6 +313,23 @@ export class ApplicationsService implements OnModuleInit {
       const asked = analysis?.groups
         .flatMap(({ items }) => items)
         .find(({ id }) => id === question?.itemId);
+      // else a fact would be made for an answer that counts for nothing
+      if (formItems(analysis).some(({ id }) => id === question?.itemId)) {
+        const [form] = await tx
+          .select({ answer: formAnswer.answer })
+          .from(formAnswer)
+          .where(
+            and(
+              eq(formAnswer.applicationId, applicationId),
+              eq(formAnswer.itemId, question!.itemId),
+            ),
+          );
+        if (form) {
+          throw new ConflictException(
+            'You answered this for the application form. Change that answer instead.',
+          );
+        }
+      }
       if (request.answer !== 'not_met' && asked && !canShow(asked.kind, request.payload.kind)) {
         throw new BadRequestException(
           `A fact of kind "${request.payload.kind}" can't show a requirement of kind "${asked.kind}"`,
@@ -447,7 +464,7 @@ export class ApplicationsService implements OnModuleInit {
     applicationId: string,
     analysis: PostingAnalysis | null,
   ): Promise<FormAnswerResponse[]> {
-    const asked = formItems(analysis).map(({ id, term }) => ({ itemId: id, key: formKey(term) }));
+    const asked = formItems(analysis).map((item) => ({ itemId: item.id, key: formKey(item) }));
     const rows = await this.db
       .select()
       .from(formAnswer)
@@ -456,14 +473,17 @@ export class ApplicationsService implements OnModuleInit {
           eq(formAnswer.applicationId, applicationId),
           inArray(
             formAnswer.key,
-            asked.map(({ key }) => key),
+            asked.flatMap(({ key }) => key ?? []),
           ),
         ),
       )
       .orderBy(desc(formAnswer.updatedAt));
     return asked.map(({ itemId, key }) => {
       const own = rows.find((row) => row.applicationId === applicationId && row.itemId === itemId);
-      const other = rows.find((row) => row.applicationId !== applicationId && row.key === key);
+      const other =
+        key === null
+          ? undefined
+          : rows.find((row) => row.applicationId !== applicationId && row.key === key);
       return {
         itemId,
         answer: own?.answer ?? null,

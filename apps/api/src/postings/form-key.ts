@@ -1,7 +1,8 @@
+import type { Requirement } from '@resumetailor/shared';
 import { tidy } from '../common/words.js';
 import { comparable } from './requirements.js';
 
-// The key under which an answer to a requirement of an application form is kept, made from its term alone.
+// The key under which an answer to a requirement of an application form is found again, made from its term.
 // It only finds suggestions: an earlier answer with the same key is shown beside the posting's own words, and
 // counts only once the user confirms it there. A posting may add a condition on another line, which the term
 // does not say, so nothing may rest on two keys being equal.
@@ -9,6 +10,9 @@ import { comparable } from './requirements.js';
 // A topic is a thing that forms ask and that postings word in several ways. A term is of a topic if it is one
 // of the topic's wordings as a whole, with nothing left over but the words listed here, which add no condition.
 // Any other term is the same only as itself.
+//
+// There is no key where the term does not say all that is asked: it was cut, so another may go on differently,
+// or a number of years stands beside it.
 
 const STATE =
   '(?:(?:is|are|will be) )?(?:required|mandatory|necessary|a must|a requirement|' +
@@ -125,7 +129,11 @@ const TOPICS = [
 const US = /\bu\.s\.a\.|\bu\.s\.a\b|\bu\.s\.|\bu\.s\b|\busa\b|\bunited states(?: of america)?\b/g;
 
 // A term is short (MAX_TERM_CHARS), which bounds what the patterns have to read
-export function formKey(term: string): string {
+export function formKey({ term, minYears }: Pick<Requirement, 'term' | 'minYears'>): string | null {
+  // before tidy, which writes "…" as full stops that are then dropped
+  if (minYears !== null || term.endsWith('…')) {
+    return null;
+  }
   let text = comparable(tidy(term))
     .replace(/['ʼ]/g, '')
     .replace(US, 'us')

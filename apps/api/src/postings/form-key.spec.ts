@@ -1,6 +1,7 @@
 import { formKey } from './form-key.js';
 
 const OWN = /^text:/;
+const key = (term: string, minYears: number | null = null) => formKey({ term, minYears });
 
 describe('formKey', () => {
   it.each([
@@ -84,7 +85,7 @@ describe('formKey', () => {
       ],
     ],
   ])('takes the usual wordings of %s for one topic', (topic, terms) => {
-    expect(terms.map((term) => [term, formKey(term)])).toEqual(terms.map((term) => [term, topic]));
+    expect(terms.map((term) => [term, key(term)])).toEqual(terms.map((term) => [term, topic]));
   });
 
   it.each([
@@ -123,13 +124,21 @@ describe('formKey', () => {
     '21 years or older',
     'Under 18',
   ])('keeps "%s" under its own words', (term) => {
-    expect(formKey(term)).toMatch(OWN);
+    expect(key(term)).toMatch(OWN);
   });
 
   it('gives a term outside the topics one key however it is typed', () => {
-    expect(formKey('Travel up to 25%')).toBe('text:travel up to 25%');
-    expect(formKey('  travel  UP to 25% ')).toBe(formKey('Travel up to 25%'));
-    expect(formKey('Bachelor’s degree')).toBe(formKey("bachelor's degree"));
-    expect(formKey('Travel up to 50%')).not.toBe(formKey('Travel up to 25%'));
+    expect(key('Travel up to 25%')).toBe('text:travel up to 25%');
+    expect(key('  travel  UP to 25% ')).toBe(key('Travel up to 25%'));
+    expect(key('Bachelor’s degree')).toBe(key("bachelor's degree"));
+    expect(key('Travel up to 50%')).not.toBe(key('Travel up to 25%'));
+  });
+
+  // two requirements may start with the same words, or name the same thing for other lengths of time
+  it('gives no key where the term does not say all that is asked', () => {
+    expect(key('Travel to many sites…')).toBeNull();
+    expect(key('Background check…')).toBeNull();
+    expect(key('Go', 2)).toBeNull();
+    expect(key('Driver’s license', 3)).toBeNull();
   });
 });

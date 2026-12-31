@@ -403,7 +403,8 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   - **A group that is not sorted counts as a group of the resume.**
   - The user's own choice (`POST /api/applications/:id/groups/:groupId/place`) stays: no run undoes it.
   - Groups of the resume raise gap questions, and so do the requirements of the form that eligibility hangs
-    on, which nothing else can answer yet: the hard ones, and every side of a choice with a hard one. Only
+    on: the hard ones, and every side of a choice with a hard one. Where the form asks one, its form answer
+    (below) counts before the gap question's. Only
     groups of the resume go to the model that writes the resume, and only their skills are listed first. Every
     requirement is still compared with the facts, so a move needs no new analysis.
 - **Answers for application forms** (`PUT /api/applications/:id/items/:itemId/form-answer`): the user says yes or
@@ -411,7 +412,7 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
   - A form answer is no fact. It settles the requirement in the score, whatever its kind or years, and supports
     nothing in a document.
   - It comes first: yes is `met`, no is `not_met_confirmed`, both without evidence, and an earlier gap answer
-    counts no more. Without one, the requirement is settled as any other.
+    counts no more, and a later one is refused. Without one, the requirement is settled as any other.
   - It counts only while the group is on the form. On the resume it counts no more, and again after a move back.
   - **An answer never carries over by itself.** For a requirement that the user has not answered here,
     `GET /api/applications/:id` gives the newest answer of another application that seems to ask the same, as a
@@ -419,7 +420,8 @@ RETURNING …`. The limit is the one in the revision being used, so a changed bu
     adds a condition on another line, so the user confirms it beside the posting's own words.
   - "Seems to ask the same" is a key made from the term alone (`postings/form-key.ts`): US work authorization, a
     background check, a drug test, a driver's license and being 18 are topics with listed wordings, and any other
-    term is the same only as itself.
+    term is the same only as itself. A requirement with a term that was cut, or with a number of years, has no
+    key: nothing is suggested for it or from it.
 - **`FitAssessment`** gives each item a status:
   - `met`, `partial` or `unknown`, with evidence revision ids. A claim with no evidence becomes `unknown`.
   - A `skill` item that an approved skill claim, or the skill list of an approved accomplishment, names is `met`

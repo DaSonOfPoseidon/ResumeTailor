@@ -1432,6 +1432,39 @@ describe('sorting the requirements', () => {
       expect(await suggested()).toBe(true);
     });
 
+    it('suggests nothing for a term that was cut, which may go on differently', async () => {
+      const term = 'Travel to many sites…';
+      await answered(await asking(term), term, true);
+      const other = await asking(term);
+      expect(shown(other, term)).toEqual({ answer: null, suggested: null });
+      // it can still be answered for itself
+      expect(shown(await answered(other, term, false), term)).toEqual({
+        answer: false,
+        suggested: null,
+      });
+    });
+
+    it('takes no answer to a gap question once the form has one', async () => {
+      const term = 'Own a helmet';
+      const found = await asking(term);
+      const { id } = questionOn(found, term);
+      await answered(found, term, false);
+      const count = async () =>
+        (await pg.pool.query<{ facts: number }>('SELECT count(*)::int AS facts FROM fact')).rows[0]!
+          .facts;
+      const before = await count();
+
+      await send(`gap-questions/${id}/answer`, {
+        answer: 'met',
+        containerId: null,
+        payload: { kind: 'eligibility', schemaVersion: 1, topic: 'location', statement: 'Helmet' },
+      }).expect(409);
+      expect(await count()).toBe(before);
+      // on the resume the form's answer counts no more, so the question is open again
+      await moved(found, term, 'resume');
+      await send(`gap-questions/${id}/answer`, { answer: 'not_met' }).expect(204);
+    });
+
     it('gives each requirement of one application its own answer', async () => {
       const found = await asking('Drug test', 'Pass a drug screen');
       const now = await answered(found, 'Drug test', true);

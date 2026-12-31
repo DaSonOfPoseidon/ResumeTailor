@@ -1,7 +1,7 @@
 CREATE TABLE "form_answer" (
 	"application_id" uuid NOT NULL,
 	"item_id" uuid NOT NULL,
-	"key" text NOT NULL,
+	"key" text,
 	"answer" boolean NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "form_answer_application_id_item_id_pk" PRIMARY KEY("application_id","item_id")

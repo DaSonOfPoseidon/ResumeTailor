@@ -97,8 +97,8 @@ export const formAnswer = pgTable(
       .references(() => application.id),
     // a requirement of the application's analysis
     itemId: uuid('item_id').notNull(),
-    // finds the answer again as a suggestion for another application (postings/form-key.ts)
-    key: text('key').notNull(),
+    // finds the answer again as a suggestion for another application, where it can (postings/form-key.ts)
+    key: text('key'),
     answer: boolean('answer').notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

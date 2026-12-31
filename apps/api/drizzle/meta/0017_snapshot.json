@@ -1,5 +1,5 @@
 {
-  "id": "b1a728c4-5d45-421e-97f9-9b702238396a",
+  "id": "6956b2a2-3e99-482d-99d1-f45e7b477a5c",
   "prevId": "b185039d-5bc3-45dc-98cb-c689a02fec4c",
   "version": "7",
   "dialect": "postgresql",
@@ -1759,7 +1759,7 @@
           "name": "key",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "answer": {
           "name": "answer",
